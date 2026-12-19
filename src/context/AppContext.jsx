@@ -1,6 +1,7 @@
 // src/context/AppContext.jsx
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth, connectAuthEmulator, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
@@ -13,6 +14,7 @@ const AppContext = createContext();
 export const useApp = () => useContext(AppContext);
 
 const EMULATOR_STATE_KEY = '__DNA_FIREBASE_EMULATORS_CONNECTED__';
+const APP_CHECK_STATE_KEY = '__DNA_FIREBASE_APP_CHECK_INITIALIZED__';
 
 export let functions = null;
 
@@ -50,6 +52,19 @@ const initFirebaseSync = () => {
         };
     if (config.apiKey) {
       const app = getApps().length > 0 ? getApp() : initializeApp(config);
+
+      // Only run in the browser (keeps SSR / Vite pre-rendering from crashing)
+      if (typeof window !== 'undefined' && !useEmulator && !globalThis[APP_CHECK_STATE_KEY]) {
+        const siteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
+        if (siteKey) {
+          initializeAppCheck(app, {
+            provider: new ReCaptchaEnterpriseProvider(siteKey),
+            isTokenAutoRefreshEnabled: true,
+          });
+          globalThis[APP_CHECK_STATE_KEY] = true;
+        }
+      }
+
       const auth = getAuth(app);
       const db = getFirestore(app);
       const functionsInstance = getFunctions(app);

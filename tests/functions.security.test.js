@@ -17,9 +17,13 @@ const {
   calculateMaxSpeedMph: calculateServerMaxSpeedMph,
 } = require('../functions/dnaScoreServer.js');
 const {
+  CLINIC_CODE_ALPHABET,
+  CLINIC_IMPORT_MAX_ROWS,
   sha256Hex,
   hashClinicCode,
   normalizeClinicAccessCode,
+  generateClinicAccessCode,
+  prepareClinicImportBatch,
   toEpochMillis,
   isStrictPlayerRecordOwner,
   detectMetricAnomalies,
@@ -1581,5 +1585,198 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
     expect(mail.html).toContain('https://www.rushlineratings.com/athlete/player-canonical-1');
     expect(mail.text).toContain('support@rushlineratings.com');
     expect(sha256Hex('parent@example.com')).toHaveLength(64);
+  });
+
+  it('exports adminImportClinicCodes with enforceAppCheck: true, cors: ALLOWED_ORIGINS, maxInstances: 10, and secrets: [clinicCodePepper]', () => {
+    expect(typeof functionsExports.adminImportClinicCodes).toBe('function');
+
+    const importEndpoint = functionsExports.adminImportClinicCodes?.__endpoint;
+    expect(importEndpoint?.callableTrigger).toBeDefined();
+    expect(importEndpoint?.maxInstances).toBe(10);
+    expect(importEndpoint?.cors).not.toBe(true);
+
+    const indexSrc = readFileSync(path.resolve(__dirname, '../functions/index.js'), 'utf8');
+    expect(indexSrc).toMatch(
+      /exports\.adminImportClinicCodes\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[clinicCodePepper\]/
+    );
+    expect(indexSrc).toMatch(/exports\.adminImportClinicCodes[\s\S]*?await assertAdmin\(request, db, data\.appId\)/);
+  });
+
+  it('rejects non-admins and email-domain shortcuts in assertAdmin (zero domain-based bypasses)', async () => {
+    const emptyDb = {
+      doc: () => ({ get: async () => ({ exists: false }) }),
+    };
+
+    for (const email of [
+      'athlete@gmail.com',
+      'fakeadmin@dnaflagfootball.com',
+      'spoof@rushlineratings.com',
+    ]) {
+      await expect(
+        assertAdmin(
+          { auth: { uid: 'uid-non-admin', token: { email, email_verified: true } } },
+          emptyDb,
+          'demo-dna-app'
+        )
+      ).rejects.toMatchObject({ code: 'permission-denied' });
+    }
+  });
+
+  it('enforces the 250-row batch cap, generates RL-XXXX-XXXX lookalike-free codes, skips invalid rows, and keeps zero plaintext codes or emails in auditLogs and clinicCodes', () => {
+    expect(CLINIC_IMPORT_MAX_ROWS).toBe(250);
+
+    // Reject empty and > 250 rows
+    expect(() =>
+      prepareClinicImportBatch({
+        rows: [],
+        clinicCohortId: 'feb-2027-tryouts',
+        pepper: 'test-pepper',
+        actorUid: 'uid-admin-1',
+      })
+    ).toThrow(/At least one CSV row/);
+
+    const oversized = Array.from({ length: 251 }, (_, i) => ({
+      athlete_name: `Athlete ${i}`,
+      guardian_email: `parent${i}@example.com`,
+    }));
+    expect(() =>
+      prepareClinicImportBatch({
+        rows: oversized,
+        clinicCohortId: 'feb-2027-tryouts',
+        pepper: 'test-pepper',
+        actorUid: 'uid-admin-1',
+      })
+    ).toThrow(/maximum 250 rows/i);
+
+    // Code generator uses 12-char RL-XXXX-XXXX with lookalike-free alphabet
+    const sampleCode = generateClinicAccessCode();
+    expect(sampleCode).toMatch(/^RL-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/);
+    expect(sampleCode).toHaveLength(12);
+    expect(CLINIC_CODE_ALPHABET).not.toMatch(/[ILO01]/);
+
+    // Prepare mixed valid + invalid batch
+    const now = 1770000000000;
+    const plan = prepareClinicImportBatch({
+      rows: [
+        {
+          athlete_name: 'Maya Prospect',
+          guardian_email: 'Parent.Maya@Example.COM',
+          primary_pos: 'qb',
+          grad_year: '2028',
+          forty: '5.35s',
+          shuttle: '4.80s',
+          l_drill: 'N/A',
+          catching: '',
+          mph: '18.2 mph',
+        },
+        {
+          athlete_name: '',
+          guardian_email: 'missingname@example.com',
+        },
+        {
+          athlete_name: 'Bad Email Kid',
+          guardian_email: 'not-an-email',
+        },
+      ],
+      clinicCohortId: 'feb-2027-tryouts',
+      expiresDays: 365, // should clamp to 180
+      pepper: 'test-pepper-secret',
+      actorUid: 'uid-admin-1',
+      now,
+    });
+
+    expect(plan.clinicCohortId).toBe('feb-2027-tryouts');
+    expect(plan.expiresDays).toBe(180);
+    expect(plan.codeWrites).toHaveLength(1);
+    expect(plan.skippedRows).toHaveLength(2);
+    expect(plan.mailerliteRows).toHaveLength(1);
+
+    const mlRow = plan.mailerliteRows[0];
+    expect(mlRow.email).toBe('parent.maya@example.com');
+    expect(mlRow.athlete_name).toBe('Maya Prospect');
+    expect(mlRow.clinic_cohort_id).toBe('feb-2027-tryouts');
+    expect(mlRow.clinic_access_code).toMatch(/^RL-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    // Verify clinicCodes doc stores only hashes + sanitized laser metrics (no plaintext code or raw email)
+    const write = plan.codeWrites[0];
+    expect(write.codeHash).toBe(hashClinicCode(mlRow.clinic_access_code, 'test-pepper-secret'));
+    expect(write.docData.status).toBe('unused');
+    expect(write.docData.primaryPos).toBe('QB');
+    expect(write.docData.gradYear).toBe(2028);
+    expect(write.docData.expectedGuardianEmailHash).toBe(sha256Hex('parent.maya@example.com'));
+    expect(write.docData.speedVerifications).toEqual({
+      sprint: 'laser',
+      shuttle: 'laser',
+      lDrill: 'laser',
+    });
+    expect(write.docData.verifiedMetrics).toEqual({
+      sprint: '5.35s',
+      forty: '5.35s',
+      shuttle: '4.80s',
+      mph: '18.2 mph',
+    });
+    expect(write.docData.expiresAt).toBe(now + 180 * 24 * 60 * 60 * 1000);
+
+    const serializedCodeDoc = JSON.stringify(write.docData);
+    expect(serializedCodeDoc).not.toContain(mlRow.clinic_access_code);
+    expect(serializedCodeDoc).not.toContain('parent.maya@example.com');
+
+    // Verify auditLogs summary contains zero plaintext codes, raw emails, or athlete names
+    expect(plan.auditLog).toEqual({
+      action: 'adminImportClinicCodes',
+      actorUid: 'uid-admin-1',
+      clinicCohortId: 'feb-2027-tryouts',
+      createdCount: 1,
+      skippedCount: 2,
+      createdAt: now,
+    });
+    const serializedAudit = JSON.stringify(plan.auditLog);
+    expect(serializedAudit).not.toContain(mlRow.clinic_access_code);
+    expect(serializedAudit).not.toContain('parent.maya@example.com');
+    expect(serializedAudit).not.toContain('Maya Prospect');
+  });
+
+  it('strictly parses metric units, fails closed on intra-batch code collision, and enforces slug format on clinicCohortId', () => {
+    // 1. Strict metric string regex rejects malformed strings while accepting valid numeric + unit strings
+    expect(
+      sanitizeVerifiedMetricsMap({
+        sprint: '5.35s',
+        mph: '18.2 mph',
+        catching: '85%',
+        shuttle: '1st',
+        lDrill: 'N/A 2',
+        forty: '5.2 - 5.4',
+      })
+    ).toEqual({
+      sprint: '5.35s',
+      mph: '18.2 mph',
+      catching: '85%',
+    });
+
+    // 2. Fail closed with internal HttpsError on intra-batch collision (deterministic RNG returning 0)
+    expect(() =>
+      prepareClinicImportBatch({
+        rows: [
+          { athlete_name: 'Athlete One', guardian_email: 'one@example.com' },
+          { athlete_name: 'Athlete Two', guardian_email: 'two@example.com' },
+        ],
+        clinicCohortId: 'feb-2027-tryouts',
+        pepper: 'test-pepper',
+        actorUid: 'uid-admin-1',
+        randomIntFn: () => 0,
+      })
+    ).toThrow(expect.objectContaining({ code: 'internal' }));
+
+    // 3. Enforce strict slug format on clinicCohortId (rejects spaces and special characters)
+    for (const badCohort of ['feb 2027!', 'feb 2027', '-leading-dash', 'cohort/2027', 'cohort"quote']) {
+      expect(() =>
+        prepareClinicImportBatch({
+          rows: [{ athlete_name: 'Athlete One', guardian_email: 'one@example.com' }],
+          clinicCohortId: badCohort,
+          pepper: 'test-pepper',
+          actorUid: 'uid-admin-1',
+        })
+      ).toThrow(expect.objectContaining({ code: 'invalid-argument' }));
+    }
   });
 });

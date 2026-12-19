@@ -14,6 +14,7 @@ import { getPlayerProfileUrl } from '../config/site';
 import { AdminScoutApproval } from '../components/admin/AdminScoutApproval';
 import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
 import { AdminCampManager } from '../components/admin/AdminCampManager';
+import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
 import { useApp } from '../context/AppContext';
 import { getVideoEmbedUrl, safeHttpUrl } from '../utils/safeUrl';
 import { generateRandomAccessCode } from '../utils/accessCode';
@@ -1110,6 +1111,14 @@ const [newsItems, setNewsItems] = useState([]);
                   </div>
                 )}
               </div>
+
+              {/* BULK CLINIC CSV CODE GENERATOR */}
+              <AdminClinicCsvUploadCard
+                appId={appId}
+                app={app}
+                functions={functions}
+                dbConfigured={dbConfigured}
+              />
 
               {/* QUICK AUTO-FILL FROM HUDL / MAXPREPS / PASTE TEXT */}
               <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 mb-8 space-y-3">

@@ -56,6 +56,7 @@ const {
   sha256Hex,
   hashClinicCode,
   normalizeClinicAccessCode,
+  prepareClinicImportBatch,
   toEpochMillis,
   isStrictPlayerRecordOwner,
   detectMetricAnomalies,
@@ -2697,6 +2698,77 @@ exports.adminMergeAthleteRecords = onCall(
       });
       if (err instanceof HttpsError) throw err;
       throw new HttpsError("internal", "Unable to merge athlete records right now.");
+    }
+  }
+);
+
+// --- 20. ADMIN BULK CLINIC ACCESS CODE CSV IMPORT ---
+exports.adminImportClinicCodes = onCall(
+  {
+    enforceAppCheck: true,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [clinicCodePepper],
+  },
+  async (request) => {
+    try {
+      const data = request.data || {};
+      const { uid: adminUid, appId: cleanAppId } = await assertAdmin(request, db, data.appId);
+
+      let pepper = "";
+      try {
+        pepper = String(clinicCodePepper.value() || "").trim();
+      } catch {
+        pepper = String(process.env.CLINIC_CODE_PEPPER || "").trim();
+      }
+      if (!pepper) {
+        logger.error("adminImportClinicCodes configuration error: missing CLINIC_CODE_PEPPER");
+        throw new HttpsError("internal", "Unable to import clinic codes right now.");
+      }
+
+      const clinicDate = sanitizeOptionalString(data.clinicDate, "clinicDate", 32);
+      const clinicEvent = sanitizeOptionalString(data.clinicEvent, "clinicEvent", 120);
+      const clinicLocation = sanitizeOptionalString(data.clinicLocation, "clinicLocation", 120);
+
+      const batchPlan = prepareClinicImportBatch({
+        rows: data.rows,
+        clinicCohortId: data.clinicCohortId,
+        expiresDays: data.expiresDays,
+        clinicDate,
+        clinicEvent,
+        clinicLocation,
+        pepper,
+        actorUid: adminUid,
+        now: Date.now(),
+      });
+
+      const batch = db.batch();
+      for (const item of batchPlan.codeWrites) {
+        const codeRef = db.doc(
+          `artifacts/${cleanAppId}/public/data/clinicCodes/${item.codeHash}`
+        );
+        batch.set(codeRef, item.docData);
+      }
+
+      const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+      batch.set(auditRef, batchPlan.auditLog);
+
+      await batch.commit();
+
+      return {
+        success: true,
+        clinicCohortId: batchPlan.clinicCohortId,
+        createdCount: batchPlan.codeWrites.length,
+        skippedRows: batchPlan.skippedRows,
+        mailerliteRows: batchPlan.mailerliteRows,
+      };
+    } catch (err) {
+      logger.error("adminImportClinicCodes error", {
+        code: err?.code || "internal",
+        message: err?.message || "Unexpected error",
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to import clinic codes right now.");
     }
   }
 );

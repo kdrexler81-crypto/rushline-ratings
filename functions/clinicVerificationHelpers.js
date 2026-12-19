@@ -16,6 +16,13 @@ const {
 const CLINIC_CODE_MIN_LEN = 8;
 const CLINIC_CODE_MAX_LEN = 24;
 
+// Bulk clinic CSV import limits & lookalike-free alphabet (RL-XXXX-XXXX)
+const CLINIC_IMPORT_MAX_ROWS = 250;
+const CLINIC_IMPORT_DEFAULT_EXPIRES_DAYS = 60;
+const CLINIC_IMPORT_MIN_EXPIRES_DAYS = 1;
+const CLINIC_IMPORT_MAX_EXPIRES_DAYS = 180;
+const CLINIC_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
 // Rate limit caps for clinic access code linking
 const CLINIC_LINK_MAX_FAILED_15M = 5;
 const CLINIC_LINK_FAILED_WINDOW_MS = 15 * 60 * 1000;
@@ -181,7 +188,8 @@ function detectMetricAnomalies({
 }
 
 /**
- * Sanitize verified metrics map for public player doc storage (strictly drops any PII keys).
+ * Sanitize verified metrics map for public player/clinicCodes storage.
+ * Drops PII keys as well as blank or non-numeric metric marks.
  */
 function sanitizeVerifiedMetricsMap(rawMetrics) {
   if (!rawMetrics || typeof rawMetrics !== "object" || Array.isArray(rawMetrics)) {
@@ -210,13 +218,260 @@ function sanitizeVerifiedMetricsMap(rawMetrics) {
   for (const key of allowedMetricKeys) {
     if (rawMetrics[key] === undefined || rawMetrics[key] === null) continue;
     const val = rawMetrics[key];
-    if (typeof val === "number" && Number.isFinite(val)) {
-      out[key] = val;
-    } else if (typeof val === "string" && val.trim().length <= 40) {
-      out[key] = val.trim();
+    if (key === "date") {
+      if (typeof val === "string" && val.trim() && val.trim().length <= 32) {
+        out[key] = val.trim();
+      }
+      continue;
+    }
+    if (typeof val === "number") {
+      if (Number.isFinite(val) && val > 0) {
+        out[key] = val;
+      }
+      continue;
+    }
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (!trimmed || trimmed.length > 40) continue;
+      const match = trimmed.match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|mph|in|ft|%)?$/i);
+      if (match && Number(match[1]) > 0) {
+        out[key] = trimmed;
+      }
     }
   }
   return out;
+}
+
+/**
+ * Generate a cryptographically random 12-char clinic access code (RL-XXXX-XXXX)
+ * using crypto.randomInt and the lookalike-free alphabet.
+ */
+function generateClinicAccessCode(randomIntFn = crypto.randomInt) {
+  const pick = (count) => {
+    let out = "";
+    for (let i = 0; i < count; i++) {
+      out += CLINIC_CODE_ALPHABET[randomIntFn(0, CLINIC_CODE_ALPHABET.length)];
+    }
+    return out;
+  };
+  return `RL-${pick(4)}-${pick(4)}`;
+}
+
+/**
+ * Validate and prepare a bulk clinic CSV import batch for adminImportClinicCodes.
+ * Caps batch at 250 rows, hashes codes with CLINIC_CODE_PEPPER, hashes guardian emails,
+ * omits blank/non-numeric metrics, and builds a PII-free auditLogs summary.
+ */
+function prepareClinicImportBatch({
+  rows,
+  clinicCohortId,
+  expiresDays,
+  clinicDate = "",
+  clinicEvent = "",
+  clinicLocation = "",
+  pepper,
+  actorUid,
+  now = Date.now(),
+  randomIntFn = crypto.randomInt,
+} = {}) {
+  if (typeof clinicCohortId !== "string") {
+    throw new HttpsError("invalid-argument", "Clinic Cohort ID is required.");
+  }
+  const cleanCohortId = clinicCohortId.replace(/[\r\n]+/g, " ").trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(cleanCohortId)) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Clinic Cohort ID must be 1-128 characters using only letters, numbers, hyphens, or underscores."
+    );
+  }
+
+  let resolvedExpiresDays = CLINIC_IMPORT_DEFAULT_EXPIRES_DAYS;
+  if (expiresDays !== undefined && expiresDays !== null && String(expiresDays).trim() !== "") {
+    const parsedDays = Number(expiresDays);
+    if (!Number.isFinite(parsedDays)) {
+      throw new HttpsError("invalid-argument", "Expiration days must be a valid number.");
+    }
+    resolvedExpiresDays = Math.max(
+      CLINIC_IMPORT_MIN_EXPIRES_DAYS,
+      Math.min(CLINIC_IMPORT_MAX_EXPIRES_DAYS, Math.round(parsedDays))
+    );
+  }
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one CSV row is required.");
+  }
+  if (rows.length > CLINIC_IMPORT_MAX_ROWS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Batch limit exceeded: maximum ${CLINIC_IMPORT_MAX_ROWS} rows per import.`
+    );
+  }
+
+  if (typeof pepper !== "string" || !pepper.trim()) {
+    throw new HttpsError("internal", "Verification service is temporarily unavailable.");
+  }
+
+  const defaultClinicDate =
+    typeof clinicDate === "string" && clinicDate.trim()
+      ? clinicDate.trim().slice(0, 32)
+      : new Date(now).toISOString().slice(0, 10);
+  const defaultClinicEvent =
+    typeof clinicEvent === "string" && clinicEvent.trim()
+      ? clinicEvent.trim().slice(0, 120)
+      : cleanCohortId;
+  const defaultClinicLocation =
+    typeof clinicLocation === "string" && clinicLocation.trim()
+      ? clinicLocation.trim().slice(0, 120)
+      : "";
+  const expiresAt = now + resolvedExpiresDays * 24 * 60 * 60 * 1000;
+
+  const codeWrites = [];
+  const skippedRows = [];
+  const mailerliteRows = [];
+  const usedPlainCodes = new Set();
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowNumber = i + 1;
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      skippedRows.push({ rowNumber, reason: "Invalid row object." });
+      continue;
+    }
+
+    const rawAthleteName = row.athlete_name ?? row.athleteName ?? row.name ?? "";
+    const cleanAthleteName =
+      typeof rawAthleteName === "string"
+        ? rawAthleteName.replace(/[\r\n]+/g, " ").trim().slice(0, 120)
+        : "";
+    if (!cleanAthleteName) {
+      skippedRows.push({ rowNumber, reason: "Missing athlete_name." });
+      continue;
+    }
+
+    const rawGuardianEmail =
+      row.guardian_email ??
+      row.guardianEmail ??
+      row.parent_email ??
+      row.parentEmail ??
+      row.email ??
+      "";
+    const normalizedGuardianEmail = validateEmailInput(rawGuardianEmail);
+    if (!normalizedGuardianEmail) {
+      skippedRows.push({ rowNumber, reason: "Invalid or missing guardian_email." });
+      continue;
+    }
+
+    let plainCode = generateClinicAccessCode(randomIntFn);
+    let attempts = 0;
+    while (usedPlainCodes.has(plainCode) && attempts < 10) {
+      plainCode = generateClinicAccessCode(randomIntFn);
+      attempts += 1;
+    }
+    if (usedPlainCodes.has(plainCode)) {
+      throw new HttpsError("internal", "Unable to generate unique clinic codes.");
+    }
+    usedPlainCodes.add(plainCode);
+
+    const codeHash = hashClinicCode(plainCode, pepper);
+
+    const rawPos = row.primaryPos ?? row.primary_pos ?? row.position ?? row.pos ?? "ATH";
+    const primaryPos =
+      typeof rawPos === "string" && rawPos.trim()
+        ? rawPos.trim().toUpperCase().slice(0, 30)
+        : "ATH";
+
+    const rawGradYear = row.gradYear ?? row.grad_year ?? row.class_year ?? row.class ?? null;
+    const gradYearNum =
+      rawGradYear !== null && rawGradYear !== undefined && String(rawGradYear).trim() !== ""
+        ? Number(String(rawGradYear).trim())
+        : NaN;
+    const gradYear =
+      Number.isInteger(gradYearNum) && gradYearNum >= 2020 && gradYearNum <= 2040
+        ? gradYearNum
+        : null;
+
+    const rowClinicDate =
+      typeof (row.clinicDate ?? row.clinic_date) === "string" &&
+      String(row.clinicDate ?? row.clinic_date).trim()
+        ? String(row.clinicDate ?? row.clinic_date).trim().slice(0, 32)
+        : defaultClinicDate;
+    const rowClinicEvent =
+      typeof (row.clinicEvent ?? row.clinic_event) === "string" &&
+      String(row.clinicEvent ?? row.clinic_event).trim()
+        ? String(row.clinicEvent ?? row.clinic_event).trim().slice(0, 120)
+        : defaultClinicEvent;
+    const rowClinicLocation =
+      typeof (row.clinicLocation ?? row.clinic_location) === "string" &&
+      String(row.clinicLocation ?? row.clinic_location).trim()
+        ? String(row.clinicLocation ?? row.clinic_location).trim().slice(0, 120)
+        : defaultClinicLocation;
+
+    const nestedMetrics =
+      row.verifiedMetrics && typeof row.verifiedMetrics === "object"
+        ? row.verifiedMetrics
+        : row.metrics && typeof row.metrics === "object"
+        ? row.metrics
+        : {};
+    const combinedRawMetrics = {
+      ...nestedMetrics,
+      sprint: row.sprint ?? row.forty ?? row.fortyYd ?? row.forty_yd ?? nestedMetrics.sprint,
+      forty: row.forty ?? row.forty_yd ?? nestedMetrics.forty,
+      shuttle: row.shuttle ?? row.proShuttle ?? row.pro_shuttle ?? nestedMetrics.shuttle,
+      lDrill: row.lDrill ?? row.l_drill ?? row.threeCone ?? row.three_cone ?? nestedMetrics.lDrill,
+      threeCone: row.threeCone ?? row.three_cone ?? nestedMetrics.threeCone,
+      flagPull: row.flagPull ?? row.flag_pull ?? row.flag ?? nestedMetrics.flagPull,
+      catching: row.catching ?? row.catching_pct ?? nestedMetrics.catching,
+      throwing: row.throwing ?? row.throwing_pct ?? nestedMetrics.throwing,
+      mph: row.mph ?? row.maxSpeed ?? row.max_speed ?? nestedMetrics.mph,
+      fly10m: row.fly10m ?? row.fly_10m ?? nestedMetrics.fly10m,
+      broadJump: row.broadJump ?? row.broad_jump ?? nestedMetrics.broadJump,
+      vertical: row.vertical ?? nestedMetrics.vertical,
+    };
+    const verifiedMetrics = sanitizeVerifiedMetricsMap(combinedRawMetrics);
+
+    codeWrites.push({
+      codeHash,
+      docData: {
+        status: "unused",
+        clinicCohortId: cleanCohortId,
+        clinicDate: rowClinicDate,
+        clinicEvent: rowClinicEvent,
+        clinicLocation: rowClinicLocation,
+        primaryPos,
+        gradYear,
+        expectedGuardianEmailHash: sha256Hex(normalizedGuardianEmail),
+        verifiedMetrics,
+        speedVerifications: { sprint: "laser", shuttle: "laser", lDrill: "laser" },
+        expiresAt,
+        createdAt: now,
+      },
+    });
+
+    mailerliteRows.push({
+      email: normalizedGuardianEmail,
+      athlete_name: cleanAthleteName,
+      clinic_access_code: plainCode,
+      clinic_cohort_id: cleanCohortId,
+    });
+  }
+
+  const auditLog = {
+    action: "adminImportClinicCodes",
+    actorUid: typeof actorUid === "string" ? actorUid : "",
+    clinicCohortId: cleanCohortId,
+    createdCount: codeWrites.length,
+    skippedCount: skippedRows.length,
+    createdAt: now,
+  };
+
+  return {
+    clinicCohortId: cleanCohortId,
+    expiresDays: resolvedExpiresDays,
+    codeWrites,
+    skippedRows,
+    mailerliteRows,
+    auditLog,
+  };
 }
 
 /**
@@ -324,6 +579,11 @@ function buildMergeConfirmationEmailPayload({ email, athleteName, targetPlayerId
 module.exports = {
   CLINIC_CODE_MIN_LEN,
   CLINIC_CODE_MAX_LEN,
+  CLINIC_IMPORT_MAX_ROWS,
+  CLINIC_IMPORT_DEFAULT_EXPIRES_DAYS,
+  CLINIC_IMPORT_MIN_EXPIRES_DAYS,
+  CLINIC_IMPORT_MAX_EXPIRES_DAYS,
+  CLINIC_CODE_ALPHABET,
   CLINIC_LINK_MAX_FAILED_15M,
   CLINIC_LINK_FAILED_WINDOW_MS,
   CLINIC_LINK_MAX_TOTAL_24H,
@@ -333,6 +593,8 @@ module.exports = {
   sha256Hex,
   hashClinicCode,
   normalizeClinicAccessCode,
+  generateClinicAccessCode,
+  prepareClinicImportBatch,
   toEpochMillis,
   isStrictPlayerRecordOwner,
   detectMetricAnomalies,
