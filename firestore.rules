@@ -10,14 +10,24 @@ rules_version = '2';
 //   - name, primaryPos, secondaryPos, gradYear, city, state, height, weight
 //   - gpa, sat, satAct, externalClub, social/film links, offers, coachReferences
 //   - awards, yearlyStats, targetSchools, recruitingChecklist, profileHidden
-//   - Admin-only verified/linking fields: dnaScore, metrics, combineHistory,
+//   - Admin-only verified/linking fields: dnaScore, dnaScoreVersion, isVerified,
+//     verifiedMetrics, verifiedAt, clinicCohortId, mergedIntoId, mergedAt,
+//     mergeAnomalyFlag, ownerUid, metrics, combineHistory,
 //     combineEvent, combineLocation, combineDate, speedVerifications,
 //     isHidden, featured, featuredBlurb, scoutNotes,
 //     athleteUid, guardianUid, hasGuardianEmail, createdAt
 //   - Public tracking fields: views, recentViews
+//   - Nested Minor PII Subcollection: /artifacts/{appId}/public/data/players/{playerId}/playerPii/{docId}
+//     (Admin or owning family read-only; client writes denied)
 //   - FORBIDDEN PII KEYS (never allowed on public players docs):
 //     accessCode, athleteEmail, guardianEmail, parentEmail, email,
 //     athletePhone, guardianPhone, parentPhone, guardianName, familyAddress
+//
+// Server-Only / Admin Review Collections (under /artifacts/{appId}/public/data):
+//   - clinicCodes/{codeHash}: server-only (client read/write denied)
+//   - rateLimits/{bucketId}: server-only (client read/write denied)
+//   - auditLogs/{logId}: Admin read-only (client write denied)
+//   - mergeCandidates/{candidateId}: Admin read-only (client write denied)
 //
 // Private Collection: /artifacts/{appId}/private/data/playerPii
 // Document ID: {playerId}
@@ -109,7 +119,7 @@ service cloud.firestore {
         let allowedKeys = [
           'accessCode', 'athleteEmail', 'guardianEmail', 'parentEmail', 'email',
           'athletePhone', 'guardianPhone', 'parentPhone', 'guardianName',
-          'familyAddress', 'athleteUid', 'guardianUid', 'updatedAt', 'migratedAt'
+          'familyAddress', 'ownerUid', 'athleteUid', 'guardianUid', 'updatedAt', 'migratedAt'
         ];
         return data.keys().hasOnly(allowedKeys) &&
                isValidOptionalString(data, 'accessCode', 32) &&
@@ -121,6 +131,7 @@ service cloud.firestore {
                isValidOptionalString(data, 'guardianPhone', 40) &&
                isValidOptionalString(data, 'parentPhone', 40) &&
                isValidOptionalString(data, 'guardianName', 120) &&
+               isValidOptionalString(data, 'ownerUid', 128) &&
                isValidOptionalString(data, 'athleteUid', 128) &&
                isValidOptionalString(data, 'guardianUid', 128) &&
                (!('familyAddress' in data) || data.familyAddress == null || data.familyAddress is map);
@@ -130,6 +141,7 @@ service cloud.firestore {
       match /private/data/playerPii/{playerId} {
         allow get: if isAdmin() || (
           isAuthenticated() && (
+            resource.data.get('ownerUid', '') == request.auth.uid ||
             resource.data.get('athleteUid', '') == request.auth.uid ||
             resource.data.get('guardianUid', '') == request.auth.uid ||
             (isVerifiedAuthEmail() && (
@@ -140,6 +152,7 @@ service cloud.firestore {
         );
         allow list: if isAdmin() || (
           isAuthenticated() && (
+            resource.data.ownerUid == request.auth.uid ||
             resource.data.athleteUid == request.auth.uid ||
             resource.data.guardianUid == request.auth.uid ||
             (isVerifiedAuthEmail() && (
@@ -198,8 +211,17 @@ service cloud.firestore {
         );
       }
 
+      function isLinkedOwnerUid(playerData) {
+        return isAuthenticated() &&
+               'ownerUid' in playerData &&
+               playerData.ownerUid is string &&
+               playerData.ownerUid == request.auth.uid;
+      }
+
       function isLinkedFamily(playerData, playerId) {
-        return isLinkedAthlete(playerData, playerId) || isLinkedParent(playerData, playerId);
+        return isLinkedOwnerUid(playerData) ||
+               isLinkedAthlete(playerData, playerId) ||
+               isLinkedParent(playerData, playerId);
       }
 
       function isLinkedToPlayerId(playerId) {
@@ -272,8 +294,11 @@ service cloud.firestore {
       // --- DOMAIN VALIDATORS ---
       function isValidPlayerSelfUpdate() {
         let protectedFields = [
-          'dnaScore', 'dnaTier', 'divisionScale', 'metrics', 'combineHistory',
-          'combineEvent', 'combineLocation', 'combineDate', 'speedVerifications',
+          'ownerUid', 'isVerified', 'dnaScore', 'dnaScoreVersion',
+          'dnaTier', 'divisionScale', 'metrics', 'verifiedMetrics',
+          'combineHistory', 'combineEvent', 'combineLocation', 'combineDate',
+          'speedVerifications', 'mergedIntoId', 'mergedAt', 'verifiedAt',
+          'clinicCohortId', 'mergeAnomalyFlag',
           'isHidden', 'featured', 'featuredBlurb', 'accessCode',
           'scoutNotes', 'athleteUid', 'guardianUid', 'hasGuardianEmail',
           'athleteEmail', 'guardianEmail', 'parentEmail', 'email',
@@ -426,6 +451,12 @@ service cloud.firestore {
                            request.resource.data.views == resource.data.get('views', 0) + 1))) ||
                         (isLinkedFamily(resource.data, playerId) && isValidPlayerSelfUpdate())
                       );
+
+        // Minor PII Subcollection -- strictly owner or admin (IDOR guard)
+        match /playerPii/{docId} {
+          allow read: if isAdmin() || isLinkedToPlayerId(playerId);
+          allow write: if false;
+        }
       }
 
       // --- 1B. SANITIZED PUBLIC LEADERBOARD PREVIEW (CLOUD FUNCTION WRITES ONLY) ---
@@ -584,6 +615,27 @@ service cloud.firestore {
       // --- 9. ADMIN ALLOWLIST ---
       match /admins/{uid} {
         allow read, write: if isAdmin();
+      }
+
+      // --- 10. CLINIC ACCESS CODES -- SERVER-ONLY (BLOCKS CLIENT ENUMERATION) ---
+      match /clinicCodes/{codeHash} {
+        allow read, write: if false;
+      }
+
+      // --- 11. RATE LIMITS -- SERVER-ONLY ---
+      match /rateLimits/{bucketId} {
+        allow read, write: if false;
+      }
+
+      // --- 12. AUDIT LOGS & MERGE CANDIDATES QUEUE -- HUMAN-APPROVED ADMIN REVIEW ONLY ---
+      match /auditLogs/{logId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
+      match /mergeCandidates/{candidateId} {
+        allow read: if isAdmin();
+        allow write: if false;
       }
       }
     }

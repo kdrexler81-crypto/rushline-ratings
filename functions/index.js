@@ -15,8 +15,10 @@ const {
   assertSafeId,
   isCallerAdmin,
   assertAdmin,
+  getVerifiedAuthEmail,
   isVerifiedEmailMatch,
   resolvePlayerPii,
+  safeStringEqual,
   safeCodeEquals,
   sanitizeOptionalString,
   escapeHtml,
@@ -26,9 +28,11 @@ const {
   safeFetch,
   sanitizeExternalHttpUrl,
   assertAllowedImageProxyUrl,
+  extractClientIp,
   validatePublicFormHeaders,
   hashClientIp,
   parseJsonBody,
+  validateEmailInput,
   validateBriefingPayload,
   validateContactPayload,
   buildContactEmailPayload,
@@ -40,10 +44,30 @@ const {
   hasPreviewRelevantChange,
   syncLeaderboardPreviewForApp,
 } = require("./leaderboardPreview");
+const {
+  DNA_SCORE_VERSION,
+  calculateDNAScore,
+} = require("./dnaScoreServer");
+const {
+  CLINIC_LINK_MAX_FAILED_15M,
+  CLINIC_LINK_FAILED_WINDOW_MS,
+  CLINIC_LINK_MAX_TOTAL_24H,
+  CLINIC_LINK_TOTAL_WINDOW_MS,
+  sha256Hex,
+  hashClinicCode,
+  normalizeClinicAccessCode,
+  toEpochMillis,
+  isStrictPlayerRecordOwner,
+  detectMetricAnomalies,
+  sanitizeVerifiedMetricsMap,
+  buildSanitizedPlayerAuditMeta,
+  buildMergeConfirmationEmailPayload,
+} = require("./clinicVerificationHelpers");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const mailerliteApiKey = defineSecret("MAILERLITE_API_KEY");
 const mailerliteBriefingGroupId = defineSecret("MAILERLITE_BRIEFING_GROUP_ID");
 const resendApiKey = defineSecret("RESEND_API_KEY");
+const clinicCodePepper = defineSecret("CLINIC_CODE_PEPPER");
 
 setGlobalOptions({ maxInstances: 10 });
 
@@ -2053,6 +2077,626 @@ exports.sendWelcomeEmail = onCall(
         message: err?.message,
       });
       return { ok: false };
+    }
+  }
+);
+
+// --- 18. LINK CLINIC ACCESS CODE (UPGRADE FREE ATHLETE TO VERIFIED WITHOUT DUPLICATES) ---
+exports.linkClinicAccessCode = onCall(
+  {
+    enforceAppCheck: true,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [clinicCodePepper],
+  },
+  async (request) => {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError("unauthenticated", "Authentication required.");
+    }
+
+    try {
+      const data = request.data || {};
+      const cleanAppId = assertSafeId(data.appId, "appId");
+      const cleanPlayerId = assertSafeId(data.playerId, "playerId");
+      const normalizedCode = normalizeClinicAccessCode(data.accessCode);
+
+      let pepper = "";
+      try {
+        pepper = String(clinicCodePepper.value() || "").trim();
+      } catch {
+        pepper = String(process.env.CLINIC_CODE_PEPPER || "").trim();
+      }
+      if (!pepper) {
+        logger.error("linkClinicAccessCode configuration error: missing CLINIC_CODE_PEPPER");
+        throw new HttpsError("internal", "Unable to verify clinic code right now.");
+      }
+
+      const uid = request.auth.uid;
+      const uidHash = sha256Hex(uid).slice(0, 32);
+      const rawIp = extractClientIp(request.rawRequest);
+      const ipHash = hashClientIp(request.rawRequest);
+      const hasRealIp = rawIp !== "unknown";
+      const codeHash = hashClinicCode(normalizedCode, pepper);
+
+      const rateLimitRef = db.doc(
+        `artifacts/${cleanAppId}/public/data/rateLimits/clinic_link_${uidHash}`
+      );
+      const ipRateLimitRef = hasRealIp
+        ? db.doc(`artifacts/${cleanAppId}/public/data/rateLimits/clinic_link_ip_${ipHash}`)
+        : null;
+      const codeRef = db.doc(`artifacts/${cleanAppId}/public/data/clinicCodes/${codeHash}`);
+      const playerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${cleanPlayerId}`);
+      const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+      const mergeCandidateRef = db
+        .collection(`artifacts/${cleanAppId}/public/data/mergeCandidates`)
+        .doc();
+
+      const txResult = await db.runTransaction(async (tx) => {
+        const now = Date.now();
+
+        const reads = [tx.get(rateLimitRef), tx.get(codeRef), tx.get(playerRef)];
+        if (ipRateLimitRef) reads.push(tx.get(ipRateLimitRef));
+        const snaps = await Promise.all(reads);
+
+        const rateSnap = snaps[0];
+        const codeSnap = snaps[1];
+        const playerSnap = snaps[2];
+        const ipRateSnap = ipRateLimitRef ? snaps[3] : null;
+
+        const pruneBucket = (snap) => {
+          const raw = snap && snap.exists ? snap.data() || {} : {};
+          const failedTimestamps = Array.isArray(raw.failedTimestamps)
+            ? raw.failedTimestamps.filter(
+                (ts) => typeof ts === "number" && now - ts < CLINIC_LINK_FAILED_WINDOW_MS
+              )
+            : [];
+          const attemptTimestamps = Array.isArray(raw.attemptTimestamps)
+            ? raw.attemptTimestamps.filter(
+                (ts) => typeof ts === "number" && now - ts < CLINIC_LINK_TOTAL_WINDOW_MS
+              )
+            : [];
+          return { failedTimestamps, attemptTimestamps };
+        };
+
+        const uidBucket = pruneBucket(rateSnap);
+        const ipBucket = ipRateSnap ? pruneBucket(ipRateSnap) : null;
+
+        const uidExceeded =
+          uidBucket.failedTimestamps.length >= CLINIC_LINK_MAX_FAILED_15M ||
+          uidBucket.attemptTimestamps.length >= CLINIC_LINK_MAX_TOTAL_24H;
+        const ipExceeded =
+          ipBucket !== null &&
+          (ipBucket.failedTimestamps.length >= CLINIC_LINK_MAX_FAILED_15M ||
+            ipBucket.attemptTimestamps.length >= CLINIC_LINK_MAX_TOTAL_24H);
+
+        if (uidExceeded || ipExceeded) {
+          return { outcome: "rate-limited" };
+        }
+
+        const recordAttempt = (isFailure) => {
+          uidBucket.attemptTimestamps.push(now);
+          if (isFailure) uidBucket.failedTimestamps.push(now);
+          tx.set(rateLimitRef, {
+            uidHash,
+            ipHash,
+            failedTimestamps: uidBucket.failedTimestamps,
+            attemptTimestamps: uidBucket.attemptTimestamps,
+            updatedAt: now,
+          });
+          if (ipRateLimitRef && ipBucket) {
+            ipBucket.attemptTimestamps.push(now);
+            if (isFailure) ipBucket.failedTimestamps.push(now);
+            tx.set(ipRateLimitRef, {
+              ipHash,
+              failedTimestamps: ipBucket.failedTimestamps,
+              attemptTimestamps: ipBucket.attemptTimestamps,
+              updatedAt: now,
+            });
+          }
+        };
+
+        // IDOR Guard: caller must strictly own the target athlete record
+        if (!playerSnap.exists) {
+          recordAttempt(true);
+          return { outcome: "permission-denied" };
+        }
+        const playerData = playerSnap.data() || {};
+        if (!isStrictPlayerRecordOwner(uid, playerData)) {
+          recordAttempt(true);
+          return { outcome: "permission-denied" };
+        }
+        if (typeof playerData.mergedIntoId === "string" && playerData.mergedIntoId.trim()) {
+          recordAttempt(true);
+          return { outcome: "already-merged" };
+        }
+
+        // Code validation (uniform error for nonexistent, redeemed, revoked, or expired codes)
+        if (!codeSnap.exists) {
+          recordAttempt(true);
+          return { outcome: "invalid-code" };
+        }
+        const codeData = codeSnap.data() || {};
+        const expiresAtMs = toEpochMillis(codeData.expiresAt);
+        if (codeData.status !== "unused" || expiresAtMs === null || expiresAtMs <= now) {
+          recordAttempt(true);
+          return { outcome: "invalid-code" };
+        }
+
+        // Optional expectedGuardianEmailHash check (requires verified Auth email)
+        if (
+          typeof codeData.expectedGuardianEmailHash === "string" &&
+          codeData.expectedGuardianEmailHash.trim() !== ""
+        ) {
+          const verifiedEmail = getVerifiedAuthEmail(request);
+          const expectedHash = codeData.expectedGuardianEmailHash.trim().toLowerCase();
+          if (!verifiedEmail || !safeStringEqual(sha256Hex(verifiedEmail), expectedHash)) {
+            recordAttempt(true);
+            return { outcome: "invalid-code" };
+          }
+        }
+
+        // Recompute DNA Score using v2.1 parity rules (70-75% measurables / 25-30% drills,
+        // Max Speed display-only, 6th-8th grade MS scaling preserved)
+        const verifiedMetrics = sanitizeVerifiedMetricsMap(
+          codeData.verifiedMetrics || codeData.metrics || {}
+        );
+        const verifiedSpeedFlags =
+          codeData.speedVerifications && typeof codeData.speedVerifications === "object"
+            ? codeData.speedVerifications
+            : { sprint: "laser", shuttle: "laser", lDrill: "laser" };
+        const clinicCohortId =
+          typeof codeData.clinicCohortId === "string" && codeData.clinicCohortId.trim()
+            ? codeData.clinicCohortId.trim().slice(0, 128)
+            : "default-clinic";
+
+        const clinicEntry = {
+          date:
+            typeof codeData.clinicDate === "string" && codeData.clinicDate.trim()
+              ? codeData.clinicDate.trim().slice(0, 32)
+              : new Date(now).toISOString().slice(0, 10),
+          event:
+            typeof codeData.clinicEvent === "string" && codeData.clinicEvent.trim()
+              ? codeData.clinicEvent.trim().slice(0, 120)
+              : clinicCohortId,
+          location:
+            typeof codeData.clinicLocation === "string" && codeData.clinicLocation.trim()
+              ? codeData.clinicLocation.trim().slice(0, 120)
+              : "",
+          clinicCohortId,
+          verified: true,
+          metrics: verifiedMetrics,
+        };
+
+        const existingHistory = Array.isArray(playerData.combineHistory)
+          ? playerData.combineHistory
+          : [];
+        const nextCombineHistory = [...existingHistory, clinicEntry];
+
+        const scoringPlayer = {
+          primaryPos: playerData.primaryPos || codeData.primaryPos || "ATH",
+          gradYear: playerData.gradYear || codeData.gradYear || null,
+          grade: playerData.grade || codeData.grade || null,
+          metrics: verifiedMetrics,
+          combineHistory: nextCombineHistory,
+          speedVerifications: verifiedSpeedFlags,
+        };
+        const scoreResult = calculateDNAScore({
+          player: scoringPlayer,
+          timingMethod: "laser",
+        });
+
+        // Silent anomaly check against cohort clinic-verified distribution
+        const selfReportedMetrics =
+          (playerData.selfReportedMetrics && typeof playerData.selfReportedMetrics === "object"
+            ? playerData.selfReportedMetrics
+            : playerData.metrics) || {};
+        const anomaly = detectMetricAnomalies({
+          selfReportedMetrics,
+          verifiedMetrics,
+          cohortDistribution: codeData.cohortDistribution || null,
+        });
+
+        const existingPublicMetrics =
+          playerData.metrics && typeof playerData.metrics === "object"
+            ? playerData.metrics
+            : {};
+
+        const playerUpdates = {
+          isVerified: true,
+          verifiedMetrics,
+          metrics: { ...existingPublicMetrics, ...verifiedMetrics },
+          speedVerifications: verifiedSpeedFlags,
+          combineHistory: nextCombineHistory,
+          dnaScore: scoreResult.dnaScore,
+          dnaScoreVersion: DNA_SCORE_VERSION,
+          dnaTier: scoreResult.tier,
+          divisionScale: scoreResult.division,
+          clinicCohortId,
+          verifiedAt: now,
+          mergeAnomalyFlag: anomaly.isAnomaly,
+          updatedAt: now,
+        };
+
+        recordAttempt(false);
+        tx.update(playerRef, playerUpdates);
+        tx.update(codeRef, {
+          status: "redeemed",
+          redeemedByUid: uid,
+          redeemedPlayerId: cleanPlayerId,
+          redeemedAt: now,
+        });
+
+        if (anomaly.isAnomaly) {
+          tx.set(mergeCandidateRef, {
+            type: "verification_anomaly",
+            status: "pending_review",
+            playerId: cleanPlayerId,
+            clinicCohortId,
+            flaggedMetrics: anomaly.flaggedMetrics,
+            createdAt: now,
+          });
+        }
+
+        tx.set(auditRef, {
+          action: "linkClinicAccessCode",
+          actorUid: uid,
+          playerId: cleanPlayerId,
+          clinicCohortId,
+          codeHashPrefix: codeHash.slice(0, 12),
+          previousDnaScore: typeof playerData.dnaScore === "number" ? playerData.dnaScore : null,
+          newDnaScore: scoreResult.dnaScore,
+          dnaScoreVersion: DNA_SCORE_VERSION,
+          mergeAnomalyFlag: anomaly.isAnomaly,
+          createdAt: now,
+        });
+
+        return {
+          outcome: "linked",
+          dnaScore: scoreResult.dnaScore,
+          clinicCohortId,
+          verifiedAt: now,
+        };
+      });
+
+      if (txResult.outcome === "rate-limited") {
+        throw new HttpsError("resource-exhausted", "Too many attempts. Please try again later.");
+      }
+      if (txResult.outcome === "permission-denied") {
+        throw new HttpsError(
+          "permission-denied",
+          "You do not have permission to verify this athlete profile."
+        );
+      }
+      if (txResult.outcome === "already-merged") {
+        throw new HttpsError(
+          "failed-precondition",
+          "This athlete profile has already been merged."
+        );
+      }
+      if (txResult.outcome === "invalid-code") {
+        throw new HttpsError("invalid-argument", "Invalid or expired code.");
+      }
+
+      return {
+        success: true,
+        playerId: cleanPlayerId,
+        isVerified: true,
+        dnaScore: txResult.dnaScore,
+        dnaScoreVersion: DNA_SCORE_VERSION,
+        clinicCohortId: txResult.clinicCohortId,
+        verifiedAt: txResult.verifiedAt,
+      };
+    } catch (err) {
+      logger.error("linkClinicAccessCode error", {
+        code: err?.code || "internal",
+        message: err?.message || "Unexpected error",
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to link clinic access code right now.");
+    }
+  }
+);
+
+// --- 19. ADMIN MERGE ATHLETE RECORDS (HUMAN-APPROVED DUPLICATE RESOLUTION) ---
+exports.adminMergeAthleteRecords = onCall(
+  {
+    enforceAppCheck: true,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [resendApiKey],
+  },
+  async (request) => {
+    try {
+      const data = request.data || {};
+      const { uid: adminUid, appId: cleanAppId } = await assertAdmin(request, db, data.appId);
+      const sourcePlayerId = assertSafeId(data.sourcePlayerId, "sourcePlayerId");
+      const targetPlayerId = assertSafeId(data.targetPlayerId, "targetPlayerId");
+
+      if (sourcePlayerId === targetPlayerId) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Source and target athlete records must be different."
+        );
+      }
+
+      const mergeCandidateId =
+        data.mergeCandidateId !== undefined &&
+        data.mergeCandidateId !== null &&
+        data.mergeCandidateId !== ""
+          ? assertSafeId(data.mergeCandidateId, "mergeCandidateId")
+          : null;
+      const reason = sanitizeOptionalString(data.reason, "reason", 300);
+
+      const sourceRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${sourcePlayerId}`);
+      const targetRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${targetPlayerId}`);
+      const sourcePiiRef = getPlayerPiiRef(cleanAppId, sourcePlayerId);
+      const targetPiiRef = getPlayerPiiRef(cleanAppId, targetPlayerId);
+      const candidateRef = mergeCandidateId
+        ? db.doc(`artifacts/${cleanAppId}/public/data/mergeCandidates/${mergeCandidateId}`)
+        : null;
+      const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+
+      const txResult = await db.runTransaction(async (tx) => {
+        const now = Date.now();
+
+        const baseReads = [
+          tx.get(sourceRef),
+          tx.get(targetRef),
+          tx.get(sourcePiiRef),
+          tx.get(targetPiiRef),
+        ];
+        if (candidateRef) baseReads.push(tx.get(candidateRef));
+
+        const baseSnaps = await Promise.all(baseReads);
+        const sourceSnap = baseSnaps[0];
+        const targetSnap = baseSnaps[1];
+        const sourcePiiSnap = baseSnaps[2];
+        const targetPiiSnap = baseSnaps[3];
+        const candidateSnap = candidateRef ? baseSnaps[4] : null;
+
+        if (!sourceSnap.exists || !targetSnap.exists) {
+          throw new HttpsError("not-found", "Source or target athlete record not found.");
+        }
+
+        const sourceData = sourceSnap.data() || {};
+        const targetData = targetSnap.data() || {};
+        const sourcePiiData = sourcePiiSnap.exists ? sourcePiiSnap.data() || {} : null;
+        const targetPiiData = targetPiiSnap.exists ? targetPiiSnap.data() || {} : null;
+
+        if (typeof sourceData.mergedIntoId === "string" && sourceData.mergedIntoId.trim()) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Source athlete record has already been merged."
+          );
+        }
+        if (typeof targetData.mergedIntoId === "string" && targetData.mergedIntoId.trim()) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Target athlete record has already been merged into another profile."
+          );
+        }
+
+        // Read linked role docs for any UIDs on the source profile BEFORE writes
+        const sourceUids = Array.from(
+          new Set(
+            [sourceData.ownerUid, sourceData.athleteUid, sourceData.guardianUid].filter(
+              (v) => typeof v === "string" && v.trim() !== ""
+            )
+          )
+        );
+        const roleDocRefs = [];
+        for (const linkedUid of sourceUids) {
+          const safeLinkedUid = assertSafeId(linkedUid, "linkedUid");
+          roleDocRefs.push(
+            db.doc(`artifacts/${cleanAppId}/public/data/athletes/${safeLinkedUid}`),
+            db.doc(`artifacts/${cleanAppId}/public/data/parents/${safeLinkedUid}`),
+            db.doc(`artifacts/${cleanAppId}/public/data/families/${safeLinkedUid}`)
+          );
+        }
+        const roleDocSnaps = roleDocRefs.length > 0 ? await Promise.all(roleDocRefs.map((r) => tx.get(r))) : [];
+
+        // Preserve targetPlayerId as canonical verified record (keep clinic dnaScore & verified metrics intact)
+        const targetUpdates = {
+          isVerified: true,
+          updatedAt: now,
+        };
+
+        const backfillStringFields = [
+          "ownerUid",
+          "athleteUid",
+          "guardianUid",
+          "avatar",
+          "hudlLink",
+          "hudlProfileUrl",
+          "maxPrepsUrl",
+          "ncsaUrl",
+          "instagramReelsUrl",
+          "twitter",
+          "instagram",
+          "youtube",
+          "tiktok",
+          "gpa",
+          "sat",
+          "satAct",
+          "externalClub",
+          "city",
+          "state",
+        ];
+        for (const field of backfillStringFields) {
+          const targetVal = targetData[field];
+          const sourceVal = sourceData[field];
+          const targetMissing =
+            targetVal === undefined ||
+            targetVal === null ||
+            (typeof targetVal === "string" && targetVal.trim() === "");
+          const sourcePresent =
+            typeof sourceVal === "string" && sourceVal.trim() !== "";
+          if (targetMissing && sourcePresent) {
+            targetUpdates[field] = sourceVal;
+          }
+        }
+        if (targetData.hasGuardianEmail || sourceData.hasGuardianEmail) {
+          targetUpdates.hasGuardianEmail = true;
+        }
+
+        // Merge private minor PII onto targetPiiRef without touching public players doc
+        const sourceResolvedPii = resolvePlayerPii(sourceData, sourcePiiData);
+        const targetResolvedPii = resolvePlayerPii(targetData, targetPiiData);
+        const targetPiiUpdates = { updatedAt: now };
+        if (!targetPiiData?.ownerUid && (sourcePiiData?.ownerUid || sourceData.ownerUid)) {
+          targetPiiUpdates.ownerUid = sourcePiiData?.ownerUid || sourceData.ownerUid;
+        }
+        if (!targetResolvedPii.athleteUid && sourceResolvedPii.athleteUid) {
+          targetPiiUpdates.athleteUid = sourceResolvedPii.athleteUid;
+        }
+        if (!targetResolvedPii.guardianUid && sourceResolvedPii.guardianUid) {
+          targetPiiUpdates.guardianUid = sourceResolvedPii.guardianUid;
+        }
+        if (!targetResolvedPii.athleteEmail && sourceResolvedPii.athleteEmail) {
+          targetPiiUpdates.athleteEmail = sourceResolvedPii.athleteEmail;
+        }
+        if (!targetResolvedPii.guardianEmail && sourceResolvedPii.guardianEmail) {
+          targetPiiUpdates.guardianEmail = sourceResolvedPii.guardianEmail;
+        }
+        if (!targetResolvedPii.guardianName && sourceResolvedPii.guardianName) {
+          targetPiiUpdates.guardianName = sourceResolvedPii.guardianName;
+        }
+
+        // Soft-archive sourcePlayerId (preserves audit trail & DeleteAccountModal cleanup parity)
+        const sourceUpdates = {
+          isHidden: true,
+          mergedIntoId: targetPlayerId,
+          mergedAt: now,
+          mergedByAdminUid: adminUid,
+          updatedAt: now,
+        };
+
+        tx.update(targetRef, targetUpdates);
+        if (Object.keys(targetPiiUpdates).length > 1) {
+          tx.set(targetPiiRef, targetPiiUpdates, { merge: true });
+        }
+        tx.update(sourceRef, sourceUpdates);
+
+        // Repoint any family/athlete role docs pointing to sourcePlayerId -> targetPlayerId
+        for (let i = 0; i < roleDocSnaps.length; i++) {
+          const roleSnap = roleDocSnaps[i];
+          if (roleSnap.exists && roleSnap.data()?.linkedAthleteId === sourcePlayerId) {
+            tx.update(roleDocRefs[i], {
+              linkedAthleteId: targetPlayerId,
+              updatedAt: now,
+            });
+          }
+        }
+
+        if (candidateRef && candidateSnap && candidateSnap.exists) {
+          tx.update(candidateRef, {
+            status: "merged",
+            resolvedByAdminUid: adminUid,
+            resolvedAt: now,
+            sourcePlayerId,
+            targetPlayerId,
+          });
+        }
+
+        // PII-free pre/post metadata diff in auditLogs
+        const preSourceMeta = buildSanitizedPlayerAuditMeta(sourceData);
+        const preTargetMeta = buildSanitizedPlayerAuditMeta(targetData);
+        const postSourceMeta = buildSanitizedPlayerAuditMeta({ ...sourceData, ...sourceUpdates });
+        const postTargetMeta = buildSanitizedPlayerAuditMeta({ ...targetData, ...targetUpdates });
+
+        tx.set(auditRef, {
+          action: "adminMergeAthleteRecords",
+          actorUid: adminUid,
+          sourcePlayerId,
+          targetPlayerId,
+          mergeCandidateId,
+          reason,
+          preState: {
+            source: preSourceMeta,
+            target: preTargetMeta,
+          },
+          postState: {
+            source: postSourceMeta,
+            target: postTargetMeta,
+          },
+          createdAt: now,
+        });
+
+        // Resolve confirmation email recipients (deduplicated, never written to auditLogs)
+        const candidateEmails = [
+          targetPiiUpdates.guardianEmail || targetResolvedPii.guardianEmail,
+          targetPiiUpdates.athleteEmail || targetResolvedPii.athleteEmail,
+        ];
+        const recipientEmails = Array.from(
+          new Set(candidateEmails.map((e) => validateEmailInput(e)).filter(Boolean))
+        );
+
+        return {
+          mergedAt: now,
+          auditLogId: auditRef.id,
+          athleteName: targetData.name || sourceData.name || "your athlete",
+          recipientEmails,
+        };
+      });
+
+      // Send plainspoken confirmation email via Resend AFTER commit
+      let emailSent = false;
+      let apiKey = "";
+      try {
+        apiKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        apiKey = "";
+      }
+
+      if (apiKey && txResult.recipientEmails.length > 0) {
+        for (const recipientEmail of txResult.recipientEmails) {
+          try {
+            const payload = buildMergeConfirmationEmailPayload({
+              email: recipientEmail,
+              athleteName: txResult.athleteName,
+              targetPlayerId,
+            });
+            const upstream = await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(10000),
+            });
+            if (upstream.ok) {
+              emailSent = true;
+            } else {
+              logger.error("adminMergeAthleteRecords confirmation email upstream failure", {
+                status: upstream.status,
+              });
+            }
+          } catch (mailErr) {
+            logger.error("adminMergeAthleteRecords confirmation email request error", {
+              name: mailErr?.name,
+              message: mailErr?.message,
+            });
+          }
+        }
+      }
+
+      return {
+        success: true,
+        sourcePlayerId,
+        targetPlayerId,
+        mergedAt: txResult.mergedAt,
+        auditLogId: txResult.auditLogId,
+        emailSent,
+      };
+    } catch (err) {
+      logger.error("adminMergeAthleteRecords error", {
+        code: err?.code || "internal",
+        message: err?.message || "Unexpected error",
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to merge athlete records right now.");
     }
   }
 );

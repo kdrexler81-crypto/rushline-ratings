@@ -4,8 +4,29 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { describe, it, expect, vi } from 'vitest';
 
+import {
+  calculateDNAScore as calculateClientDNAScore,
+  calculateMaxSpeedMph as calculateClientMaxSpeedMph,
+} from '../src/utils/dnaScore.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
+const {
+  DNA_SCORE_VERSION,
+  calculateDNAScore: calculateServerDNAScore,
+  calculateMaxSpeedMph: calculateServerMaxSpeedMph,
+} = require('../functions/dnaScoreServer.js');
+const {
+  sha256Hex,
+  hashClinicCode,
+  normalizeClinicAccessCode,
+  toEpochMillis,
+  isStrictPlayerRecordOwner,
+  detectMetricAnomalies,
+  sanitizeVerifiedMetricsMap,
+  buildSanitizedPlayerAuditMeta,
+  buildMergeConfirmationEmailPayload,
+} = require('../functions/clinicVerificationHelpers.js');
 const {
   PROD_ALLOWED_ORIGINS,
   EMULATOR_ALLOWED_ORIGINS,
@@ -88,7 +109,7 @@ const makeStreamResponse = ({ status = 200, headers = {}, chunks = [new Uint8Arr
   };
 };
 
-describe('Pass 1 Functions Hardening — Exports & Dead Code Removal', () => {
+describe('Pass 1 Functions Hardening -- Exports & Dead Code Removal', () => {
   it('does NOT export removed dead or scheduled functions (lookupCollegeInfo, calculateDNAScore, scanCollegeUpdates, scanFlagCamps)', () => {
     expect(functionsExports.lookupCollegeInfo).toBeUndefined();
     expect(functionsExports.calculateDNAScore).toBeUndefined();
@@ -766,7 +787,7 @@ describe('Pass 4 Cloud Functions Security Helpers', () => {
   });
 });
 
-describe('Pass 4.1 Pre-Deploy Hardening — markMessageRead Approval Gate & Explicit CORS Allowlist', () => {
+describe('Pass 4.1 Pre-Deploy Hardening -- markMessageRead Approval Gate & Explicit CORS Allowlist', () => {
   it('assertApprovedMessageForRead allows approved messages and rejects pending, rejected, draft, or missing status', () => {
     expect(() => assertApprovedMessageForRead({ status: 'approved' })).not.toThrow();
 
@@ -1044,7 +1065,7 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
   });
 });
 
-describe('Public Footer Endpoints — subscribeBriefing & sendContactEmail Hardening', () => {
+describe('Public Footer Endpoints -- subscribeBriefing & sendContactEmail Hardening', () => {
   it('exports subscribeBriefing and sendContactEmail onRequest endpoints without wildcard cors: true', () => {
     expect(typeof functionsExports.subscribeBriefing).toBe('function');
     expect(typeof functionsExports.sendContactEmail).toBe('function');
@@ -1407,5 +1428,158 @@ describe('Public Footer Endpoints — subscribeBriefing & sendContactEmail Harde
     });
     expect(recruiterMail.html).toContain('https://www.rushlineratings.com/scout');
     expect(recruiterMail.html).toContain('support@rushlineratings.com');
+  });
+});
+
+describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scoring Parity', () => {
+  it('exports linkClinicAccessCode and adminMergeAthleteRecords with enforceAppCheck, maxInstances: 10, explicit CORS allowlist, and zero onSchedule functions', () => {
+    expect(typeof functionsExports.linkClinicAccessCode).toBe('function');
+    expect(typeof functionsExports.adminMergeAthleteRecords).toBe('function');
+
+    const linkEndpoint = functionsExports.linkClinicAccessCode?.__endpoint;
+    const mergeEndpoint = functionsExports.adminMergeAthleteRecords?.__endpoint;
+
+    expect(linkEndpoint?.callableTrigger).toBeDefined();
+    expect(mergeEndpoint?.callableTrigger).toBeDefined();
+    expect(linkEndpoint?.maxInstances).toBe(10);
+    expect(mergeEndpoint?.maxInstances).toBe(10);
+    expect(linkEndpoint?.cors).not.toBe(true);
+    expect(mergeEndpoint?.cors).not.toBe(true);
+
+    // Inspect functions/index.js contract directly to verify enforceAppCheck: true & secret declarations
+    const indexSrc = readFileSync(path.resolve(__dirname, '../functions/index.js'), 'utf8');
+    expect(indexSrc).toMatch(/exports\.linkClinicAccessCode\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[clinicCodePepper\]/);
+    expect(indexSrc).toMatch(/exports\.adminMergeAthleteRecords\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[resendApiKey\]/);
+    expect(indexSrc).not.toMatch(/guardian-email-mismatch/);
+    expect(indexSrc).not.toMatch(/onSchedule\s*\(/);
+  });
+
+  it('maintains 100% mathematical parity between functions/dnaScoreServer.js and src/utils/dnaScore.js across positions, MS scaling, Max Speed display-only, and blank inputs', () => {
+    expect(DNA_SCORE_VERSION).toBe('2.1');
+
+    const sampleMetrics = [
+      { shuttle: 4.84, threeCone: 7.74, forty: 5.44, flagPull: 76, catching: 91, throwing: 79, mph: 19.5 },
+      { shuttle: 5.25, threeCone: 8.32, forty: 5.95, flagPull: 56, catching: 79, throwing: 64, mph: 14.2 },
+      { shuttle: 4.65, threeCone: 7.45, forty: 5.20, flagPull: 85, catching: 95, throwing: 86 },
+      { shuttle: 5.09, forty: 5.79, threeCone: '', flagPull: null, catching: undefined },
+      { shuttle: '', threeCone: '', forty: '', flagPull: '', catching: '' },
+    ];
+
+    for (const pos of ['ATH', 'WR', 'DB', 'QB', 'RUSHER']) {
+      for (const grade of [6, 7, 8, 10, 12]) {
+        for (const timing of ['laser', 'hand']) {
+          for (const metrics of sampleMetrics) {
+            const clientRes = calculateClientDNAScore(metrics, pos, timing, grade);
+            const serverRes = calculateServerDNAScore(metrics, pos, timing, grade);
+            expect(serverRes).toEqual(clientRes);
+          }
+        }
+      }
+    }
+
+    // Max Speed (10m fly) remains strictly display-only on server
+    const base = { shuttle: 4.97, threeCone: 7.92, forty: 5.62, flagPull: 69, catching: 87 };
+    const slow = calculateServerDNAScore({ ...base, mph: 12.0, fly10m: 1.9 }, 'WR', 'laser', 10);
+    const fast = calculateServerDNAScore({ ...base, mph: 22.0, fly10m: 1.0 }, 'WR', 'laser', 10);
+    expect(fast.score).toBe(slow.score);
+    expect(calculateServerMaxSpeedMph(1.25)).toBe(calculateClientMaxSpeedMph(1.25));
+    expect(calculateServerMaxSpeedMph('')).toBeNull();
+  });
+
+  it('validates & hashes clinic access codes cleanly with uniform invalid-argument errors', () => {
+    expect(normalizeClinicAccessCode('  dna-2026-ab12  ')).toBe('DNA-2026-AB12');
+
+    for (const bad of ['', 'SHORT', 'A'.repeat(25), 'BAD/PATH1', 'CODE WITH SPACE', null, 12345678]) {
+      expect(() => normalizeClinicAccessCode(bad)).toThrow('Invalid or expired code.');
+    }
+
+    const h1 = hashClinicCode('DNA-2026-AB12', 'pepper-secret');
+    const h2 = hashClinicCode('DNA-2026-AB12', 'pepper-secret');
+    const h3 = hashClinicCode('DNA-2026-AB12', 'different-pepper');
+    expect(h1).toBe(h2);
+    expect(h1).toHaveLength(64);
+    expect(h1).not.toBe(h3);
+    expect(() => hashClinicCode('DNA-2026-AB12', '')).toThrow(/temporarily unavailable/i);
+  });
+
+  it('enforces strict player ownership (IDOR guard), timestamp parsing, and silent anomaly detection', () => {
+    expect(isStrictPlayerRecordOwner('uid-1', { ownerUid: 'uid-1' })).toBe(true);
+    expect(isStrictPlayerRecordOwner('uid-2', { ownerUid: 'uid-1' })).toBe(false);
+    expect(
+      isStrictPlayerRecordOwner('uid-2', {
+        ownerUid: 'uid-1',
+        athleteUid: 'uid-2',
+        guardianUid: 'uid-3',
+      })
+    ).toBe(false);
+    expect(isStrictPlayerRecordOwner('uid-1', { athleteUid: 'uid-1' })).toBe(true);
+    expect(isStrictPlayerRecordOwner('uid-1', { guardianUid: 'uid-1' })).toBe(true);
+    expect(isStrictPlayerRecordOwner('uid-2', { athleteUid: 'uid-1', guardianUid: 'uid-3' })).toBe(false);
+
+    expect(toEpochMillis(1700000000000)).toBe(1700000000000);
+    expect(toEpochMillis({ toMillis: () => 1700000005000 })).toBe(1700000005000);
+    expect(toEpochMillis(null)).toBeNull();
+
+    // Normal close self-reported vs clinic-verified -> no anomaly
+    const normal = detectMetricAnomalies({
+      selfReportedMetrics: { sprint: '5.60s', shuttle: '5.05s', lDrill: '8.00s' },
+      verifiedMetrics: { sprint: '5.68s', shuttle: '5.10s', lDrill: '8.08s' },
+    });
+    expect(normal.isAnomaly).toBe(false);
+
+    // Extreme self-reported outlier vs laser-verified -> flagged for admin review
+    const outlier = detectMetricAnomalies({
+      selfReportedMetrics: { sprint: '4.10s', shuttle: '4.00s' },
+      verifiedMetrics: { sprint: '5.80s', shuttle: '5.20s' },
+    });
+    expect(outlier.isAnomaly).toBe(true);
+    expect(outlier.flaggedMetrics).toContain('forty');
+    expect(outlier.flaggedMetrics).toContain('shuttle');
+  });
+
+  it('strips all raw minor PII from auditLogs metadata and builds plainspoken light-theme Resend merge confirmation emails', () => {
+    const sanitizedMetrics = sanitizeVerifiedMetricsMap({
+      sprint: '5.32s',
+      mph: '18.1 mph',
+      guardianEmail: 'secret@parent.com',
+      accessCode: 'SECRET123',
+    });
+    expect(sanitizedMetrics).toEqual({ sprint: '5.32s', mph: '18.1 mph' });
+
+    const auditMeta = buildSanitizedPlayerAuditMeta({
+      isVerified: true,
+      isHidden: false,
+      dnaScore: 8.4,
+      dnaScoreVersion: '2.1',
+      ownerUid: 'uid-1',
+      athleteEmail: 'minor@test.com',
+      guardianEmail: 'parent@test.com',
+      guardianPhone: '555-9999',
+      familyAddress: { address: '123 Main St' },
+      accessCode: 'DNA99999',
+    });
+    expect(auditMeta.isVerified).toBe(true);
+    expect(auditMeta.dnaScore).toBe(8.4);
+    expect(auditMeta.hasOwnerUid).toBe(true);
+    expect(JSON.stringify(auditMeta)).not.toContain('minor@test.com');
+    expect(JSON.stringify(auditMeta)).not.toContain('parent@test.com');
+    expect(JSON.stringify(auditMeta)).not.toContain('555-9999');
+    expect(JSON.stringify(auditMeta)).not.toContain('123 Main St');
+    expect(JSON.stringify(auditMeta)).not.toContain('DNA99999');
+
+    const mail = buildMergeConfirmationEmailPayload({
+      email: 'Parent@Example.COM',
+      athleteName: '<b>Maya</b> Test',
+      targetPlayerId: 'player-canonical-1',
+    });
+    expect(mail.from).toBe('RushLine Ratings <noreply@rushlineratings.com>');
+    expect(mail.to).toEqual(['parent@example.com']);
+    expect(mail.reply_to).toBe('support@rushlineratings.com');
+    expect(mail.html).toContain('background-color: #ffffff');
+    expect(mail.html).not.toContain('<b>Maya</b>');
+    expect(mail.html).toContain('&lt;b&gt;Maya&lt;/b&gt; Test');
+    expect(mail.html).toContain('https://www.rushlineratings.com/athlete/player-canonical-1');
+    expect(mail.text).toContain('support@rushlineratings.com');
+    expect(sha256Hex('parent@example.com')).toHaveLength(64);
   });
 });

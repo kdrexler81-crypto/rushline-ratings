@@ -44,7 +44,7 @@ const USERS = {
 
 let testEnv;
 
-describe('DNA Flag Ratings — Firestore Security Rules Gate', () => {
+describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
   beforeAll(async () => {
     setLogLevel('error');
 
@@ -177,7 +177,7 @@ describe('DNA Flag Ratings — Firestore Security Rules Gate', () => {
         role: 'recruiter',
         approved: true,
         board: { priority: ['player-1'], interested: [], pass: [] },
-        notes: { 'player-1': 'Top 2028 QB target — confidential staff note.' },
+        notes: { 'player-1': 'Top 2028 QB target -- confidential staff note.' },
         createdAt: 1700000000000,
       });
 
@@ -694,7 +694,7 @@ describe('DNA Flag Ratings — Firestore Security Rules Gate', () => {
   // =========================================================================
   // 6. PASS 3: PRIVATE playerPii & PUBLIC players PII LOCKDOWN
   // =========================================================================
-  describe('Pass 3 — Private playerPii & Public players PII Split', () => {
+  describe('Pass 3 -- Private playerPii & Public players PII Split', () => {
     it('REJECTS unauthenticated visitor, approved Scout, unrelated Athlete/Parent, and unverified email impersonator on get and list of playerPii', async () => {
       const unauthDb = testEnv.unauthenticatedContext().firestore();
       const scoutDb = testEnv
@@ -859,7 +859,7 @@ describe('DNA Flag Ratings — Firestore Security Rules Gate', () => {
   // =========================================================================
   // 7. PASS 4: FULL-SITE AUDIT REMEDIATION (BATCHES 4A–4D)
   // =========================================================================
-  describe('Pass 4 — Audit Remediation Security Gates', () => {
+  describe('Pass 4 -- Audit Remediation Security Gates', () => {
     it('C1: blocks fresh unrelated user from writing linkedAthleteId/uid/role to athletes/{uid} or parents/{uid} and reading another athlete threads/messages', async () => {
       const attackerUid = 'uid-fresh-attacker';
       const attackerDb = testEnv
@@ -1265,6 +1265,253 @@ describe('DNA Flag Ratings — Firestore Security Rules Gate', () => {
         await assertFails(updateDoc(rateRef, { timestamps: [] }));
         await assertFails(deleteDoc(rateRef));
       }
+    });
+  });
+
+  // =========================================================================
+  // 8. CLINIC VERIFICATION & ADMIN MERGE SECURITY GATES
+  // =========================================================================
+  describe('Clinic Verification & Admin Merge Security Gates', () => {
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+
+        // Seed server-only clinicCodes and app-scoped rateLimits docs
+        await setDoc(doc(db, ...dataPath('clinicCodes', 'sha256-code-hash-1')), {
+          status: 'unused',
+          clinicCohortId: 'nj-fall-2026',
+          expiresAt: Date.now() + 86400000,
+          verifiedMetrics: { sprint: '5.10s', shuttle: '4.62s' },
+        });
+        await setDoc(doc(db, ...dataPath('rateLimits', 'clinic_link_uidHash1')), {
+          uidHash: 'uidHash1',
+          failedTimestamps: [Date.now()],
+          attemptTimestamps: [Date.now()],
+          updatedAt: Date.now(),
+        });
+
+        // Seed Admin-review auditLogs and mergeCandidates docs
+        await setDoc(doc(db, ...dataPath('auditLogs', 'audit-1')), {
+          action: 'linkClinicAccessCode',
+          actorUid: USERS.athlete.uid,
+          playerId: 'player-1',
+          createdAt: Date.now(),
+        });
+        await setDoc(doc(db, ...dataPath('mergeCandidates', 'cand-1')), {
+          type: 'verification_anomaly',
+          status: 'pending_review',
+          playerId: 'player-1',
+          clinicCohortId: 'nj-fall-2026',
+          createdAt: Date.now(),
+        });
+
+        // Seed nested minor PII subcollection docs under players/{playerId}/playerPii/{docId}
+        await setDoc(doc(db, ...dataPath('players', 'player-1', 'playerPii', 'contact')), {
+          athleteEmail: USERS.athlete.email,
+          guardianEmail: USERS.parent.email,
+          guardianPhone: '555-0101',
+        });
+        await setDoc(doc(db, ...dataPath('players', 'player-2', 'playerPii', 'contact')), {
+          athleteEmail: USERS.otherAthlete.email,
+          guardianEmail: 'other.parent@test.com',
+          guardianPhone: '555-0202',
+        });
+
+        // Seed a free-signup player with explicit ownerUid
+        await setDoc(doc(db, ...dataPath('players', 'player-owner-1')), {
+          name: 'Casey Owner',
+          primaryPos: 'WR',
+          gradYear: 2028,
+          ownerUid: USERS.athlete.uid,
+          isVerified: false,
+          isHidden: false,
+          views: 0,
+          createdAt: 1700000000000,
+        });
+        await setDoc(doc(db, ...dataPath('players', 'player-owner-1', 'playerPii', 'contact')), {
+          guardianEmail: USERS.parent.email,
+        });
+      });
+    });
+
+    it('blocks ALL client reads and writes (including Admin) on clinicCodes and rateLimits to prevent code enumeration', async () => {
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb, adminDb]) {
+        // clinicCodes enumeration & mutation blocked
+        const codeRef = doc(db, ...dataPath('clinicCodes', 'sha256-code-hash-1'));
+        await assertFails(getDoc(codeRef));
+        await assertFails(getDocs(collection(db, ...dataPath('clinicCodes'))));
+        await assertFails(setDoc(doc(db, ...dataPath('clinicCodes', 'forged-hash')), { status: 'unused' }));
+        await assertFails(updateDoc(codeRef, { status: 'unused' }));
+        await assertFails(deleteDoc(codeRef));
+
+        // app-scoped rateLimits blocked
+        const rateRef = doc(db, ...dataPath('rateLimits', 'clinic_link_uidHash1'));
+        await assertFails(getDoc(rateRef));
+        await assertFails(getDocs(collection(db, ...dataPath('rateLimits'))));
+        await assertFails(setDoc(doc(db, ...dataPath('rateLimits', 'clinic_link_reset')), { failedTimestamps: [] }));
+        await assertFails(updateDoc(rateRef, { failedTimestamps: [] }));
+        await assertFails(deleteDoc(rateRef));
+      }
+    });
+
+    it('blocks cross-family IDOR reads on nested players/{playerId}/playerPii and private playerPii while allowing owner and admin reads only', async () => {
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const otherAthleteDb = testEnv
+        .authenticatedContext(USERS.otherAthlete.uid, { email: USERS.otherAthlete.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const fakeAdminDb = testEnv
+        .authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: true })
+        .firestore();
+      const unverifiedSpoofDb = testEnv
+        .authenticatedContext(USERS.unverifiedSpoof.uid, { email: USERS.unverifiedSpoof.email, email_verified: false })
+        .firestore();
+
+      // Cross-family IDOR, unauthenticated, scout, fake admin, and unverified spoof all DENIED
+      for (const db of [unauthDb, otherAthleteDb, scoutDb, fakeAdminDb, unverifiedSpoofDb]) {
+        await assertFails(getDoc(doc(db, ...dataPath('players', 'player-1', 'playerPii', 'contact'))));
+        await assertFails(getDocs(collection(db, ...dataPath('players', 'player-1', 'playerPii'))));
+        await assertFails(getDoc(doc(db, ...dataPath('players', 'player-owner-1', 'playerPii', 'contact'))));
+        await assertFails(getDoc(doc(db, ...piiPath('player-1'))));
+      }
+
+      // Owning athlete (athleteUid & ownerUid), owning parent (guardianUid), and Admin ALLOWED read-only
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+
+      await assertSucceeds(getDoc(doc(athleteDb, ...dataPath('players', 'player-1', 'playerPii', 'contact'))));
+      await assertSucceeds(getDoc(doc(athleteDb, ...dataPath('players', 'player-owner-1', 'playerPii', 'contact'))));
+      await assertSucceeds(getDoc(doc(parentDb, ...dataPath('players', 'player-1', 'playerPii', 'contact'))));
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('players', 'player-1', 'playerPii', 'contact'))));
+
+      // Cross-family check: player-1 owner CANNOT read player-2 nested playerPii
+      await assertFails(getDoc(doc(athleteDb, ...dataPath('players', 'player-2', 'playerPii', 'contact'))));
+      await assertFails(getDoc(doc(parentDb, ...dataPath('players', 'player-2', 'playerPii', 'contact'))));
+
+      // Orphaned subcollection access (nonexistent parent player) DENIED to non-admin
+      await assertFails(getDoc(doc(athleteDb, ...dataPath('players', 'nonexistent-player', 'playerPii', 'contact'))));
+
+      // All client writes to nested players/{playerId}/playerPii are denied (even owner & admin)
+      for (const db of [athleteDb, parentDb, adminDb]) {
+        const nestedRef = doc(db, ...dataPath('players', 'player-1', 'playerPii', 'contact'));
+        await assertFails(setDoc(doc(db, ...dataPath('players', 'player-1', 'playerPii', 'extra')), { note: 'x' }));
+        await assertFails(updateDoc(nestedRef, { guardianPhone: '000-0000' }));
+        await assertFails(deleteDoc(nestedRef));
+      }
+    });
+
+    it('restricts auditLogs and mergeCandidates reads strictly to allowlisted/claim Admins and blocks all client writes', async () => {
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const fakeAdminDb = testEnv
+        .authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+      const claimAdminDb = testEnv
+        .authenticatedContext('uid-claim-admin', {
+          email: 'ops@example.com',
+          email_verified: true,
+          admin: true,
+        })
+        .firestore();
+
+      // Non-admins & fake admin (email domain shortcut) DENIED on get, list, and all writes
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb, fakeAdminDb]) {
+        await assertFails(getDoc(doc(db, ...dataPath('auditLogs', 'audit-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('auditLogs'))));
+        await assertFails(getDoc(doc(db, ...dataPath('mergeCandidates', 'cand-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('mergeCandidates'))));
+        await assertFails(setDoc(doc(db, ...dataPath('auditLogs', 'forged')), { action: 'spoof' }));
+        await assertFails(setDoc(doc(db, ...dataPath('mergeCandidates', 'forged')), { status: 'merged' }));
+      }
+
+      // Allowlisted Admin & custom-claim Admin SUCCEED on read, DENIED on direct client write
+      for (const db of [adminDb, claimAdminDb]) {
+        await assertSucceeds(getDoc(doc(db, ...dataPath('auditLogs', 'audit-1'))));
+        await assertSucceeds(getDocs(collection(db, ...dataPath('auditLogs'))));
+        await assertSucceeds(getDoc(doc(db, ...dataPath('mergeCandidates', 'cand-1'))));
+        await assertSucceeds(getDocs(collection(db, ...dataPath('mergeCandidates'))));
+
+        await assertFails(setDoc(doc(db, ...dataPath('auditLogs', 'admin-forge')), { action: 'manual' }));
+        await assertFails(updateDoc(doc(db, ...dataPath('auditLogs', 'audit-1')), { action: 'tampered' }));
+        await assertFails(deleteDoc(doc(db, ...dataPath('auditLogs', 'audit-1'))));
+
+        await assertFails(setDoc(doc(db, ...dataPath('mergeCandidates', 'admin-forge')), { status: 'merged' }));
+        await assertFails(updateDoc(doc(db, ...dataPath('mergeCandidates', 'cand-1')), { status: 'merged' }));
+        await assertFails(deleteDoc(doc(db, ...dataPath('mergeCandidates', 'cand-1'))));
+      }
+    });
+
+    it('locks server-owned verification, scoring, and merge fields on players/{playerId} against owner self-modification', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+
+      const ownerPlayerRef = doc(athleteDb, ...dataPath('players', 'player-owner-1'));
+
+      // Owner can still update allowed non-verified profile fields
+      await assertSucceeds(updateDoc(ownerPlayerRef, { gpa: '3.9', updatedAt: Date.now() }));
+
+      // Owner CANNOT forge verification, score, cohort, ownership, or merge fields
+      const forbiddenPatches = [
+        { ownerUid: USERS.otherAthlete.uid },
+        { isVerified: true },
+        { dnaScore: 9.8 },
+        { dnaScoreVersion: '9.9' },
+        { verifiedMetrics: { sprint: '4.40s' } },
+        { mergedIntoId: 'player-2' },
+        { mergedAt: Date.now() },
+        { verifiedAt: Date.now() },
+        { clinicCohortId: 'nj-fall-2026' },
+        { mergeAnomalyFlag: false },
+      ];
+
+      for (const patch of forbiddenPatches) {
+        await assertFails(updateDoc(ownerPlayerRef, patch));
+      }
+
+      // Non-admin cannot directly create players documents (must use registerSelfSignupProfile)
+      await assertFails(
+        setDoc(doc(athleteDb, ...dataPath('players', 'player-client-forged')), {
+          name: 'Forged Verified',
+          ownerUid: USERS.athlete.uid,
+          isVerified: true,
+          dnaScore: 9.9,
+        })
+      );
     });
   });
 });
