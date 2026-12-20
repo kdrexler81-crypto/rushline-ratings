@@ -13,6 +13,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   collection,
   getDocs,
   query,
@@ -1510,6 +1511,78 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
           ownerUid: USERS.athlete.uid,
           isVerified: true,
           dnaScore: 9.9,
+        })
+      );
+    });
+
+    it('restricts spotlightHonor writes, edits, and deletes strictly to Admins (blocks athletes, parents, scouts, unauth, and fake admins)', async () => {
+      const honorPayload = {
+        label: 'Weekly Spotlight',
+        reason: 'Top verified shuttle time in New Jersey',
+        awardedAt: '2026-12-19',
+      };
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const fakeAdminDb = testEnv
+        .authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+      const claimAdminDb = testEnv
+        .authenticatedContext('uid-claim-admin', {
+          email: 'ops@example.com',
+          email_verified: true,
+          admin: true,
+        })
+        .firestore();
+
+      // Non-admins CANNOT self-award spotlightHonor
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb, fakeAdminDb]) {
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('players', 'player-1')), {
+            spotlightHonor: honorPayload,
+          })
+        );
+      }
+
+      // Allowlisted Admin CAN award and edit spotlightHonor
+      const adminPlayerRef = doc(adminDb, ...dataPath('players', 'player-1'));
+      await assertSucceeds(updateDoc(adminPlayerRef, { spotlightHonor: honorPayload }));
+      await assertSucceeds(
+        updateDoc(adminPlayerRef, {
+          spotlightHonor: {
+            ...honorPayload,
+            label: 'Athlete of the Month',
+          },
+        })
+      );
+
+      // Even after being awarded, athletes, parents, scouts, and unauth CANNOT edit or delete spotlightHonor
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb, fakeAdminDb]) {
+        const ref = doc(db, ...dataPath('players', 'player-1'));
+        await assertFails(
+          updateDoc(ref, {
+            spotlightHonor: { label: 'Self-Edited Badge', reason: 'Spoofed', awardedAt: '2026-12-20' },
+          })
+        );
+        await assertFails(updateDoc(ref, { spotlightHonor: deleteField() }));
+        await assertFails(updateDoc(ref, { spotlightHonor: null }));
+      }
+
+      // Custom-claim Admin CAN delete spotlightHonor cleanly
+      await assertSucceeds(
+        updateDoc(doc(claimAdminDb, ...dataPath('players', 'player-1')), {
+          spotlightHonor: deleteField(),
         })
       );
     });

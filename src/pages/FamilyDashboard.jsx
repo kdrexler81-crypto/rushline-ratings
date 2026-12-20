@@ -22,6 +22,9 @@ import { getPlayerProfileUrl } from '../config/site';
 import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { getBestEverMetrics } from '../utils/bestMetrics';
+import { TierProgressSection } from '../components/TierProgressSection';
+import { RatingCardGenerator } from '../components/RatingCardGenerator';
+import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 
 const displayFont = { fontFamily: "'Outfit', sans-serif" };
 
@@ -124,6 +127,18 @@ export const FamilyDashboard = ({ viewMode }) => {
   const [matchRegionPref, setMatchRegionPref] = useState('Any');
   const [emailModalCollege, setEmailModalCollege] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
+  const [isRatingCardOpen, setIsRatingCardOpen] = useState(false);
+
+  const ratingCardPublicPlayer = useMemo(() => {
+    const targetId = headerAthlete?.id;
+    if (!targetId) return headerAthlete || null;
+    return players.find((p) => p.id === targetId) || headerAthlete;
+  }, [players, headerAthlete]);
+
+  const percentileBenchmark = useMemo(
+    () => getPlayerPercentileBenchmark(ratingCardPublicPlayer, players),
+    [ratingCardPublicPlayer, players]
+  );
 
   // --- INTERACTIVE RECRUITING CHECKLIST STATE ---
   const [completedTasks, setCompletedTasks] = useState({});
@@ -710,6 +725,16 @@ export const FamilyDashboard = ({ viewMode }) => {
             </div>
           )}
 
+          {myLinkedAthlete && (
+            <TierProgressSection
+              player={ratingCardPublicPlayer || myLinkedAthlete}
+              percentileResult={percentileBenchmark}
+              heading="Share & Progress"
+              actionLabel="Generate Rating Card"
+              onOpenRatingCard={() => setIsRatingCardOpen(true)}
+            />
+          )}
+
           {/* QUEUE 1: INBOUND FROM SCOUTS */}
           <div
             data-tour="family-messages"
@@ -866,6 +891,13 @@ export const FamilyDashboard = ({ viewMode }) => {
                       profileUrl={getPublicProfileUrl(activeAthlete.id)}
                     />
                   </div>
+                  <TierProgressSection
+                    player={ratingCardPublicPlayer || activeAthlete}
+                    percentileResult={percentileBenchmark}
+                    heading="Share & Progress"
+                    actionLabel="Generate Rating Card"
+                    onOpenRatingCard={() => setIsRatingCardOpen(true)}
+                  />
                   <ProfilePage embeddedPlayerId={activeAthlete.id} isEmbedded />
                 </div>
               )}
@@ -1375,6 +1407,14 @@ export const FamilyDashboard = ({ viewMode }) => {
         onClose={handleCloseTutorial}
         role={tutorialRole}
         onActivateTab={viewMode === 'athlete' ? setAthleteTab : undefined}
+      />
+
+      <RatingCardGenerator
+        player={ratingCardPublicPlayer}
+        percentileResult={percentileBenchmark}
+        allowDisplaySpeed={true}
+        isOpen={isRatingCardOpen}
+        onClose={() => setIsRatingCardOpen(false)}
       />
     </div>
   );

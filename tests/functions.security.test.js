@@ -910,6 +910,13 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
         dnaScore: 9.1,
         isVerified: true,
         verifiedEvent: 'Nov 2026 Combine',
+        spotlightHonor: {
+          label: 'Player of the Week',
+          reason: 'Fastest verified shuttle in NJ',
+          awardedAt: '2026-12-19',
+          guardianEmail: 'zoe.parent@secret.com',
+          accessCode: 'ZOE999',
+        },
         athleteEmail: 'zoe@secret.com',
         guardianEmail: 'zoe.parent@secret.com',
         athletePhone: '555-0100',
@@ -965,6 +972,18 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
     expect(preview.topFive[1].photoUrl).toBe('https://cdn.example.com/zoe.jpg');
     expect(preview.topFive[1].verifiedEvent).toBe('Nov 2026 Combine');
     expect(preview.topFive[2].verifiedEvent).toBeNull();
+    // spotlightHonor strictly allow-lists { label, reason, awardedAt } and strips injected PII keys
+    expect(preview.topFive[1].spotlightHonor).toEqual({
+      label: 'Player of the Week',
+      reason: 'Fastest verified shuttle in NJ',
+      awardedAt: '2026-12-19',
+    });
+    expect(Object.keys(preview.topFive[1].spotlightHonor).sort()).toEqual([
+      'awardedAt',
+      'label',
+      'reason',
+    ]);
+    expect(preview.topFive[0].spotlightHonor).toBeNull();
 
     // Strict allow-list keys per entry & zero PII / combine-split / #6+ leaks
     const forbiddenKeys = [
@@ -1066,6 +1085,12 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
     expect(hasPreviewRelevantChange(base, { ...base, isHidden: true })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, name: 'Taylor Updated' })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, avatar: 'https://cdn.example.com/new.jpg' })).toBe(true);
+    expect(
+      hasPreviewRelevantChange(base, {
+        ...base,
+        spotlightHonor: { label: 'Weekly Spotlight', reason: 'Top 40-yd dash', awardedAt: '2026-12-20' },
+      })
+    ).toBe(true);
   });
 });
 

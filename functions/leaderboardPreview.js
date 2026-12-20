@@ -24,6 +24,7 @@ const PREVIEW_ENTRY_KEYS = Object.freeze([
   "overallRating",
   "isVerified",
   "verifiedEvent",
+  "spotlightHonor",
 ]);
 
 /**
@@ -79,6 +80,7 @@ const PREVIEW_RELEVANT_FIELDS = Object.freeze([
   "combineHistory",
   "isVerified",
   "verifiedEvent",
+  "spotlightHonor",
   "combineEvent",
   "combineLocation",
   "combineDate",
@@ -188,6 +190,38 @@ function extractVerifiedEvent(player) {
 }
 
 /**
+ * Strictly sanitize optional admin-awarded spotlightHonor to public-safe { label, reason, awardedAt } only.
+ * Strips any unknown/extra keys and returns null if missing or invalid.
+ */
+function sanitizeSpotlightHonor(rawHonor) {
+  if (!rawHonor || typeof rawHonor !== "object" || Array.isArray(rawHonor)) {
+    return null;
+  }
+  const label = typeof rawHonor.label === "string" ? rawHonor.label.trim().slice(0, 80) : "";
+  if (!label) return null;
+
+  const reason =
+    typeof rawHonor.reason === "string" && rawHonor.reason.trim()
+      ? rawHonor.reason.trim().slice(0, 160)
+      : null;
+
+  let awardedAt = null;
+  const rawDate = rawHonor.awardedAt;
+  if (typeof rawDate === "string" && rawDate.trim()) {
+    awardedAt = rawDate.trim().slice(0, 40);
+  } else if (typeof rawDate === "number" && Number.isFinite(rawDate)) {
+    awardedAt = rawDate;
+  } else if (rawDate && typeof rawDate === "object" && typeof rawDate.toDate === "function") {
+    const d = rawDate.toDate();
+    if (d instanceof Date && !Number.isNaN(d.getTime())) {
+      awardedAt = d.toISOString();
+    }
+  }
+
+  return { label, reason, awardedAt };
+}
+
+/**
  * Parse a valid 4-digit graduation year (2020-2040) or return null.
  */
 function normalizeGradYear(raw) {
@@ -235,6 +269,7 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     const overallRating = extractOverallRating(raw);
     const isVerified = isAthleteVerified(raw);
     const verifiedEvent = extractVerifiedEvent(raw);
+    const spotlightHonor = sanitizeSpotlightHonor(raw.spotlightHonor);
 
     if (isVerified) {
       verifiedCount += 1;
@@ -250,6 +285,7 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
       overallRating,
       isVerified,
       verifiedEvent,
+      spotlightHonor,
     });
   }
 
@@ -267,7 +303,7 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     return a.playerId.localeCompare(b.playerId);
   });
 
-  // Strict allow-list output (max 5 entries, 10 exact keys each)
+  // Strict allow-list output (max 5 entries, 11 exact keys each)
   const topFive = active.slice(0, MAX_PREVIEW_ENTRIES).map((entry, idx) => ({
     rank: idx + 1,
     playerId: entry.playerId,
@@ -279,6 +315,7 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     overallRating: entry.overallRating,
     isVerified: entry.isVerified,
     verifiedEvent: entry.verifiedEvent,
+    spotlightHonor: entry.spotlightHonor,
   }));
 
   const gradYears = Array.from(gradYearSet).sort((a, b) => a - b);
@@ -330,6 +367,7 @@ module.exports = {
   sanitizePhotoUrl,
   extractOverallRating,
   extractVerifiedEvent,
+  sanitizeSpotlightHonor,
   buildLeaderboardPreview,
   syncLeaderboardPreviewForApp,
 };

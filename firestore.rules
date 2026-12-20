@@ -14,7 +14,7 @@ rules_version = '2';
 //     verifiedMetrics, verifiedAt, clinicCohortId, mergedIntoId, mergedAt,
 //     mergeAnomalyFlag, ownerUid, metrics, combineHistory,
 //     combineEvent, combineLocation, combineDate, speedVerifications,
-//     isHidden, featured, featuredBlurb, scoutNotes,
+//     isHidden, featured, featuredBlurb, spotlightHonor, scoutNotes,
 //     athleteUid, guardianUid, hasGuardianEmail, createdAt
 //   - Public tracking fields: views, recentViews
 //   - Nested Minor PII Subcollection: /artifacts/{appId}/public/data/players/{playerId}/playerPii/{docId}
@@ -299,7 +299,7 @@ service cloud.firestore {
           'combineHistory', 'combineEvent', 'combineLocation', 'combineDate',
           'speedVerifications', 'mergedIntoId', 'mergedAt', 'verifiedAt',
           'clinicCohortId', 'mergeAnomalyFlag',
-          'isHidden', 'featured', 'featuredBlurb', 'accessCode',
+          'isHidden', 'featured', 'featuredBlurb', 'spotlightHonor', 'accessCode',
           'scoutNotes', 'athleteUid', 'guardianUid', 'hasGuardianEmail',
           'athleteEmail', 'guardianEmail', 'parentEmail', 'email',
           'athletePhone', 'guardianPhone', 'parentPhone',

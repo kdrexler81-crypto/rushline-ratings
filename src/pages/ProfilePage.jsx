@@ -19,6 +19,9 @@ import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
 import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool } from '../utils/dnaScore';
 import { getBestEverMetrics } from '../utils/bestMetrics';
+import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
+import { TierProgressSection } from '../components/TierProgressSection';
+import { RatingCardGenerator } from '../components/RatingCardGenerator';
 import {
   isAthleteVerified,
   isPreviewEntryVerified,
@@ -204,6 +207,7 @@ const normalizePreviewPlayer = (entry, preview = null) => {
     dnaScore: entry.overallRating ?? entry.dnaScore ?? 0,
     isVerified: isPreviewEntryVerified(entry, preview),
     verifiedEvent: entry.verifiedEvent || null,
+    spotlightHonor: entry.spotlightHonor || null,
     _isSanitizedPreview: true,
     _previewRank: Number(entry.rank) || null,
   };
@@ -236,6 +240,7 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
   const [activeTab, setActiveTab] = useState('overview');
   const [forceBlurPreview, setForceBlurPreview] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isRatingCardOpen, setIsRatingCardOpen] = useState(false);
 
   // Modal & Editor State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -406,6 +411,13 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
       stateCount: stRoster.length,
     };
   }, [player, players, leaderboardPreview]);
+
+  const percentileBenchmark = useMemo(() => {
+    if (!player || player._isSanitizedPreview || !Array.isArray(players) || players.length === 0) {
+      return null;
+    }
+    return getPlayerPercentileBenchmark(player, players);
+  }, [player, players]);
 
   const handleCopyProfileLink = async () => {
     const targetId = player?.id || id;
@@ -858,6 +870,17 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                 {copiedLink ? <><Check size={13} /> Link Copied!</> : <><Share2 size={13} className="text-[#007A99]" /> Share</>}
               </button>
 
+              {hasValidRole && !isEmbedded && (
+                <button
+                  type="button"
+                  onClick={() => setIsRatingCardOpen(true)}
+                  data-testid="profile-share-card-btn"
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0A192F] hover:bg-[#132F4C] text-white transition-colors"
+                >
+                  Share Card
+                </button>
+              )}
+
               {canCustomize && (
                 <>
                   <button
@@ -1119,6 +1142,19 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
               </div>
             </div>
           </div>
+
+          {!isEmbedded && (
+            <TierProgressSection
+              player={player}
+              percentileResult={isLocked ? null : percentileBenchmark}
+              heading="Tier Progress & Standing"
+              actionLabel="Share Card"
+              showActionButton={hasValidRole}
+              onOpenRatingCard={() => setIsRatingCardOpen(true)}
+              compact
+              className="mt-5"
+            />
+          )}
         </div>
 
         {/* STICKY HORIZONTAL PROFILE TAB BAR */}
@@ -2095,6 +2131,14 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
           'Saved recruiting checklist stored on this device',
         ]}
         confirmButtonLabel="Permanently Delete Profile"
+      />
+
+      <RatingCardGenerator
+        player={player}
+        percentileResult={isLocked ? null : percentileBenchmark}
+        allowDisplaySpeed={!isLocked}
+        isOpen={isRatingCardOpen}
+        onClose={() => setIsRatingCardOpen(false)}
       />
     </div>
   );
