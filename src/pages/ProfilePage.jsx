@@ -19,10 +19,7 @@ import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
 import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool } from '../utils/dnaScore';
 import { getBestEverMetrics } from '../utils/bestMetrics';
-import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
-import { TierProgressSection } from '../components/TierProgressSection';
-import { PercentileRankCard } from '../components/PercentileRankCard';
-import { RatingCardGenerator } from '../components/RatingCardGenerator';
+import { SpotlightBadge } from '../components/SpotlightBadge';
 import {
   isAthleteVerified,
   isPreviewEntryVerified,
@@ -241,7 +238,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
   const [activeTab, setActiveTab] = useState('overview');
   const [forceBlurPreview, setForceBlurPreview] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [isRatingCardOpen, setIsRatingCardOpen] = useState(false);
 
   // Modal & Editor State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -412,13 +408,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
       stateCount: stRoster.length,
     };
   }, [player, players, leaderboardPreview]);
-
-  const percentileBenchmark = useMemo(() => {
-    if (!player || player._isSanitizedPreview || !Array.isArray(players) || players.length === 0) {
-      return null;
-    }
-    return getPlayerPercentileBenchmark(player, players);
-  }, [player, players]);
 
   const handleCopyProfileLink = async () => {
     const targetId = player?.id || id;
@@ -871,17 +860,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                 {copiedLink ? <><Check size={13} /> Link Copied!</> : <><Share2 size={13} className="text-[#007A99]" /> Share</>}
               </button>
 
-              {hasValidRole && !isEmbedded && (
-                <button
-                  type="button"
-                  onClick={() => setIsRatingCardOpen(true)}
-                  data-testid="profile-share-card-btn"
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0A192F] hover:bg-[#132F4C] text-white transition-colors"
-                >
-                  Share Card
-                </button>
-              )}
-
               {canCustomize && (
                 <>
                   <button
@@ -1031,7 +1009,7 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
               </div>
 
               <div className="min-w-0 flex-1 w-full">
-                {(!isAthleteVerified(player) || isMS || committedOffer?.school || getVerifiedEventAttribution(player)) && (
+                {(!isAthleteVerified(player) || isMS || committedOffer?.school || getVerifiedEventAttribution(player) || player.spotlightHonor) && (
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1.5">
                     {!isAthleteVerified(player) && (
                       <VerificationBadge
@@ -1053,6 +1031,9 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                       <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-white bg-emerald-600 border border-emerald-700 px-2.5 py-0.5 rounded-md shadow-2xs">
                         <GraduationCap size={11} /> Committed to {committedOffer.school}
                       </span>
+                    )}
+                    {player.spotlightHonor && (
+                      <SpotlightBadge spotlightHonor={player.spotlightHonor} compact />
                     )}
                   </div>
                 )}
@@ -1143,27 +1124,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
               </div>
             </div>
           </div>
-
-          {!isEmbedded && (
-            <div className="mt-5 space-y-4">
-              <TierProgressSection
-                player={player}
-                percentileResult={isLocked ? null : percentileBenchmark}
-                showPercentileLine={false}
-                heading="Tier Progress & Standing"
-                actionLabel="Share Card"
-                showActionButton={hasValidRole}
-                onOpenRatingCard={() => setIsRatingCardOpen(true)}
-                compact
-              />
-              <PercentileRankCard
-                player={player}
-                roster={players}
-                isOwnProfile={isOwner}
-                isLocked={isLocked}
-              />
-            </div>
-          )}
         </div>
 
         {/* STICKY HORIZONTAL PROFILE TAB BAR */}
@@ -2140,14 +2100,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
           'Saved recruiting checklist stored on this device',
         ]}
         confirmButtonLabel="Permanently Delete Profile"
-      />
-
-      <RatingCardGenerator
-        player={player}
-        percentileResult={isLocked ? null : percentileBenchmark}
-        allowDisplaySpeed={!isLocked}
-        isOpen={isRatingCardOpen}
-        onClose={() => setIsRatingCardOpen(false)}
       />
     </div>
   );

@@ -724,13 +724,24 @@ function buildSafeFilename(name) {
   return `rushline-rating-card-${slug || 'athlete'}.png`;
 }
 
-export const RatingCardGenerator = ({
-  player,
-  percentileResult = null,
-  allowDisplaySpeed = true,
-  isOpen = true,
-  onClose,
-}) => {
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('Unable to export PNG image.'));
+        },
+        'image/png',
+        1.0
+      );
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function useRatingCardCanvas(player, { percentileResult = null, allowDisplaySpeed = true, enabled = true }) {
   const canvasRef = useRef(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [busyAction, setBusyAction] = useState(null);
@@ -741,9 +752,8 @@ export const RatingCardGenerator = ({
     [player, percentileResult, allowDisplaySpeed]
   );
 
-  // Load athlete profile picture with CORS anonymous mode; gracefully fall back to initials on error/CORS block
   useEffect(() => {
-    if (!isOpen || !cardData.photoUrl || typeof Image === 'undefined') {
+    if (!enabled || !cardData.photoUrl || typeof Image === 'undefined') {
       setAvatarImage(null);
       return undefined;
     }
@@ -766,10 +776,10 @@ export const RatingCardGenerator = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, cardData.photoUrl]);
+  }, [enabled, cardData.photoUrl]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!enabled) return undefined;
     let cancelled = false;
 
     const initialCanvas = canvasRef.current;
@@ -792,34 +802,7 @@ export const RatingCardGenerator = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, cardData, avatarImage]);
-
-  useEffect(() => {
-    if (!isOpen || !onClose) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen || !player) return null;
-
-  const canvasToPngBlob = (canvas) =>
-    new Promise((resolve, reject) => {
-      try {
-        canvas.toBlob(
-          (blob) => {
-            if (blob) resolve(blob);
-            else reject(new Error('Unable to export PNG image.'));
-          },
-          'image/png',
-          1.0
-        );
-      } catch (err) {
-        reject(err);
-      }
-    });
+  }, [enabled, cardData, avatarImage]);
 
   const exportCanvasBlob = async () => {
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -840,7 +823,6 @@ export const RatingCardGenerator = ({
     try {
       return await canvasToPngBlob(canvas);
     } catch {
-      // Defensive fallback: if an external image ever taints the canvas, re-render with initials and export cleanly
       renderRatingCardCanvas(canvas, cardData, null);
       return canvasToPngBlob(canvas);
     }
@@ -863,7 +845,7 @@ export const RatingCardGenerator = ({
     try {
       const blob = await exportCanvasBlob();
       triggerBlobDownload(blob);
-      setStatusMessage('PNG downloaded (1080×1350 Instagram 4:5).');
+      setStatusMessage('PNG downloaded (1080×1350).');
     } catch (err) {
       setStatusMessage(err?.message || 'Could not download rating card.');
     } finally {
@@ -902,15 +884,148 @@ export const RatingCardGenerator = ({
         }
       }
 
-      // Clean fallback to PNG download on desktop / unsupported browsers
       triggerBlobDownload(blob);
-      setStatusMessage('PNG downloaded — share directly on Instagram, X, or text.');
+      setStatusMessage('PNG downloaded — ready to share on IG, X, or text.');
     } catch (err) {
       setStatusMessage(err?.message || 'Could not share rating card.');
     } finally {
       setBusyAction(null);
     }
   };
+
+  return {
+    canvasRef,
+    cardData,
+    statusMessage,
+    busyAction,
+    handleDownloadPng,
+    handleShareCard,
+  };
+}
+
+/**
+ * Compact light-mode Share Rating Card widget for FamilyDashboard Overview (lower-left column).
+ * Displays a live scaled-down 4:5 Canvas 2D thumbnail preview with Download & Share Card actions.
+ */
+export const RatingCardThumbnail = ({
+  player,
+  percentileResult = null,
+  allowDisplaySpeed = true,
+  onOpenModal,
+  className = '',
+}) => {
+  const {
+    canvasRef,
+    cardData,
+    statusMessage,
+    busyAction,
+    handleDownloadPng,
+    handleShareCard,
+  } = useRatingCardCanvas(player, {
+    percentileResult,
+    allowDisplaySpeed,
+    enabled: Boolean(player),
+  });
+
+  if (!player) return null;
+
+  return (
+    <section
+      data-testid="rating-card-thumbnail"
+      className={`w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between gap-3 ${className}`}
+    >
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F]">
+          Share Rating Card
+        </h3>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 font-metric">
+          4:5 IG Ready
+        </span>
+      </div>
+
+      {/* Live scaled-down 4:5 Canvas 2D thumbnail preview */}
+      <button
+        type="button"
+        onClick={onOpenModal || handleShareCard}
+        aria-label={`Open ${cardData.name} full rating card`}
+        className="group relative w-full max-w-[235px] mx-auto aspect-[4/5] rounded-xl overflow-hidden shadow-md border border-slate-200 bg-[#0A192F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007A99]"
+      >
+        <canvas
+          ref={canvasRef}
+          width={CARD_WIDTH}
+          height={CARD_HEIGHT}
+          data-testid="rating-card-thumbnail-canvas"
+          aria-label={`${cardData.name} rating card thumbnail preview`}
+          className="w-full h-full block transition-transform duration-200 group-hover:scale-[1.015]"
+        />
+      </button>
+
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadPng}
+            disabled={busyAction !== null}
+            data-testid="thumbnail-download-btn"
+            className="min-h-[36px] bg-[#0A192F] hover:bg-[#132F4C] disabled:opacity-60 text-white text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Download size={13} />
+            {busyAction === 'download' ? 'Saving…' : 'Download'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenModal || handleShareCard}
+            disabled={busyAction !== null}
+            data-testid="thumbnail-share-btn"
+            className="min-h-[36px] bg-white hover:bg-slate-100 disabled:opacity-60 text-[#0A192F] border border-[#B8C4D0] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Share2 size={13} className="text-[#007A99]" />
+            Share Card
+          </button>
+        </div>
+
+        {statusMessage && (
+          <p className="text-[11px] font-semibold text-emerald-700 flex items-center justify-center gap-1 text-center">
+            <Check size={12} className="shrink-0" />
+            <span>{statusMessage}</span>
+          </p>
+        )}
+      </div>
+    </section>
+  );
+};
+
+export const RatingCardGenerator = ({
+  player,
+  percentileResult = null,
+  allowDisplaySpeed = true,
+  isOpen = true,
+  onClose,
+}) => {
+  const {
+    canvasRef,
+    cardData,
+    statusMessage,
+    busyAction,
+    handleDownloadPng,
+    handleShareCard,
+  } = useRatingCardCanvas(player, {
+    percentileResult,
+    allowDisplaySpeed,
+    enabled: Boolean(isOpen && player),
+  });
+
+  useEffect(() => {
+    if (!isOpen || !onClose) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !player) return null;
 
   return (
     <div

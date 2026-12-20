@@ -23,8 +23,7 @@ import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { TierProgressSection } from '../components/TierProgressSection';
-import { PercentileRankCard } from '../components/PercentileRankCard';
-import { RatingCardGenerator } from '../components/RatingCardGenerator';
+import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 
 const displayFont = { fontFamily: "'Outfit', sans-serif" };
@@ -727,20 +726,24 @@ export const FamilyDashboard = ({ viewMode }) => {
           )}
 
           {myLinkedAthlete && (
-            <div className="space-y-4">
-              <TierProgressSection
-                player={ratingCardPublicPlayer || myLinkedAthlete}
-                percentileResult={percentileBenchmark}
-                showPercentileLine={false}
-                heading="Share & Progress"
-                actionLabel="Generate Rating Card"
-                onOpenRatingCard={() => setIsRatingCardOpen(true)}
-              />
-              <PercentileRankCard
-                player={ratingCardPublicPlayer || myLinkedAthlete}
-                roster={players}
-                isOwnProfile={true}
-              />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              <div className="lg:col-span-5 min-w-0 flex">
+                <RatingCardThumbnail
+                  player={ratingCardPublicPlayer || myLinkedAthlete}
+                  percentileResult={percentileBenchmark}
+                  allowDisplaySpeed={true}
+                  onOpenModal={() => setIsRatingCardOpen(true)}
+                  className="flex-1"
+                />
+              </div>
+              <div className="lg:col-span-7 min-w-0 flex">
+                <TierProgressSection
+                  player={ratingCardPublicPlayer || myLinkedAthlete}
+                  roster={players}
+                  isOwnProfile={false}
+                  className="flex-1"
+                />
+              </div>
             </div>
           )}
 
@@ -900,22 +903,26 @@ export const FamilyDashboard = ({ viewMode }) => {
                       profileUrl={getPublicProfileUrl(activeAthlete.id)}
                     />
                   </div>
-                  <div className="space-y-4">
-                    <TierProgressSection
-                      player={ratingCardPublicPlayer || activeAthlete}
-                      percentileResult={percentileBenchmark}
-                      showPercentileLine={false}
-                      heading="Share & Progress"
-                      actionLabel="Generate Rating Card"
-                      onOpenRatingCard={() => setIsRatingCardOpen(true)}
-                    />
-                    <PercentileRankCard
-                      player={ratingCardPublicPlayer || activeAthlete}
-                      roster={players}
-                      isOwnProfile={true}
-                    />
-                  </div>
                   <ProfilePage embeddedPlayerId={activeAthlete.id} isEmbedded />
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    <div className="lg:col-span-5 min-w-0 flex">
+                      <RatingCardThumbnail
+                        player={ratingCardPublicPlayer || activeAthlete}
+                        percentileResult={percentileBenchmark}
+                        allowDisplaySpeed={true}
+                        onOpenModal={() => setIsRatingCardOpen(true)}
+                        className="flex-1"
+                      />
+                    </div>
+                    <div className="lg:col-span-7 min-w-0 flex">
+                      <TierProgressSection
+                        player={ratingCardPublicPlayer || activeAthlete}
+                        roster={players}
+                        isOwnProfile={true}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
               {/* TAB 1: INBOX */}
