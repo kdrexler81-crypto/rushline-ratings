@@ -1,8 +1,9 @@
 // src/utils/ratingBenchmarks.js
-// Pure, deterministic benchmark helpers for Tier Progress and Age/Position Percentiles.
-// Never mutates inputs, performs no Firestore reads/writes, and keeps Max Speed display-only.
+// Pure, deterministic benchmark helpers for Tier Progress and MileSplit-style Percentile Rankings.
+// Never mutates inputs, performs no Firestore reads/writes, and keeps Max Speed excluded from dnaScore/tier math.
 
 import { getGradeFromGradYear, isMiddleSchool } from './dnaScore';
+import { getBestEverMetrics, parsePositiveNumber, parseBroadJumpInches } from './bestMetrics';
 
 /**
  * Locked Tier Thresholds (0–100 benchmark scale):
@@ -16,6 +17,76 @@ export const TIER_DEFINITIONS = [
   { name: 'Good', minScore: 60, nextTier: 'Excellent', nextThreshold: 75 },
   { name: 'Excellent', minScore: 75, nextTier: 'Elite', nextThreshold: 90 },
   { name: 'Elite', minScore: 90, nextTier: null, nextThreshold: null },
+];
+
+export const BENCHMARK_METRICS = [
+  {
+    key: 'dnaScore',
+    label: 'RushLine Score',
+    shortLabel: 'RushLine Score',
+    higherIsBetter: true,
+    decimals: 1,
+    placeholder: 'e.g. 8.6',
+  },
+  {
+    key: 'sprint',
+    label: '40-Yard Dash',
+    shortLabel: '40-Yard Dash',
+    higherIsBetter: false,
+    decimals: 2,
+    placeholder: 'e.g. 5.05',
+  },
+  {
+    key: 'mph',
+    label: '10m Fly (Max Speed)',
+    shortLabel: 'Max Speed',
+    higherIsBetter: true,
+    decimals: 1,
+    placeholder: 'e.g. 18.2',
+  },
+  {
+    key: 'shuttle',
+    label: '5-10-5 Shuttle',
+    shortLabel: '5-10-5 Shuttle',
+    higherIsBetter: false,
+    decimals: 2,
+    placeholder: 'e.g. 4.65',
+  },
+  {
+    key: 'lDrill',
+    label: '3-Cone Drill',
+    shortLabel: '3-Cone Drill',
+    higherIsBetter: false,
+    decimals: 2,
+    placeholder: 'e.g. 7.45',
+  },
+  {
+    key: 'broad',
+    label: 'Broad Jump',
+    shortLabel: 'Broad Jump',
+    higherIsBetter: true,
+    decimals: 1,
+    placeholder: 'e.g. 88 or 7\'4"',
+  },
+];
+
+export const POSITION_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Positions', pluralLabel: 'athletes' },
+  { value: 'QB', label: 'QB', pluralLabel: 'QBs' },
+  { value: 'WR', label: 'WR', pluralLabel: 'WRs' },
+  { value: 'DB', label: 'DB', pluralLabel: 'DBs' },
+  { value: 'WR_DB', label: 'WR / DB', pluralLabel: 'WR / DBs' },
+  { value: 'RUSHER', label: 'Rusher / LB', pluralLabel: 'Rushers / LBs' },
+  { value: 'ATH', label: 'ATH', pluralLabel: 'ATHs' },
+];
+
+export const GRADE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Grades', groupPhrase: 'all' },
+  { value: 'ms', label: 'Middle School (6th–8th)', groupPhrase: 'Middle School' },
+  { value: '9', label: 'Freshman', groupPhrase: 'Freshman' },
+  { value: '10', label: 'Sophomore', groupPhrase: 'Sophomore' },
+  { value: '11', label: 'Junior', groupPhrase: 'Junior' },
+  { value: '12', label: 'Senior', groupPhrase: 'Senior' },
 ];
 
 const POSITION_GROUP_MAP = {
@@ -92,7 +163,6 @@ export function getTierProgress(dnaScore) {
   const pointsToNext = Number(Math.max(0, tier.nextThreshold - safeScore).toFixed(1));
   const span = tier.nextThreshold - tier.minScore;
   const rawPct = span > 0 ? ((safeScore - tier.minScore) / span) * 100 : 0;
-  // Cap at 99% while below nextThreshold so non-Elite tiers never display 100% full
   const progressPct = Math.max(0, Math.min(99, Math.round(rawPct)));
 
   return {
@@ -106,10 +176,98 @@ export function getTierProgress(dnaScore) {
 }
 
 /**
- * Calculates whole-number percentile (0–99) of `value` within `cohortValues`.
- * Returns null if `value` is invalid or valid cohort size < `minCohortSize` (default 5).
+ * Computes an interpolated quantile value from an array sorted worst -> best.
  */
-export function calculatePercentile(value, cohortValues, { minCohortSize = 5, lowerIsBetter = false } = {}) {
+function interpolateQuantile(sortedWorstToBest, percentileStop) {
+  const n = sortedWorstToBest.length;
+  if (n === 0) return null;
+  if (n === 1) return Number(sortedWorstToBest[0].toFixed(2));
+  const clampedPct = Math.max(0, Math.min(100, percentileStop));
+  const pos = (clampedPct / 100) * (n - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  const frac = pos - lo;
+  const rawVal = sortedWorstToBest[lo] + frac * (sortedWorstToBest[hi] - sortedWorstToBest[lo]);
+  return Number(rawVal.toFixed(2));
+}
+
+/**
+ * Builds compact neighboring percentile ladder rows around `percentileBetterThan`
+ * (e.g. +4%, +2%, Your Position, -2%), ordered best-to-worst.
+ * Contains strictly aggregate percentile numbers and numeric values — zero athlete PII.
+ */
+function buildNeighboringLadder(numericValue, sortedWorstToBest, percentileBetterThan) {
+  const aboveStops = [];
+  const belowStops = [];
+
+  for (const offset of [4, 2]) {
+    const candidate = percentileBetterThan + offset;
+    if (candidate <= 99 && candidate > percentileBetterThan) {
+      aboveStops.push(candidate);
+    }
+  }
+  if (aboveStops.length === 0 && percentileBetterThan < 99) {
+    aboveStops.push(99);
+  }
+
+  const desiredBelowCount = Math.max(1, 3 - aboveStops.length);
+  for (let i = 1; i <= desiredBelowCount + 2 && belowStops.length < desiredBelowCount; i += 1) {
+    const candidate = percentileBetterThan - i * 2;
+    if (candidate >= 1 && candidate < percentileBetterThan) {
+      belowStops.push(candidate);
+    }
+  }
+
+  // If athlete is near the very bottom (e.g. 0% or 1%), pad above stops so ladder has 3-4 rows
+  if (aboveStops.length + belowStops.length < 3) {
+    for (const extraOffset of [6, 8]) {
+      const candidate = percentileBetterThan + extraOffset;
+      if (candidate <= 99 && !aboveStops.includes(candidate) && aboveStops.length + belowStops.length < 3) {
+        aboveStops.unshift(candidate);
+      }
+    }
+  }
+
+  const rows = [];
+  for (const pct of aboveStops) {
+    rows.push({
+      label: `${pct}%`,
+      percentile: pct,
+      value: interpolateQuantile(sortedWorstToBest, pct),
+      isCurrent: false,
+    });
+  }
+
+  rows.push({
+    label: 'Your Position',
+    percentile: percentileBetterThan,
+    value: Number(numericValue.toFixed(2)),
+    isCurrent: true,
+  });
+
+  for (const pct of belowStops) {
+    rows.push({
+      label: `${pct}%`,
+      percentile: pct,
+      value: interpolateQuantile(sortedWorstToBest, pct),
+      isCurrent: false,
+    });
+  }
+
+  return rows;
+}
+
+/**
+ * MileSplit-style percentile rank & neighboring ladder calculator.
+ *
+ * Silently returns null if `value` is invalid or `cohortValues` has fewer than
+ * `minCohortSize` (default 5) valid numeric values.
+ */
+export function calculatePercentileRank(
+  value,
+  cohortValues,
+  { higherIsBetter = true, minCohortSize = 5 } = {}
+) {
   const numericValue = parseFiniteNumber(value);
   if (numericValue === null) return null;
   if (!Array.isArray(cohortValues)) return null;
@@ -122,9 +280,10 @@ export function calculatePercentile(value, cohortValues, { minCohortSize = 5, lo
     }
   }
 
-  const requiredSize = Number.isFinite(Number(minCohortSize)) && Number(minCohortSize) > 0
-    ? Math.floor(Number(minCohortSize))
-    : 5;
+  const requiredSize =
+    Number.isFinite(Number(minCohortSize)) && Number(minCohortSize) > 0
+      ? Math.floor(Number(minCohortSize))
+      : 5;
 
   if (validCohort.length < requiredSize) {
     return null;
@@ -132,17 +291,49 @@ export function calculatePercentile(value, cohortValues, { minCohortSize = 5, lo
 
   let betterThanCount = 0;
   for (const peerVal of validCohort) {
-    if (lowerIsBetter ? numericValue < peerVal : numericValue > peerVal) {
+    if (higherIsBetter ? numericValue > peerVal : numericValue < peerVal) {
       betterThanCount += 1;
     }
   }
 
   const rawPercentile = (betterThanCount / validCohort.length) * 100;
-  const percentile = Math.max(0, Math.min(99, Math.round(rawPercentile)));
+  const percentileBetterThan = Math.max(0, Math.min(99, Math.round(rawPercentile)));
+  const topPercent = Math.max(1, 100 - percentileBetterThan);
+
+  // Sort worst -> best so higher percentile stops always yield better metric values
+  const sortedWorstToBest = [...validCohort].sort((a, b) =>
+    higherIsBetter ? a - b : b - a
+  );
+  const ladder = buildNeighboringLadder(numericValue, sortedWorstToBest, percentileBetterThan);
 
   return {
-    percentile,
-    sampleSize: validCohort.length,
+    percentileBetterThan,
+    topPercent,
+    ladder,
+  };
+}
+
+/**
+ * Backwards-compatible wrapper around calculatePercentileRank returning `{ percentile, sampleSize }`.
+ */
+export function calculatePercentile(
+  value,
+  cohortValues,
+  { minCohortSize = 5, lowerIsBetter = false } = {}
+) {
+  const ranked = calculatePercentileRank(value, cohortValues, {
+    higherIsBetter: !lowerIsBetter,
+    minCohortSize,
+  });
+  if (!ranked) return null;
+
+  const validCount = Array.isArray(cohortValues)
+    ? cohortValues.reduce((acc, item) => acc + (parseFiniteNumber(item) !== null ? 1 : 0), 0)
+    : 0;
+
+  return {
+    percentile: ranked.percentileBetterThan,
+    sampleSize: validCount,
   };
 }
 
@@ -163,14 +354,38 @@ export function getPositionGroupLabel(groupKey) {
 }
 
 /**
+ * Resolves numeric grade (6–12) for an athlete, honoring Middle School (6th–8th) scaling.
+ */
+export function getPlayerGrade(player) {
+  if (!player || typeof player !== 'object') return 10;
+  if (player.grade !== undefined && player.grade !== null && player.grade !== '') {
+    const g = Number(player.grade);
+    if (Number.isFinite(g)) return Math.max(5, Math.min(12, g));
+  }
+  return getGradeFromGradYear(player.gradYear);
+}
+
+/**
+ * Maps an athlete to their default Grade / Age Group dropdown value.
+ */
+export function getDefaultGradeFilterForPlayer(player) {
+  const grade = getPlayerGrade(player);
+  if (grade <= 8) return 'ms';
+  if (grade === 9) return '9';
+  if (grade === 10) return '10';
+  if (grade === 11) return '11';
+  return '12';
+}
+
+/**
  * Segments athletes by Middle School (6th–8th) vs High School (9th–12th) scaling band.
  */
 export function getAgeGradeBand(player) {
   if (!player || typeof player !== 'object') {
     return { key: 'HS', label: 'High School', shortLabel: 'HS', grade: 10, isMS: false };
   }
-  const grade = player.grade ? Number(player.grade) : getGradeFromGradYear(player.gradYear);
-  const ms = isMiddleSchool(player);
+  const grade = getPlayerGrade(player);
+  const ms = isMiddleSchool({ ...player, grade });
   if (ms) {
     return {
       key: 'MS',
@@ -190,8 +405,144 @@ export function getAgeGradeBand(player) {
 }
 
 /**
+ * Extracts a numeric metric value for a player without ever modifying dnaScore math.
+ * - `dnaScore` strictly reads dnaScore / overallRating (never Max Speed).
+ * - Other metrics read from getBestEverMetrics(player).numeric.
+ */
+export function extractPlayerMetricValue(player, metricKey) {
+  if (!player || typeof player !== 'object') return null;
+
+  if (metricKey === 'dnaScore') {
+    const raw = player.dnaScore ?? player.overallRating;
+    const direct = parsePositiveNumber(raw);
+    if (direct !== null) return direct;
+    const best = getBestEverMetrics(player);
+    return best.numeric.dnaScore;
+  }
+
+  const best = getBestEverMetrics(player);
+  if (metricKey === 'broad') return best.numeric.broadInches;
+  if (metricKey === 'sprint') return best.numeric.sprint;
+  if (metricKey === 'mph') return best.numeric.mph;
+  if (metricKey === 'shuttle') return best.numeric.shuttle;
+  if (metricKey === 'lDrill') return best.numeric.lDrill;
+  return null;
+}
+
+/**
+ * Parses a user-entered "what-if" comparison input for a given metric key.
+ */
+export function parseMetricInputValue(metricKey, rawInput) {
+  if (metricKey === 'broad') {
+    return parseBroadJumpInches(rawInput);
+  }
+  return parsePositiveNumber(rawInput);
+}
+
+/**
+ * Formats a metric value for clean display in summary copy and ladder rows.
+ */
+export function formatBenchmarkMetricValue(metricKey, value) {
+  const num = parseFiniteNumber(value);
+  if (num === null) return '—';
+
+  if (metricKey === 'dnaScore') {
+    return num.toFixed(1);
+  }
+  if (metricKey === 'sprint' || metricKey === 'shuttle' || metricKey === 'lDrill') {
+    return `${num.toFixed(2)}s`;
+  }
+  if (metricKey === 'mph') {
+    return `${num.toFixed(1)} mph`;
+  }
+  if (metricKey === 'broad') {
+    if (num >= 36) {
+      const feet = Math.floor(num / 12);
+      const rem = Number((num - feet * 12).toFixed(1));
+      return `${feet}'${rem}"`;
+    }
+    return `${Number(num.toFixed(1))}"`;
+  }
+  return String(Number(num.toFixed(2)));
+}
+
+function matchesGradeFilter(player, gradeFilter) {
+  if (!gradeFilter || gradeFilter === 'all') return true;
+  const grade = getPlayerGrade(player);
+  if (gradeFilter === 'ms') return grade <= 8;
+  return String(grade) === String(gradeFilter);
+}
+
+function matchesPositionFilter(player, positionFilter) {
+  if (!positionFilter || positionFilter === 'all') return true;
+  const rawPos = String(player?.primaryPos || player?.pos || player?.position || '')
+    .trim()
+    .toUpperCase();
+  if (positionFilter === 'QB') return rawPos === 'QB';
+  if (positionFilter === 'WR') return rawPos === 'WR';
+  if (positionFilter === 'DB') return rawPos === 'DB';
+  if (positionFilter === 'WR_DB') return getPositionGroup(player) === 'WR_DB';
+  if (positionFilter === 'RUSHER') return getPositionGroup(player) === 'RUSHER';
+  if (positionFilter === 'ATH') return rawPos === 'ATH';
+  return rawPos === positionFilter;
+}
+
+/**
+ * Builds a privacy-safe array of numeric metric values from `roster` filtered by
+ * grade/age group (honoring Middle School 6th-8th scaling) and position.
+ * Returns strictly numeric values — never names, IDs, or PII.
+ */
+export function getFilteredMetricCohort(
+  roster,
+  { metricKey = 'dnaScore', positionFilter = 'all', gradeFilter = 'all' } = {}
+) {
+  if (!Array.isArray(roster)) return [];
+
+  const values = [];
+  for (const candidate of roster) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    if (candidate.isHidden === true || candidate.profileHidden === true) continue;
+    if (!matchesGradeFilter(candidate, gradeFilter)) continue;
+    if (!matchesPositionFilter(candidate, positionFilter)) continue;
+
+    const val = extractPlayerMetricValue(candidate, metricKey);
+    if (val !== null) {
+      values.push(val);
+    }
+  }
+  return values;
+}
+
+/**
+ * Builds a clean, readable group phrase for summary copy (e.g., "Juniors", "Middle School QBs", "all athletes").
+ */
+export function buildSelectedGroupLabel(gradeFilter = 'all', positionFilter = 'all') {
+  const posMeta = POSITION_FILTER_OPTIONS.find((p) => p.value === positionFilter);
+  const posPlural = posMeta ? posMeta.pluralLabel : 'athletes';
+
+  if (gradeFilter === 'all' && positionFilter === 'all') {
+    return 'all athletes';
+  }
+  if (gradeFilter === 'all') {
+    return `all ${posPlural}`;
+  }
+  if (positionFilter === 'all') {
+    if (gradeFilter === 'ms') return 'Middle School athletes';
+    if (gradeFilter === '9') return 'Freshmen';
+    if (gradeFilter === '10') return 'Sophomores';
+    if (gradeFilter === '11') return 'Juniors';
+    if (gradeFilter === '12') return 'Seniors';
+    return 'athletes';
+  }
+
+  const gradeMeta = GRADE_FILTER_OPTIONS.find((g) => g.value === gradeFilter);
+  const gradePrefix = gradeMeta ? gradeMeta.groupPhrase : '';
+  return `${gradePrefix} ${posPlural}`.trim();
+}
+
+/**
  * Extracts a player's benchmark score (0–100 scale) strictly from dnaScore / overallRating.
- * Explicitly ignores display-only Max Speed (mph / maxSpeed / fly10m).
+ * Explicitly ignores Max Speed (mph / maxSpeed / fly10m).
  */
 function extractPlayerBenchmarkScore(player) {
   if (!player || typeof player !== 'object') return null;
@@ -200,12 +551,12 @@ function extractPlayerBenchmarkScore(player) {
 }
 
 /**
- * Computes an athlete's percentile within their Middle School or High School cohort:
+ * Computes an athlete's RushLine Score percentile within their Middle School or High School cohort:
  * 1. First attempts age/grade band + position group cohort (requires >= minCohortSize).
  * 2. Falls back to overall age/grade band if position bucket < minCohortSize.
  * 3. Returns null if overall age/grade band < minCohortSize or score is missing.
  *
- * Strictly ignores display-only Max Speed (mph / 10m fly).
+ * Strictly ignores Max Speed (mph / 10m fly).
  */
 export function getPlayerPercentileBenchmark(player, roster, { minCohortSize = 5 } = {}) {
   if (!player || typeof player !== 'object' || !Array.isArray(roster)) return null;
@@ -222,7 +573,7 @@ export function getPlayerPercentileBenchmark(player, roster, { minCohortSize = 5
 
   for (const candidate of roster) {
     if (!candidate || typeof candidate !== 'object') continue;
-    if (candidate.isHidden === true) continue;
+    if (candidate.isHidden === true || candidate.profileHidden === true) continue;
 
     const candidateScore = extractPlayerBenchmarkScore(candidate);
     if (candidateScore === null) continue;
@@ -236,10 +587,16 @@ export function getPlayerPercentileBenchmark(player, roster, { minCohortSize = 5
     }
   }
 
-  const posResult = calculatePercentile(playerScore, positionPeers, { minCohortSize });
-  if (posResult) {
+  const posRank = calculatePercentileRank(playerScore, positionPeers, {
+    higherIsBetter: true,
+    minCohortSize,
+  });
+  if (posRank) {
     return {
-      ...posResult,
+      percentile: posRank.percentileBetterThan,
+      percentileBetterThan: posRank.percentileBetterThan,
+      topPercent: posRank.topPercent,
+      sampleSize: positionPeers.length,
       scope: 'position',
       ageBand: band.key,
       positionGroup: posGroup,
@@ -247,10 +604,16 @@ export function getPlayerPercentileBenchmark(player, roster, { minCohortSize = 5
     };
   }
 
-  const bandResult = calculatePercentile(playerScore, bandPeers, { minCohortSize });
-  if (bandResult) {
+  const bandRank = calculatePercentileRank(playerScore, bandPeers, {
+    higherIsBetter: true,
+    minCohortSize,
+  });
+  if (bandRank) {
     return {
-      ...bandResult,
+      percentile: bandRank.percentileBetterThan,
+      percentileBetterThan: bandRank.percentileBetterThan,
+      topPercent: bandRank.topPercent,
+      sampleSize: bandPeers.length,
       scope: 'ageBand',
       ageBand: band.key,
       positionGroup: null,

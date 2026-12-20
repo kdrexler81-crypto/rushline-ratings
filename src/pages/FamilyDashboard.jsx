@@ -23,6 +23,7 @@ import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { TierProgressSection } from '../components/TierProgressSection';
+import { PercentileRankCard } from '../components/PercentileRankCard';
 import { RatingCardGenerator } from '../components/RatingCardGenerator';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 
@@ -726,13 +727,21 @@ export const FamilyDashboard = ({ viewMode }) => {
           )}
 
           {myLinkedAthlete && (
-            <TierProgressSection
-              player={ratingCardPublicPlayer || myLinkedAthlete}
-              percentileResult={percentileBenchmark}
-              heading="Share & Progress"
-              actionLabel="Generate Rating Card"
-              onOpenRatingCard={() => setIsRatingCardOpen(true)}
-            />
+            <div className="space-y-4">
+              <TierProgressSection
+                player={ratingCardPublicPlayer || myLinkedAthlete}
+                percentileResult={percentileBenchmark}
+                showPercentileLine={false}
+                heading="Share & Progress"
+                actionLabel="Generate Rating Card"
+                onOpenRatingCard={() => setIsRatingCardOpen(true)}
+              />
+              <PercentileRankCard
+                player={ratingCardPublicPlayer || myLinkedAthlete}
+                roster={players}
+                isOwnProfile={true}
+              />
+            </div>
           )}
 
           {/* QUEUE 1: INBOUND FROM SCOUTS */}
@@ -891,13 +900,21 @@ export const FamilyDashboard = ({ viewMode }) => {
                       profileUrl={getPublicProfileUrl(activeAthlete.id)}
                     />
                   </div>
-                  <TierProgressSection
-                    player={ratingCardPublicPlayer || activeAthlete}
-                    percentileResult={percentileBenchmark}
-                    heading="Share & Progress"
-                    actionLabel="Generate Rating Card"
-                    onOpenRatingCard={() => setIsRatingCardOpen(true)}
-                  />
+                  <div className="space-y-4">
+                    <TierProgressSection
+                      player={ratingCardPublicPlayer || activeAthlete}
+                      percentileResult={percentileBenchmark}
+                      showPercentileLine={false}
+                      heading="Share & Progress"
+                      actionLabel="Generate Rating Card"
+                      onOpenRatingCard={() => setIsRatingCardOpen(true)}
+                    />
+                    <PercentileRankCard
+                      player={ratingCardPublicPlayer || activeAthlete}
+                      roster={players}
+                      isOwnProfile={true}
+                    />
+                  </div>
                   <ProfilePage embeddedPlayerId={activeAthlete.id} isEmbedded />
                 </div>
               )}

@@ -9,7 +9,6 @@ import {
   toBenchmarkScore,
   getTierProgress,
   getAgeGradeBand,
-  formatOrdinalPercentile,
 } from '../utils/ratingBenchmarks';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import {
@@ -32,6 +31,34 @@ const CYAN_DEEP = '#007A99';
 const SILVER = '#B8C4D0';
 const WHITE = '#FFFFFF';
 
+function sanitizeCardPhotoUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function getAthleteInitials(name) {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'RL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 /**
  * Strictly extracts ONLY public-safe fields for the Rating Card canvas.
  * Never reads or forwards playerPii, emails, phone numbers, DOB, or access codes.
@@ -47,6 +74,10 @@ export function extractPublicCardData(
     typeof safePlayer.name === 'string' && safePlayer.name.trim()
       ? safePlayer.name.trim()
       : 'RushLine Athlete';
+  const initials = getAthleteInitials(name);
+  const photoUrl = sanitizeCardPhotoUrl(
+    safePlayer.avatar || safePlayer.photo || safePlayer.photoUrl || ''
+  );
 
   const gradYear =
     safePlayer.gradYear !== null &&
@@ -105,13 +136,31 @@ export function extractPublicCardData(
   const band = getAgeGradeBand(safePlayer);
   const spotlightHonor = normalizeSpotlightHonor(safePlayer.spotlightHonor);
 
+  const rawPercentileVal =
+    percentileResult && typeof percentileResult === 'object'
+      ? (Number.isFinite(percentileResult.percentileBetterThan)
+          ? percentileResult.percentileBetterThan
+          : Number.isFinite(percentileResult.percentile)
+          ? percentileResult.percentile
+          : null)
+      : null;
+
+  const hasValidSample =
+    percentileResult?.sampleSize === undefined ||
+    (Number.isFinite(percentileResult.sampleSize) && percentileResult.sampleSize >= 5);
+
   const validPercentile =
-    percentileResult &&
-    typeof percentileResult === 'object' &&
-    Number.isFinite(percentileResult.percentile) &&
-    Number.isFinite(percentileResult.sampleSize) &&
-    percentileResult.sampleSize >= 5
-      ? percentileResult
+    rawPercentileVal !== null && hasValidSample
+      ? {
+          percentileBetterThan: Math.max(0, Math.min(99, Math.round(rawPercentileVal))),
+          topPercent: Number.isFinite(percentileResult.topPercent)
+            ? Math.max(1, Math.round(percentileResult.topPercent))
+            : Math.max(1, 100 - Math.max(0, Math.min(99, Math.round(rawPercentileVal)))),
+          cohortLabel:
+            typeof percentileResult.cohortLabel === 'string'
+              ? percentileResult.cohortLabel.trim()
+              : '',
+        }
       : null;
 
   // Max Speed is strictly display-only and never shown when profile metrics are gated
@@ -119,6 +168,8 @@ export function extractPublicCardData(
 
   return {
     name,
+    initials,
+    photoUrl,
     gradYear,
     position,
     schoolClub,
@@ -173,7 +224,62 @@ function truncateToWidth(ctx, text, maxWidth) {
   return `${clipped.trim()}…`;
 }
 
-function renderRatingCardCanvas(canvas, data) {
+function drawAvatarCircle(ctx, cx, cy, radius, avatarImg, initials, displayFont) {
+  // Subtle electric cyan outer halo
+  const halo = ctx.createRadialGradient(cx, cy, radius * 0.75, cx, cy, radius + 16);
+  halo.addColorStop(0, 'rgba(0, 229, 255, 0.28)');
+  halo.addColorStop(1, 'rgba(0, 229, 255, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner circle clip
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius - 3, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+
+  const innerSize = (radius - 3) * 2;
+  const hasLoadedPhoto = Boolean(
+    avatarImg && avatarImg.complete && avatarImg.naturalWidth > 0 && avatarImg.naturalHeight > 0
+  );
+
+  if (hasLoadedPhoto) {
+    const scale = Math.max(innerSize / avatarImg.naturalWidth, innerSize / avatarImg.naturalHeight);
+    const drawW = avatarImg.naturalWidth * scale;
+    const drawH = avatarImg.naturalHeight * scale;
+    const drawX = cx - drawW / 2;
+    const drawY = cy - drawH / 2;
+    ctx.drawImage(avatarImg, drawX, drawY, drawW, drawH);
+  } else {
+    const fallbackGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    fallbackGrad.addColorStop(0, NAVY_SURFACE);
+    fallbackGrad.addColorStop(1, NAVY_DEEP);
+    ctx.fillStyle = fallbackGrad;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+    ctx.fillStyle = CYAN_ELECTRIC;
+    ctx.font = `900 46px ${displayFont}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(initials || 'RL', cx, cy + 2);
+  }
+  ctx.restore();
+
+  // Crisp subtle electric cyan ring around avatar frame
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius - 1.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   if (!canvas || !data) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -333,14 +439,20 @@ function renderRatingCardCanvas(canvas, data) {
     ctx.fillText(divLabel, divX + 18, badgeY + badgeH / 2 + 1);
   }
 
-  // 4. Athlete Identity Block
+  // 4. Athlete Identity Block (Circular Profile Photo + Name & Meta)
+  const avatarRadius = 66;
+  const avatarCx = padX + avatarRadius;
+  const avatarCy = 314;
+  drawAvatarCircle(ctx, avatarCx, avatarCy, avatarRadius, avatarImg, data.initials, displayFont);
+
   ctx.textBaseline = 'alphabetic';
-  const maxNameWidth = CARD_WIDTH - padX * 2;
+  const identityX = padX + avatarRadius * 2 + 28;
+  const maxNameWidth = CARD_WIDTH - padX - identityX;
   const nameUpper = data.name.toUpperCase();
-  const nameFontSize = fitFontSize(ctx, nameUpper, maxNameWidth, 84, 46, displayFont, '900');
+  const nameFontSize = fitFontSize(ctx, nameUpper, maxNameWidth, 74, 40, displayFont, '900');
   ctx.font = `900 ${nameFontSize}px ${displayFont}`;
   ctx.fillStyle = WHITE;
-  ctx.fillText(truncateToWidth(ctx, nameUpper, maxNameWidth), padX, 320);
+  ctx.fillText(truncateToWidth(ctx, nameUpper, maxNameWidth), identityX, 310);
 
   const metaParts = [
     data.gradYear ? `CLASS OF ${data.gradYear}` : null,
@@ -348,17 +460,17 @@ function renderRatingCardCanvas(canvas, data) {
     data.schoolClub ? data.schoolClub.toUpperCase() : null,
   ].filter(Boolean);
 
-  ctx.font = `700 26px ${bodyFont}`;
+  ctx.font = `700 24px ${bodyFont}`;
   ctx.fillStyle = SILVER;
   const metaLine = truncateToWidth(ctx, metaParts.join('  •  '), maxNameWidth);
-  ctx.fillText(metaLine, padX, 366);
+  ctx.fillText(metaLine, identityX, 354);
 
   // 5. Center Hero Score & Tier Panel
   const heroX = padX;
-  const heroY = 408;
+  const heroY = 414;
   const heroW = CARD_WIDTH - padX * 2;
   const hasPercentile = Boolean(data.percentileResult);
-  const heroH = hasPercentile ? 344 : 284;
+  const heroH = hasPercentile ? 340 : 282;
 
   drawRoundedRect(ctx, heroX, heroY, heroW, heroH, 28);
   const heroGrad = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
@@ -445,11 +557,11 @@ function renderRatingCardCanvas(canvas, data) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    const ord = formatOrdinalPercentile(data.percentileResult.percentile).toUpperCase();
-    const cohortTxt = data.percentileResult.cohortLabel
-      ? `${data.percentileResult.cohortLabel.toUpperCase()} COHORT`
-      : 'COHORT';
-    const pctLine = `${ord} PERCENTILE  •  ${cohortTxt} (N = ${data.percentileResult.sampleSize})`;
+    const pctNum = data.percentileResult.percentileBetterThan;
+    const topPct = data.percentileResult.topPercent;
+    const pctLine = data.percentileResult.cohortLabel
+      ? `TOP ${topPct}%  •  BETTER THAN ${pctNum}% OF ${data.percentileResult.cohortLabel.toUpperCase()} ATHLETES`
+      : `TOP ${topPct}%  •  BETTER THAN ${pctNum}% OF ATHLETES`;
 
     ctx.fillStyle = CYAN_ELECTRIC;
     ctx.font = `800 22px ${bodyFont}`;
@@ -461,8 +573,8 @@ function renderRatingCardCanvas(canvas, data) {
   }
 
   // 6. Tier Progress Bar Card (Developing -> Good -> Excellent -> Elite)
-  const progY = heroY + heroH + 34;
-  const progH = 232;
+  const progY = heroY + heroH + 30;
+  const progH = 230;
   drawRoundedRect(ctx, heroX, progY, heroW, progH, 26);
   ctx.fillStyle = 'rgba(13, 33, 59, 0.92)';
   ctx.fill();
@@ -539,8 +651,8 @@ function renderRatingCardCanvas(canvas, data) {
   });
   ctx.textAlign = 'left';
 
-  // 7. Separated Display-Only Max Speed Slot (or Public Credentials Card if unavailable/gated)
-  const lowerY = progY + progH + 34;
+  // 7. Standalone Max Speed Metric Tile (or Public Credentials Card if unavailable/gated)
+  const lowerY = progY + progH + 30;
   const lowerH = 148;
   drawRoundedRect(ctx, heroX, lowerY, heroW, lowerH, 24);
   ctx.fillStyle = 'rgba(6, 16, 31, 0.85)';
@@ -550,22 +662,18 @@ function renderRatingCardCanvas(canvas, data) {
   ctx.stroke();
 
   if (data.displayMaxSpeed) {
-    ctx.fillStyle = SILVER;
-    ctx.font = `800 20px ${bodyFont}`;
-    ctx.fillText('MAX SPEED (10M FLY)  •  DISPLAY ONLY', heroX + 40, lowerY + 56);
+    ctx.fillStyle = CYAN_ELECTRIC;
+    ctx.font = `800 22px ${bodyFont}`;
+    ctx.fillText('MAX SPEED', heroX + 44, lowerY + 64);
 
-    ctx.fillStyle = 'rgba(184, 196, 208, 0.72)';
-    ctx.font = `600 18px ${bodyFont}`;
-    ctx.fillText(
-      'Shown for athlete speed tracking only — excluded from RushLine Score weighting.',
-      heroX + 40,
-      lowerY + 98
-    );
+    ctx.fillStyle = SILVER;
+    ctx.font = `700 20px ${bodyFont}`;
+    ctx.fillText('10M FLY VELOCITY', heroX + 44, lowerY + 102);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = WHITE;
-    ctx.font = `800 44px ${metricFont}`;
-    ctx.fillText(data.displayMaxSpeed.toUpperCase(), heroX + heroW - 40, lowerY + 86);
+    ctx.font = `900 54px ${metricFont}`;
+    ctx.fillText(data.displayMaxSpeed.toUpperCase(), heroX + heroW - 44, lowerY + 92);
     ctx.textAlign = 'left';
   } else {
     ctx.fillStyle = CYAN_ELECTRIC;
@@ -626,11 +734,39 @@ export const RatingCardGenerator = ({
   const canvasRef = useRef(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [busyAction, setBusyAction] = useState(null);
+  const [avatarImage, setAvatarImage] = useState(null);
 
   const cardData = useMemo(
     () => extractPublicCardData(player, { percentileResult, allowDisplaySpeed }),
     [player, percentileResult, allowDisplaySpeed]
   );
+
+  // Load athlete profile picture with CORS anonymous mode; gracefully fall back to initials on error/CORS block
+  useEffect(() => {
+    if (!isOpen || !cardData.photoUrl || typeof Image === 'undefined') {
+      setAvatarImage(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        setAvatarImage(img);
+      } else if (!cancelled) {
+        setAvatarImage(null);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setAvatarImage(null);
+    };
+    img.src = cardData.photoUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, cardData.photoUrl]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -638,14 +774,14 @@ export const RatingCardGenerator = ({
 
     const initialCanvas = canvasRef.current;
     if (initialCanvas) {
-      renderRatingCardCanvas(initialCanvas, cardData);
+      renderRatingCardCanvas(initialCanvas, cardData, avatarImage);
     }
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       Promise.resolve(document.fonts.ready)
         .then(() => {
           if (!cancelled && canvasRef.current) {
-            renderRatingCardCanvas(canvasRef.current, cardData);
+            renderRatingCardCanvas(canvasRef.current, cardData, avatarImage);
           }
         })
         .catch(() => {
@@ -656,7 +792,7 @@ export const RatingCardGenerator = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, cardData]);
+  }, [isOpen, cardData, avatarImage]);
 
   useEffect(() => {
     if (!isOpen || !onClose) return undefined;
@@ -668,6 +804,22 @@ export const RatingCardGenerator = ({
   }, [isOpen, onClose]);
 
   if (!isOpen || !player) return null;
+
+  const canvasToPngBlob = (canvas) =>
+    new Promise((resolve, reject) => {
+      try {
+        canvas.toBlob(
+          (blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('Unable to export PNG image.'));
+          },
+          'image/png',
+          1.0
+        );
+      } catch (err) {
+        reject(err);
+      }
+    });
 
   const exportCanvasBlob = async () => {
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -683,18 +835,15 @@ export const RatingCardGenerator = ({
       throw new Error('Rating card canvas is not ready.');
     }
 
-    renderRatingCardCanvas(canvas, cardData);
+    renderRatingCardCanvas(canvas, cardData, avatarImage);
 
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error('Unable to export PNG image.'));
-        },
-        'image/png',
-        1.0
-      );
-    });
+    try {
+      return await canvasToPngBlob(canvas);
+    } catch {
+      // Defensive fallback: if an external image ever taints the canvas, re-render with initials and export cleanly
+      renderRatingCardCanvas(canvas, cardData, null);
+      return canvasToPngBlob(canvas);
+    }
   };
 
   const triggerBlobDownload = (blob) => {

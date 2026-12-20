@@ -21,6 +21,7 @@ import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool }
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 import { TierProgressSection } from '../components/TierProgressSection';
+import { PercentileRankCard } from '../components/PercentileRankCard';
 import { RatingCardGenerator } from '../components/RatingCardGenerator';
 import {
   isAthleteVerified,
@@ -1144,16 +1145,24 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
           </div>
 
           {!isEmbedded && (
-            <TierProgressSection
-              player={player}
-              percentileResult={isLocked ? null : percentileBenchmark}
-              heading="Tier Progress & Standing"
-              actionLabel="Share Card"
-              showActionButton={hasValidRole}
-              onOpenRatingCard={() => setIsRatingCardOpen(true)}
-              compact
-              className="mt-5"
-            />
+            <div className="mt-5 space-y-4">
+              <TierProgressSection
+                player={player}
+                percentileResult={isLocked ? null : percentileBenchmark}
+                showPercentileLine={false}
+                heading="Tier Progress & Standing"
+                actionLabel="Share Card"
+                showActionButton={hasValidRole}
+                onOpenRatingCard={() => setIsRatingCardOpen(true)}
+                compact
+              />
+              <PercentileRankCard
+                player={player}
+                roster={players}
+                isOwnProfile={isOwner}
+                isLocked={isLocked}
+              />
+            </div>
           )}
         </div>
 

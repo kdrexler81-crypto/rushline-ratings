@@ -16,6 +16,7 @@ import { SpotlightBadge } from './SpotlightBadge';
 export const TierProgressSection = ({
   player,
   percentileResult = null,
+  showPercentileLine = true,
   heading = 'Share & Progress',
   actionLabel = 'Generate Rating Card',
   showActionButton = true,
@@ -147,18 +148,18 @@ export const TierProgressSection = ({
           })}
         </div>
 
-        {/* Age & Position Percentile Line (STRICTLY rendered only when sampleSize >= 5) */}
-        {validPercentile && (
+        {/* Clean Percentile Line (rendered strictly when enabled and calculatePercentile returns non-null) */}
+        {showPercentileLine && validPercentile && (
           <div
             data-testid="percentile-callout"
-            className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs"
+            className="pt-2 border-t border-slate-100 text-xs"
           >
             <span className="font-bold text-[#0A192F]">
-              {formatOrdinalPercentile(validPercentile.percentile)} percentile among{' '}
-              {validPercentile.cohortLabel} athletes
-            </span>
-            <span className="font-metric text-[11px] font-semibold text-slate-500">
-              Cohort size: {validPercentile.sampleSize}
+              {validPercentile.cohortLabel && validPercentile.percentile > 0
+                ? `Rated higher than ${Math.round(validPercentile.percentile)}% of ${validPercentile.cohortLabel} athletes`
+                : `${formatOrdinalPercentile(validPercentile.percentile)} percentile${
+                    validPercentile.cohortLabel ? ` among ${validPercentile.cohortLabel} athletes` : ''
+                  }`}
             </span>
           </div>
         )}

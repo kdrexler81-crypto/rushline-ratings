@@ -3,7 +3,10 @@ import {
   getTierProgress,
   toBenchmarkScore,
   calculatePercentile,
+  calculatePercentileRank,
   getPlayerPercentileBenchmark,
+  getFilteredMetricCohort,
+  buildSelectedGroupLabel,
   getAgeGradeBand,
   formatOrdinalPercentile,
 } from '../src/utils/ratingBenchmarks.js';
@@ -180,6 +183,8 @@ describe('ratingBenchmarks — calculatePercentile & Cohort Rules', () => {
     const hsWrPct = getPlayerPercentileBenchmark(roster[4], roster);
     expect(hsWrPct).toEqual({
       percentile: 67,
+      percentileBetterThan: 67,
+      topPercent: 33,
       sampleSize: 6,
       scope: 'position',
       ageBand: 'HS',
@@ -191,6 +196,8 @@ describe('ratingBenchmarks — calculatePercentile & Cohort Rules', () => {
     const hsQbPct = getPlayerPercentileBenchmark(roster[6], roster);
     expect(hsQbPct).toEqual({
       percentile: 38,
+      percentileBetterThan: 38,
+      topPercent: 62,
       sampleSize: 8,
       scope: 'ageBand',
       ageBand: 'HS',
@@ -203,6 +210,8 @@ describe('ratingBenchmarks — calculatePercentile & Cohort Rules', () => {
     const msQbPct = getPlayerPercentileBenchmark(roster[11], roster);
     expect(msQbPct).toEqual({
       percentile: 60,
+      percentileBetterThan: 60,
+      topPercent: 40,
       sampleSize: 5,
       scope: 'ageBand',
       ageBand: 'MS',
@@ -266,6 +275,102 @@ describe('ratingBenchmarks — calculatePercentile & Cohort Rules', () => {
   });
 });
 
+describe('ratingBenchmarks — calculatePercentileRank & MileSplit Ladder', () => {
+  it('returns null when cohort has fewer than minCohortSize (default 5) or value is invalid', () => {
+    expect(calculatePercentileRank(8.5, [6.0, 7.0, 8.0, 9.0])).toBeNull();
+    expect(calculatePercentileRank(5.1, [4.9, 5.0, null, '', NaN], { higherIsBetter: false })).toBeNull();
+    expect(calculatePercentileRank(null, [6.0, 7.0, 8.0, 8.5, 9.0])).toBeNull();
+    expect(calculatePercentileRank('', [6.0, 7.0, 8.0, 8.5, 9.0])).toBeNull();
+  });
+
+  it('computes higherIsBetter: true (dnaScore) rank, topPercent, and best-to-worst neighboring ladder', () => {
+    const scoreCohort = [5.5, 6.0, 6.4, 6.8, 7.2, 7.6, 8.0, 8.4, 8.8, 9.2];
+    const res = calculatePercentileRank(8.6, scoreCohort, { higherIsBetter: true });
+
+    // 8 of 10 strictly below 8.6 -> 80th percentile, Top 20%
+    expect(res.percentileBetterThan).toBe(80);
+    expect(res.topPercent).toBe(20);
+    expect(res.ladder.length).toBeGreaterThanOrEqual(3);
+    expect(res.ladder.length).toBeLessThanOrEqual(4);
+
+    // Ordered best -> worst with Your Position highlighted cleanly
+    const currentRow = res.ladder.find((r) => r.isCurrent);
+    expect(currentRow).toEqual({
+      label: 'Your Position',
+      percentile: 80,
+      value: 8.6,
+      isCurrent: true,
+    });
+
+    // Higher percentile stops have higher values for higherIsBetter: true
+    const peerRows = res.ladder.filter((r) => !r.isCurrent);
+    for (let i = 1; i < peerRows.length; i += 1) {
+      expect(peerRows[i - 1].percentile).toBeGreaterThan(peerRows[i].percentile);
+      expect(peerRows[i - 1].value).toBeGreaterThanOrEqual(peerRows[i].value);
+    }
+
+    // Strict privacy: ladder rows contain ONLY aggregate keys (zero names or PII)
+    for (const row of res.ladder) {
+      expect(Object.keys(row).sort()).toEqual(['isCurrent', 'label', 'percentile', 'value']);
+    }
+  });
+
+  it('computes higherIsBetter: false (40-yd sprint) so faster (lower) times rank higher and appear at top of ladder', () => {
+    const sprintCohort = [4.95, 5.10, 5.20, 5.30, 5.45, 5.60, 5.75, 5.90, 6.05, 6.25];
+    const res = calculatePercentileRank(5.15, sprintCohort, { higherIsBetter: false });
+
+    // 8 of 10 are slower (> 5.15s) -> better than 80%, Top 20%
+    expect(res.percentileBetterThan).toBe(80);
+    expect(res.topPercent).toBe(20);
+
+    const currentRow = res.ladder.find((r) => r.isCurrent);
+    expect(currentRow).toEqual({
+      label: 'Your Position',
+      percentile: 80,
+      value: 5.15,
+      isCurrent: true,
+    });
+
+    // For timed drills, higher percentile rows must have faster (lower or equal) times
+    const peerRows = res.ladder.filter((r) => !r.isCurrent);
+    for (let i = 1; i < peerRows.length; i += 1) {
+      expect(peerRows[i - 1].percentile).toBeGreaterThan(peerRows[i].percentile);
+      expect(peerRows[i - 1].value).toBeLessThanOrEqual(peerRows[i].value);
+    }
+
+    // Fastest possible mark clamps at 99% and Top 1% (never Top 0%)
+    const eliteSprint = calculatePercentileRank(4.60, sprintCohort, { higherIsBetter: false });
+    expect(eliteSprint.percentileBetterThan).toBe(99);
+    expect(eliteSprint.topPercent).toBe(1);
+  });
+
+  it('filters numeric cohorts cleanly by grade (including MS 6th-8th) and position without leaking PII', () => {
+    const roster = [
+      { id: '1', name: 'Secret Name 1', primaryPos: 'QB', grade: 11, metrics: { sprint: '5.10s' } },
+      { id: '2', name: 'Secret Name 2', primaryPos: 'WR', grade: 11, metrics: { sprint: '5.25s' } },
+      { id: '3', name: 'Secret Name 3', primaryPos: 'QB', grade: 7, metrics: { sprint: '5.80s' } },
+      { id: '4', name: 'Secret Name 4', primaryPos: 'WR', grade: 8, metrics: { sprint: '5.70s' } },
+      { id: '5', name: 'Hidden', primaryPos: 'QB', grade: 11, isHidden: true, metrics: { sprint: '4.50s' } },
+    ];
+
+    expect(getFilteredMetricCohort(roster, { metricKey: 'sprint', gradeFilter: '11', positionFilter: 'all' })).toEqual([
+      5.1,
+      5.25,
+    ]);
+    expect(getFilteredMetricCohort(roster, { metricKey: 'sprint', gradeFilter: 'ms', positionFilter: 'all' })).toEqual([
+      5.8,
+      5.7,
+    ]);
+    expect(getFilteredMetricCohort(roster, { metricKey: 'sprint', gradeFilter: 'all', positionFilter: 'QB' })).toEqual([
+      5.1,
+      5.8,
+    ]);
+    expect(buildSelectedGroupLabel('11', 'all')).toBe('Juniors');
+    expect(buildSelectedGroupLabel('ms', 'QB')).toBe('Middle School QBs');
+    expect(buildSelectedGroupLabel('all', 'all')).toBe('all athletes');
+  });
+});
+
 describe('RatingCardGenerator — Public-Safe Data Extraction', () => {
   it('excludes PII fields and separates display-only Max Speed cleanly', () => {
     const mergedAthleteWithPii = {
@@ -315,5 +420,28 @@ describe('RatingCardGenerator — Public-Safe Data Extraction', () => {
     // When gated (allowDisplaySpeed: false), Max Speed is omitted
     const gatedCard = extractPublicCardData(mergedAthleteWithPii, { allowDisplaySpeed: false });
     expect(gatedCard.displayMaxSpeed).toBeNull();
+  });
+
+  it('sanitizes public profile photo URLs and computes clean initials fallback', () => {
+    const withHttpsPhoto = extractPublicCardData({
+      name: 'Taylor Test',
+      avatar: 'https://cdn.example.com/taylor.jpg',
+    });
+    expect(withHttpsPhoto.photoUrl).toBe('https://cdn.example.com/taylor.jpg');
+    expect(withHttpsPhoto.initials).toBe('TT');
+
+    const withUnsafePhoto = extractPublicCardData({
+      name: 'Maya',
+      avatar: 'javascript:alert(1)',
+    });
+    expect(withUnsafePhoto.photoUrl).toBe('');
+    expect(withUnsafePhoto.initials).toBe('MA');
+
+    const withDataImage = extractPublicCardData({
+      name: 'Alex Jordan Lee',
+      photo: 'data:image/png;base64,iVBORw0KGgo=',
+    });
+    expect(withDataImage.photoUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(withDataImage.initials).toBe('AL');
   });
 });
