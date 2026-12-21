@@ -1843,6 +1843,9 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       const athleteDb = testEnv
         .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
         .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
       const scoutDb = testEnv
         .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
         .firestore();
@@ -1852,8 +1855,15 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       const adminDb = testEnv
         .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
         .firestore();
+      const claimAdminDb = testEnv
+        .authenticatedContext('uid-claim-admin', {
+          email: 'ops@example.com',
+          email_verified: true,
+          admin: true,
+        })
+        .firestore();
 
-      for (const db of [unauthDb, athleteDb, scoutDb, fakeAdminDb]) {
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb, fakeAdminDb]) {
         // collegeScanQueue: denied read (get + list) & write (create + update + delete)
         await assertFails(getDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1'))));
         await assertFails(getDocs(collection(db, ...dataPath('collegeScanQueue'))));
@@ -1884,17 +1894,23 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
         await assertFails(deleteDoc(doc(db, ...dataPath('scannerMeta', 'news'))));
       }
 
-      // Allowlisted Admin CAN read & write collegeScanQueue and scannerMeta
-      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1'))));
-      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('collegeScanQueue'))));
-      await assertSucceeds(
-        updateDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1')), { status: 'merged' })
-      );
-      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('scannerMeta', 'news'))));
-      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('scannerMeta'))));
-      await assertSucceeds(
-        updateDoc(doc(adminDb, ...dataPath('scannerMeta', 'news')), { lastRunStatus: 'success' })
-      );
+      // Allowlisted Admin & custom-claim Admin CAN read & write collegeScanQueue and scannerMeta (news + colleges)
+      for (const db of [adminDb, claimAdminDb]) {
+        await assertSucceeds(getDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1'))));
+        await assertSucceeds(getDocs(collection(db, ...dataPath('collegeScanQueue'))));
+        await assertSucceeds(
+          updateDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1')), { status: 'merged' })
+        );
+        await assertSucceeds(getDoc(doc(db, ...dataPath('scannerMeta', 'news'))));
+        await assertSucceeds(getDoc(doc(db, ...dataPath('scannerMeta', 'colleges'))));
+        await assertSucceeds(getDocs(collection(db, ...dataPath('scannerMeta'))));
+        await assertSucceeds(
+          updateDoc(doc(db, ...dataPath('scannerMeta', 'news')), { lastRunStatus: 'success', lastRunBy: 'admin' })
+        );
+        await assertSucceeds(
+          updateDoc(doc(db, ...dataPath('scannerMeta', 'colleges')), { lastRunStatus: 'success', lastRunBy: 'admin' })
+        );
+      }
       await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1'))));
     });
 

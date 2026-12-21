@@ -948,7 +948,7 @@ exports.scheduledNewsScan = onSchedule(
   },
   async () => {
     const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
-    const result = await runNewsScan({ db, appId, parser, logger });
+    const result = await runNewsScan({ db, appId, parser, lastRunBy: "scheduled", logger });
     logger.info("scheduledNewsScan completed", result);
   }
 );
@@ -958,9 +958,10 @@ exports.scanNewsNow = onCall(
   { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
   async (request) => {
     const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
-    const { appId } = await assertAdmin(request, db, targetAppId);
+    const { appId, uid } = await assertAdmin(request, db, targetAppId);
+    const lastRunBy = request.auth?.token?.email || uid || "admin";
     try {
-      return await runNewsScan({ db, appId, parser, logger });
+      return await runNewsScan({ db, appId, parser, lastRunBy, logger });
     } catch (err) {
       if (err instanceof HttpsError) throw err;
       logger.error("scanNewsNow failed:", err);
@@ -982,7 +983,7 @@ exports.scheduledCollegeScan = onSchedule(
     const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
     const key = geminiApiKey.value();
     const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
-    const result = await runCollegeScan({ db, appId, parser, aiClient, logger });
+    const result = await runCollegeScan({ db, appId, parser, aiClient, lastRunBy: "scheduled", logger });
     logger.info("scheduledCollegeScan completed", result);
   }
 );
@@ -992,11 +993,12 @@ exports.scanCollegesNow = onCall(
   { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 180, secrets: [geminiApiKey] },
   async (request) => {
     const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
-    const { appId } = await assertAdmin(request, db, targetAppId);
+    const { appId, uid } = await assertAdmin(request, db, targetAppId);
+    const lastRunBy = request.auth?.token?.email || uid || "admin";
     try {
       const key = geminiApiKey.value();
       const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
-      return await runCollegeScan({ db, appId, parser, aiClient, logger });
+      return await runCollegeScan({ db, appId, parser, aiClient, lastRunBy, logger });
     } catch (err) {
       if (err instanceof HttpsError) throw err;
       logger.error("scanCollegesNow failed:", err);
@@ -1010,10 +1012,11 @@ exports.triggerCollegeScan = onCall(
   { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 180, secrets: [geminiApiKey] },
   async (request) => {
     const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
-    const { appId } = await assertAdmin(request, db, targetAppId);
+    const { appId, uid } = await assertAdmin(request, db, targetAppId);
+    const lastRunBy = request.auth?.token?.email || uid || "admin";
     const key = geminiApiKey.value();
     const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
-    const result = await runCollegeScan({ db, appId, parser, aiClient, logger });
+    const result = await runCollegeScan({ db, appId, parser, aiClient, lastRunBy, logger });
     return { ...result, added: result.newStagedCount };
   }
 );

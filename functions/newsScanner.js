@@ -178,7 +178,7 @@ function cleanSnippet(rawSnippet = "") {
  * - Deduplicates normalized source_url against ALL news statuses (approved, pending, rejected)
  * - Never overwrites existing articles or their publishedAt
  * - Stages newly found stories as status: 'pending'
- * - Updates scannerMeta/news with { lastRunAt, lastRunStatus, newStagedCount }
+ * - Updates scannerMeta/news with { lastRunAt, lastRunStatus, newStagedCount, lastRunBy }
  */
 async function runNewsScan({
   db,
@@ -186,8 +186,13 @@ async function runNewsScan({
   parser,
   feeds = DEFAULT_NEWS_FEEDS,
   now = Date.now(),
+  lastRunBy = "scheduled",
   logger = console,
 } = {}) {
+  const cleanLastRunBy =
+    typeof lastRunBy === "string" && lastRunBy.trim()
+      ? lastRunBy.trim().slice(0, 128)
+      : "scheduled";
   if (!db) throw new Error("Firestore db instance is required for runNewsScan.");
   if (!parser || typeof parser.parseURL !== "function") {
     throw new Error("RSS parser with parseURL() is required for runNewsScan.");
@@ -314,6 +319,7 @@ async function runNewsScan({
       lastRunAt: now,
       lastRunStatus,
       lastRunError,
+      lastRunBy: cleanLastRunBy,
       newStagedCount,
       scannedCount,
       skippedDuplicates,
@@ -347,6 +353,7 @@ async function runNewsScan({
     lastRunAt: now,
     lastRunStatus,
     lastRunError,
+    lastRunBy: cleanLastRunBy,
     warnings: feedErrors.slice(0, 5),
   };
 }

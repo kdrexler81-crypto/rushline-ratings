@@ -13,6 +13,7 @@ import {
   formatScannerTimestamp,
   newsItemToEditDraft,
   parseCollegeHintsFromHeadline,
+  sanitizeMergedCollegeWebsite,
 } from '../src/utils/newsWire.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -280,11 +281,12 @@ describe('Step 2.9 -- News Scanner Cross-Status Dedup & Immutable publishedAt', 
     );
     expect(newlyStaged.category).toBe('COLLEGE');
 
-    // scannerMeta/news updated
+    // scannerMeta/news updated (including aligned lastRunBy field)
     const meta = db._getDoc(metaPath, 'news');
     expect(meta).toMatchObject({
       lastRunAt: scanNow,
       lastRunStatus: 'success',
+      lastRunBy: 'scheduled',
       newStagedCount: 1,
       skippedDuplicates: 3,
     });
@@ -454,11 +456,13 @@ describe('Step 2.9 -- College Scanner Diff, Aggregator Block & Queue Staging', (
       parser: mockParser,
       feeds: [{ type: 'COACH_HIRE', url: 'https://mock.test/college-rss' }],
       now: scanNow,
+      lastRunBy: 'admin@dnaflagfootball.com',
       logger: { warn: () => {} },
     });
 
     expect(result.success).toBe(true);
     expect(result.newStagedCount).toBe(2);
+    expect(result.lastRunBy).toBe('admin@dnaflagfootball.com');
 
     const queued = db._dumpCollection(queuePath);
     expect(queued).toHaveLength(2);
@@ -481,6 +485,7 @@ describe('Step 2.9 -- College Scanner Diff, Aggregator Block & Queue Staging', (
     expect(meta).toMatchObject({
       lastRunAt: scanNow,
       lastRunStatus: 'success',
+      lastRunBy: 'admin@dnaflagfootball.com',
       newStagedCount: 2,
     });
   });
@@ -746,5 +751,31 @@ describe('Step 2.9 -- College Scanner Diff, Aggregator Block & Queue Staging', (
       'NEW_PROGRAM'
     );
     expect(hints2.status).toBe('Launching 2027-28');
+
+    // Merge website guard: never populate colleges.website with a news sourceUrl, news proxy, or aggregator
+    expect(
+      sanitizeMergedCollegeWebsite(
+        'https://www.localnews.com/story/flag-football/?utm_source=rss',
+        'https://localnews.com/story/flag-football'
+      )
+    ).toBe('');
+    expect(
+      sanitizeMergedCollegeWebsite(
+        'https://news.google.com/rss/articles/abc123',
+        'https://other.com/story'
+      )
+    ).toBe('');
+    expect(
+      sanitizeMergedCollegeWebsite(
+        'https://www.ncsasports.org/womens-flag-football',
+        'https://other.com/story'
+      )
+    ).toBe('');
+    expect(
+      sanitizeMergedCollegeWebsite(
+        'https://montclairathletics.com/sports/womens-flag-football',
+        'https://njnews.example.com/montclair-launch'
+      )
+    ).toBe('https://montclairathletics.com/sports/womens-flag-football');
   });
 });

@@ -66,8 +66,14 @@ rules_version = '2';
 //   - threadId, athleteId, scoutId, athleteName, guardianEmail, athleteEmail,
 //     senderName, senderSchool, senderId, senderRole, content, status, timestamp, readAt
 //
-// Collection: camps, pendingCamps, pendingEvents, eventLinkReports, pendingCollegeUpdates,
-//   collegeScanQueue, scannerMeta, news
+// Collection: camps, pendingCamps, pendingEvents, eventLinkReports, pendingCollegeUpdates, news
+// Collection: /artifacts/{appId}/public/data/collegeScanQueue/{docId} (Admin-only read/write)
+//   Fields: collegeId, schoolName, state, conference, phone, website, questionnaireUrl,
+//     summary, changeType, discoveryType, currentValues, proposedValues, changedFields,
+//     sourceUrl, normalizedSourceUrl, sourceTitle, validationStatus, status, createdAt, updatedAt
+// Collection: /artifacts/{appId}/public/data/scannerMeta/{docId} (Admin-only read/write; docs: news, colleges)
+//   Fields: lastRunAt, lastRunStatus, lastRunError, lastRunBy, newStagedCount,
+//     scannedCount, skippedDuplicates, skippedIrrelevant, warnings, updatedAt
 // Collection: families/{uid}, parents/{uid}, athletes/{uid}, admins/{uid}
 // ===============================================================
 
@@ -702,11 +708,11 @@ service cloud.firestore {
       }
 
       // --- 13. COLLEGE SCAN QUEUE & SCANNER METADATA -- ADMIN ONLY ---
-      match /collegeScanQueue/{itemId} {
+      match /collegeScanQueue/{docId} {
         allow read, write: if isAdmin();
       }
 
-      match /scannerMeta/{scannerId} {
+      match /scannerMeta/{docId} {
         allow read, write: if isAdmin();
       }
       }

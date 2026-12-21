@@ -568,7 +568,7 @@ function extractProposedFieldsFromHeadline(headline = "", feedType = "NEW_PROGRA
  *     3. Skips non-college noise when isRelevantCollegeFlag === false
  *     4. Diffs against live colleges and stages into collegeScanQueue as status: 'pending'
  * - Never writes directly to colleges; never lets a news article URL populate website
- * - Updates scannerMeta/colleges with { lastRunAt, lastRunStatus, newStagedCount }
+ * - Updates scannerMeta/colleges with { lastRunAt, lastRunStatus, newStagedCount, lastRunBy }
  */
 async function runCollegeScan({
   db,
@@ -578,8 +578,13 @@ async function runCollegeScan({
   articleFetcher = fetchArticlePlainText,
   feeds = DEFAULT_COLLEGE_RSS_FEEDS,
   now = Date.now(),
+  lastRunBy = "scheduled",
   logger = console,
 } = {}) {
+  const cleanLastRunBy =
+    typeof lastRunBy === "string" && lastRunBy.trim()
+      ? lastRunBy.trim().slice(0, 128)
+      : "scheduled";
   if (!db) throw new Error("Firestore db instance is required for runCollegeScan.");
   if (!parser || typeof parser.parseURL !== "function") {
     throw new Error("RSS parser with parseURL() is required for runCollegeScan.");
@@ -792,6 +797,7 @@ async function runCollegeScan({
       lastRunAt: now,
       lastRunStatus,
       lastRunError,
+      lastRunBy: cleanLastRunBy,
       newStagedCount,
       scannedCount,
       skippedDuplicates,
@@ -827,6 +833,7 @@ async function runCollegeScan({
     lastRunAt: now,
     lastRunStatus,
     lastRunError,
+    lastRunBy: cleanLastRunBy,
     warnings: feedErrors.slice(0, 5),
   };
 }

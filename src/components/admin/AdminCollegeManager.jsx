@@ -1,12 +1,17 @@
 // src/components/admin/AdminCollegeManager.jsx
 import React, { useState, useEffect, useMemo } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, writeBatch, runTransaction
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../../context/AppContext';
 import { safeHttpUrl } from '../../utils/safeUrl';
-import { formatScannerTimestamp, parseCollegeHintsFromHeadline } from '../../utils/newsWire';
+import {
+  formatScannerTimestamp,
+  parseCollegeHintsFromHeadline,
+  sanitizeMergedCollegeWebsite,
+} from '../../utils/newsWire';
 import {
   GraduationCap, Upload, Plus, Search, Trash2, Edit3, Save, X,
   Loader2, Radar, ExternalLink, Database, CheckCircle2, Mail, MapPin, Clock, Check
@@ -39,7 +44,10 @@ const buildQueueDraftFromItem = (item) => {
     state: item?.state || proposed.state || '',
     conference: item?.conference || proposed.conference || '',
     phone: item?.phone || proposed.phone || '',
-    website: item?.website || proposed.website || '',
+    website: sanitizeMergedCollegeWebsite(
+      item?.website || proposed.website || '',
+      item?.sourceUrl || ''
+    ),
     questionnaireUrl: item?.questionnaireUrl || proposed.questionnaireUrl || '',
     headCoach: proposed.headCoach || item?.headCoach || item?.coach || hints.headCoach || '',
     email: proposed.email || item?.email || '',
@@ -92,15 +100,37 @@ export const AdminCollegeManager = ({ db, appId }) => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [divisionFilter, setDivisionFilter] = useState('All');
-  const { app } = useApp();
+  const { app, auth, authUser, authLoading, authRole } = useApp();
+  const [authState, setAuthState] = useState(() => ({
+    ready: !auth,
+    user: auth?.currentUser || authUser || null,
+  }));
   const [pendingUpdates, setPendingUpdates] = useState([]);
   const [collegeQueue, setCollegeQueue] = useState([]);
   const [queueDrafts, setQueueDrafts] = useState({});
   const [scannerMeta, setScannerMeta] = useState(null);
   const [metaReadError, setMetaReadError] = useState('');
+  const [queueReadError, setQueueReadError] = useState('');
+  const [pendingReadError, setPendingReadError] = useState('');
   const [busyQueueId, setBusyQueueId] = useState(null);
   const [scanningRadar, setScanningRadar] = useState(false);
   const [activePendingId, setActivePendingId] = useState(null);
+
+  useEffect(() => {
+    if (!auth) {
+      setAuthState({ ready: true, user: authUser || null });
+      return undefined;
+    }
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthState({ ready: true, user: user || null });
+    });
+    return () => unsub();
+  }, [auth, authUser]);
+
+  const activeAdminUser = authState.user || authUser || null;
+  const isAdminSubscriptionsReady = Boolean(
+    db && appId && !authLoading && authState.ready && activeAdminUser && authRole === 'admin'
+  );
 
   // Form State
   const [editingId, setEditingId] = useState(null);
@@ -206,22 +236,46 @@ const handleBatchFindLogos = async () => {
     return () => unsub();
   }, [db, appId]);
   useEffect(() => {
-    if (!db || !appId) return undefined;
+    if (!isAdminSubscriptionsReady) return undefined;
+
+    const pendingPath = `artifacts/${appId}/public/data/pendingCollegeUpdates`;
+    const queuePath = `artifacts/${appId}/public/data/collegeScanQueue`;
+    const metaPath = `artifacts/${appId}/public/data/scannerMeta/colleges`;
+
     const pendingRef = collection(db, 'artifacts', appId, 'public', 'data', 'pendingCollegeUpdates');
     const queueRef = collection(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue');
     const metaRef = doc(db, 'artifacts', appId, 'public', 'data', 'scannerMeta', 'colleges');
 
-    const unsubPending = onSnapshot(pendingRef, (snap) => {
-      const items = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((item) => item.status === 'pending')
-        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-      setPendingUpdates(items);
-    });
+    const logPermissionContext = (label, firestorePath, err) => {
+      console.error(`[AdminCollegeManager] ${label} listener error`, {
+        path: firestorePath,
+        code: err?.code || 'unknown',
+        message: err?.message || 'Permission error',
+        uid: activeAdminUser?.uid || null,
+        email: activeAdminUser?.email || null,
+      });
+    };
+
+    const unsubPending = onSnapshot(
+      pendingRef,
+      (snap) => {
+        setPendingReadError('');
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((item) => item.status === 'pending')
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        setPendingUpdates(items);
+      },
+      (err) => {
+        logPermissionContext('pendingCollegeUpdates', pendingPath, err);
+        setPendingReadError(err?.message || `Unable to read ${pendingPath}`);
+      }
+    );
 
     const unsubQueue = onSnapshot(
       queueRef,
       (snap) => {
+        setQueueReadError('');
         const items = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((item) => item.status === 'pending')
@@ -229,7 +283,8 @@ const handleBatchFindLogos = async () => {
         setCollegeQueue(items);
       },
       (err) => {
-        console.error('collegeScanQueue listener error:', err);
+        logPermissionContext('collegeScanQueue', queuePath, err);
+        setQueueReadError(err?.message || `Unable to read ${queuePath}`);
       }
     );
 
@@ -240,8 +295,8 @@ const handleBatchFindLogos = async () => {
         setScannerMeta(snap.exists() ? snap.data() : null);
       },
       (err) => {
-        console.error('scannerMeta/colleges listener error:', err);
-        setMetaReadError(err?.message || 'Unable to read scannerMeta/colleges');
+        logPermissionContext('scannerMeta/colleges', metaPath, err);
+        setMetaReadError(err?.message || `Unable to read ${metaPath}`);
       }
     );
 
@@ -250,7 +305,7 @@ const handleBatchFindLogos = async () => {
       unsubQueue();
       unsubMeta();
     };
-  }, [db, appId]);
+  }, [db, appId, isAdminSubscriptionsReady, activeAdminUser?.uid, activeAdminUser?.email]);
   const filteredColleges = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return colleges.filter((c) => {
@@ -278,6 +333,7 @@ const handleBatchFindLogos = async () => {
           lastRunAt: data.lastRunAt,
           lastRunStatus: data.lastRunStatus || (data.success ? 'success' : 'error'),
           lastRunError: data.lastRunError || '',
+          lastRunBy: data.lastRunBy || activeAdminUser?.email || activeAdminUser?.uid || '',
           newStagedCount: data.newStagedCount ?? data.added ?? 0,
           warnings: Array.isArray(data.warnings) ? data.warnings : [],
         }));
@@ -347,7 +403,10 @@ const handleBatchFindLogos = async () => {
         const cleanState = String(draft.state ?? queueData.state ?? proposed.state ?? '').trim().toUpperCase().slice(0, 2);
         const cleanConference = String(draft.conference ?? queueData.conference ?? proposed.conference ?? '').trim();
         const cleanPhone = String(draft.phone ?? queueData.phone ?? proposed.phone ?? '').trim();
-        const cleanWebsite = safeHttpUrl(String(draft.website ?? queueData.website ?? '').trim()) || '';
+        const cleanWebsite = sanitizeMergedCollegeWebsite(
+          String(draft.website ?? queueData.website ?? '').trim(),
+          queueData.sourceUrl || item.sourceUrl || ''
+        );
         const cleanQuestionnaire = safeHttpUrl(String(draft.questionnaireUrl ?? queueData.questionnaireUrl ?? '').trim()) || '';
 
         let targetCollegeRef;
@@ -757,15 +816,18 @@ const handleBatchFindLogos = async () => {
           {statusMsg.text}
         </div>
       )}
-      {/* COLLEGE SCANNER & SIDE-BY-SIDE DIFF QUEUE */}
-      <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-5">
+      {/* COLLEGE SCANNER PENDING QUEUE (collegeScanQueue) */}
+      <div
+        data-testid="college-scan-queue-section"
+        className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-5"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[10px] font-black uppercase tracking-widest text-[#007A99] flex items-center gap-1.5">
-              <Radar size={14} /> College Directory &amp; Coach Scanner
+              <Radar size={14} /> College Scanner Pending Queue (collegeScanQueue)
             </span>
             <h4 className="text-sm font-extrabold text-slate-900 mt-0.5">
-              {collegeQueue.length} Pending Diff{collegeQueue.length !== 1 ? 's' : ''} in Review Queue
+              {collegeQueue.length} Pending Diff{collegeQueue.length !== 1 ? 's' : ''} Staged for Side-by-Side Review
             </h4>
             <div
               data-testid="college-scanner-last-run"
@@ -793,10 +855,20 @@ const handleBatchFindLogos = async () => {
                   Last staged: {scannerMeta.newStagedCount}
                 </span>
               )}
+              {scannerMeta?.lastRunBy && (
+                <span className="text-slate-400">
+                  By: {scannerMeta.lastRunBy}
+                </span>
+              )}
             </div>
             {metaReadError && (
-              <p className="mt-1.5 text-[11px] font-semibold text-rose-700">
-                Metadata sync error: {metaReadError}
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-700 break-words">
+                Metadata sync error ({`artifacts/${appId}/public/data/scannerMeta/colleges`}): {metaReadError}
+              </p>
+            )}
+            {queueReadError && (
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-700 break-words">
+                Queue sync error ({`artifacts/${appId}/public/data/collegeScanQueue`}): {queueReadError}
               </p>
             )}
             {(scannerMeta?.lastRunError || (Array.isArray(scannerMeta?.warnings) && scannerMeta.warnings.length > 0)) && (
@@ -1083,63 +1155,88 @@ const handleBatchFindLogos = async () => {
               );
             })}
           </div>
+        ) : queueReadError ? (
+          <p className="text-xs font-semibold text-rose-700">
+            Unable to load pending scanner records from <code>collegeScanQueue</code>. Check browser console for path and UID diagnostics.
+          </p>
         ) : (
           <p className="text-xs font-semibold text-slate-600">
             All caught up. Click <strong>Scan Now</strong> to check for newly announced programs or coaching changes.
           </p>
         )}
+      </div>
 
-        {/* LEGACY USER-REPORTED ALERTS (IF ANY) */}
-        {pendingUpdates.length > 0 && (
-          <div className="pt-4 border-t border-slate-200 space-y-2.5">
-            <h5 className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+      {/* SEPARATE QUEUE: COMMUNITY / MANUAL COLLEGE REPORTS (pendingCollegeUpdates) */}
+      <div
+        data-testid="community-college-reports-section"
+        className="bg-amber-50/40 border border-amber-200/80 rounded-2xl p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h5 className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
               Community / Manual College Reports ({pendingUpdates.length})
             </h5>
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-              {pendingUpdates.map((item) => (
-                <div key={item.id} className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                        item.type === 'COACH HIRE' ? 'bg-slate-100 text-[#007A99]' : 'bg-emerald-100 text-emerald-700'
-                      }`}>
-                        {item.type || 'REPORT'}
-                      </span>
-                      {safeHttpUrl(item.link) && (
-                        <a
-                          href={safeHttpUrl(item.link)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] font-bold text-[#007A99] hover:underline flex items-center gap-1"
-                        >
-                          Read Article <ExternalLink size={10} />
-                        </a>
-                      )}
-                    </div>
-                    <p className="text-xs font-bold text-slate-800 leading-snug">{item.title}</p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleStartFromPending(item)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider transition-colors"
-                    >
-                      Use in Form
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDismissPending(item.id)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 text-[10px] font-bold uppercase tracking-wider transition-colors"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <p className="text-[11px] font-medium text-amber-800/80 mt-0.5">
+              Separate from the automated College Scanner Pending Queue above — user-submitted reports and manual alerts from <code>pendingCollegeUpdates</code>.
+            </p>
           </div>
+        </div>
+
+        {pendingReadError && (
+          <p className="text-[11px] font-semibold text-rose-700 break-words">
+            Reports sync error ({`artifacts/${appId}/public/data/pendingCollegeUpdates`}): {pendingReadError}
+          </p>
         )}
+
+        {pendingUpdates.length > 0 ? (
+          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            {pendingUpdates.map((item) => (
+              <div key={item.id} className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                      item.type === 'COACH HIRE' ? 'bg-slate-100 text-[#007A99]' : 'bg-emerald-100 text-emerald-700'
+                    }`}>
+                      {item.type || 'REPORT'}
+                    </span>
+                    {safeHttpUrl(item.link) && (
+                      <a
+                        href={safeHttpUrl(item.link)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-bold text-[#007A99] hover:underline flex items-center gap-1"
+                      >
+                        Read Article <ExternalLink size={10} />
+                      </a>
+                    )}
+                  </div>
+                  <p className="text-xs font-bold text-slate-800 leading-snug">{item.title}</p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleStartFromPending(item)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider transition-colors"
+                  >
+                    Use in Form
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissPending(item.id)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !pendingReadError ? (
+          <p className="text-xs font-medium text-amber-900/75">
+            No pending community or manual college reports.
+          </p>
+        ) : null}
       </div>
       {/* MANUAL ADD / EDIT FORM */}
       <form onSubmit={handleSaveCollege} className="bg-slate-50/80 border border-slate-200 rounded-2xl p-6 space-y-5">

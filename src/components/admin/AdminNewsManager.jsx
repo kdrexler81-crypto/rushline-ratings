@@ -1,5 +1,6 @@
 // src/components/admin/AdminNewsManager.jsx
 import React, { useState, useEffect, useMemo } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -55,7 +56,27 @@ const getCategoryPillClass = (category) => {
 };
 
 export const AdminNewsManager = ({ db, appId }) => {
-  const { app } = useApp();
+  const { app, auth, authUser, authLoading, authRole } = useApp();
+  const [authState, setAuthState] = useState(() => ({
+    ready: !auth,
+    user: auth?.currentUser || authUser || null,
+  }));
+
+  useEffect(() => {
+    if (!auth) {
+      setAuthState({ ready: true, user: authUser || null });
+      return undefined;
+    }
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthState({ ready: true, user: user || null });
+    });
+    return () => unsub();
+  }, [auth, authUser]);
+
+  const activeAdminUser = authState.user || authUser || null;
+  const isAdminSubscriptionsReady = Boolean(
+    db && appId && !authLoading && authState.ready && activeAdminUser && authRole === 'admin'
+  );
 
   const [activeSubTab, setActiveSubTab] = useState('pending'); // 'pending' | 'approved' | 'rejected' | 'manual'
   const [allNews, setAllNews] = useState([]);
@@ -79,12 +100,25 @@ export const AdminNewsManager = ({ db, appId }) => {
   const [manualForm, setManualForm] = useState(EMPTY_MANUAL_FORM);
   const [postingManual, setPostingManual] = useState(false);
 
-  // Live subscription to all news items + scannerMeta/news
+  // Live subscription to all news items + scannerMeta/news (only after admin auth is ready)
   useEffect(() => {
-    if (!db || !appId) return undefined;
+    if (!isAdminSubscriptionsReady) return undefined;
+
+    const newsPath = `artifacts/${appId}/public/data/news`;
+    const metaPath = `artifacts/${appId}/public/data/scannerMeta/news`;
 
     const newsRef = collection(db, 'artifacts', appId, 'public', 'data', 'news');
     const metaRef = doc(db, 'artifacts', appId, 'public', 'data', 'scannerMeta', 'news');
+
+    const logPermissionContext = (label, firestorePath, err) => {
+      console.error(`[AdminNewsManager] ${label} listener error`, {
+        path: firestorePath,
+        code: err?.code || 'unknown',
+        message: err?.message || 'Permission error',
+        uid: activeAdminUser?.uid || null,
+        email: activeAdminUser?.email || null,
+      });
+    };
 
     const unsubNews = onSnapshot(
       newsRef,
@@ -94,8 +128,8 @@ export const AdminNewsManager = ({ db, appId }) => {
         setAllNews(items);
       },
       (err) => {
-        console.error('AdminNewsManager news listener error:', err);
-        setStatusMsg(`News queue read error: ${err?.message || 'Permission denied.'}`);
+        logPermissionContext('news', newsPath, err);
+        setStatusMsg(`News queue read error (${newsPath}): ${err?.message || 'Permission denied.'}`);
       }
     );
 
@@ -106,8 +140,8 @@ export const AdminNewsManager = ({ db, appId }) => {
         setScannerMeta(snap.exists() ? snap.data() : null);
       },
       (err) => {
-        console.error('AdminNewsManager scannerMeta listener error:', err);
-        setMetaReadError(err?.message || 'Unable to read scannerMeta/news');
+        logPermissionContext('scannerMeta/news', metaPath, err);
+        setMetaReadError(err?.message || `Unable to read ${metaPath}`);
       }
     );
 
@@ -115,7 +149,7 @@ export const AdminNewsManager = ({ db, appId }) => {
       unsubNews();
       unsubMeta();
     };
-  }, [db, appId]);
+  }, [db, appId, isAdminSubscriptionsReady, activeAdminUser?.uid, activeAdminUser?.email]);
 
   // Include legacy docs missing `status` in Pending Approval so none are hidden from review
   const pendingNews = useMemo(
@@ -145,6 +179,7 @@ export const AdminNewsManager = ({ db, appId }) => {
           lastRunAt: data.lastRunAt,
           lastRunStatus: data.lastRunStatus || (data.success ? 'success' : 'error'),
           lastRunError: data.lastRunError || '',
+          lastRunBy: data.lastRunBy || activeAdminUser?.email || activeAdminUser?.uid || '',
           newStagedCount: data.newStagedCount ?? 0,
           warnings: Array.isArray(data.warnings) ? data.warnings : [],
         }));
@@ -598,10 +633,15 @@ export const AdminNewsManager = ({ db, appId }) => {
                 Last staged: {scannerMeta.newStagedCount}
               </span>
             )}
+            {scannerMeta?.lastRunBy && (
+              <span className="text-slate-400">
+                By: {scannerMeta.lastRunBy}
+              </span>
+            )}
           </div>
           {metaReadError && (
-            <p className="mt-2 text-[11px] font-semibold text-rose-300">
-              Metadata sync error: {metaReadError}
+            <p className="mt-2 text-[11px] font-semibold text-rose-300 break-words">
+              Metadata sync error ({`artifacts/${appId}/public/data/scannerMeta/news`}): {metaReadError}
             </p>
           )}
           {(scannerMeta?.lastRunError || (Array.isArray(scannerMeta?.warnings) && scannerMeta.warnings.length > 0)) && (

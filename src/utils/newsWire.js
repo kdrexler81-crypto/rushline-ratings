@@ -224,3 +224,44 @@ export function formatScannerTimestamp(value) {
     minute: '2-digit',
   });
 }
+
+const BLOCKED_COLLEGE_WEBSITE_HOSTS = [
+  'news.google.com',
+  'google.com',
+  'fieldlevel.com',
+  'ncsasports.org',
+  'sportsrecruits.com',
+];
+
+/**
+ * Sanitize a candidate official college website URL prior to queue display or merge.
+ * Strictly blocks news proxy/aggregator hosts and guarantees a news article's own
+ * sourceUrl can NEVER populate colleges.website.
+ */
+export function sanitizeMergedCollegeWebsite(candidateUrl = '', sourceUrl = '') {
+  const trimmed = typeof candidateUrl === 'string' ? candidateUrl.trim() : '';
+  if (!trimmed) return '';
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return '';
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  if (
+    BLOCKED_COLLEGE_WEBSITE_HOSTS.some(
+      (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+    )
+  ) {
+    return '';
+  }
+  const normCandidate = normalizeNewsUrl(trimmed);
+  const normSource = normalizeNewsUrl(sourceUrl || '');
+  if (!normCandidate || (normSource && normCandidate === normSource)) {
+    return '';
+  }
+  return trimmed;
+}
