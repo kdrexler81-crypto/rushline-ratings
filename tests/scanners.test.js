@@ -479,4 +479,174 @@ describe('Step 2.9 -- College Scanner Diff, Aggregator Block & Queue Staging', (
       newStagedCount: 2,
     });
   });
+
+  it('extracts pre-filled fields via Gemini from article text, skips isRelevantCollegeFlag: false, and never copies sourceUrl into website', async () => {
+    const appId = 'demo-dna-app';
+    const collegesPath = `artifacts/${appId}/public/data/colleges`;
+    const queuePath = `artifacts/${appId}/public/data/collegeScanQueue`;
+
+    const db = createInMemoryDb({
+      [collegesPath]: {
+        'col-keiser': {
+          name: 'Keiser University',
+          state: 'FL',
+          division: 'NAIA',
+          coach: 'Old Coach',
+          email: 'old@keiseruniversity.edu',
+          status: 'Active',
+        },
+      },
+    });
+
+    const fetchedUrls = [];
+    const mockArticleFetcher = async (url) => {
+      fetchedUrls.push(url);
+      if (url.includes('montclair-launch')) {
+        return 'Montclair State University in NJ announced it will launch an NCAA Division III women\'s flag football program in the NJAC for 2027-28, naming Jordan Rivera as head coach (riveraj@montclair.edu, 973-555-0144). Official athletics site: https://montclairathletics.com/womens-flag and questionnaire: https://montclairathletics.com/recruit.';
+      }
+      if (url.includes('keiser-coach')) {
+        return 'Keiser University named Taylor Brooks as head coach of its NAIA women\'s flag football team. Reach Coach Brooks at tbrooks@keiseruniversity.edu.';
+      }
+      return 'Opinion piece about NFL men\'s flag football Olympic rosters.';
+    };
+
+    const mockAiClient = {
+      models: {
+        generateContent: async ({ contents }) => {
+          if (contents.includes('Montclair State University')) {
+            return {
+              text: JSON.stringify({
+                isRelevantCollegeFlag: true,
+                schoolName: 'Montclair State University',
+                state: 'NJ',
+                division: 'NCAA DIII',
+                conference: 'NJAC',
+                headCoach: 'Jordan Rivera',
+                email: 'riveraj@montclair.edu',
+                phone: '973-555-0144',
+                website: 'https://montclairathletics.com/womens-flag',
+                questionnaireUrl: 'https://montclairathletics.com/recruit',
+                status: 'Launching 2027-28',
+                summary: "Montclair State University announced a new NCAA DIII women's flag football program launching in 2027-28 under head coach Jordan Rivera.",
+              }),
+            };
+          }
+          if (contents.includes('Keiser University')) {
+            return {
+              text: JSON.stringify({
+                isRelevantCollegeFlag: true,
+                schoolName: 'Keiser University',
+                state: 'FL',
+                division: 'NAIA',
+                conference: 'Sun Conference',
+                headCoach: 'Taylor Brooks',
+                email: 'tbrooks@keiseruniversity.edu',
+                phone: '',
+                // Intentionally echo the news article sourceUrl to prove sanitizer blocks it!
+                website: 'https://localnews.example.com/keiser-coach?utm_source=rss',
+                questionnaireUrl: '',
+                status: 'Active',
+                summary: "Keiser University hired Taylor Brooks as head coach of its NAIA women's flag football program.",
+              }),
+            };
+          }
+          return {
+            text: JSON.stringify({
+              isRelevantCollegeFlag: false,
+              schoolName: '',
+              state: '',
+              division: '',
+              conference: '',
+              headCoach: '',
+              email: '',
+              phone: '',
+              website: '',
+              questionnaireUrl: '',
+              status: '',
+              summary: 'Opinion article about NFL players in Olympic flag football.',
+            }),
+          };
+        },
+      },
+    };
+
+    const mockParser = {
+      parseURL: async () => ({
+        items: [
+          {
+            title: "Montclair State Launches Women's Flag Football Program",
+            link: 'https://njnews.example.com/montclair-launch',
+            contentSnippet: 'Montclair State adds varsity program.',
+          },
+          {
+            title: "Keiser Names New Flag Football Head Coach",
+            link: 'https://localnews.example.com/keiser-coach?utm_source=rss',
+            contentSnippet: 'Keiser hires Taylor Brooks.',
+          },
+          {
+            title: 'Opinion: Should NFL Stars Play Olympic Flag Football?',
+            link: 'https://sportsblog.example.com/nfl-olympic-flag-opinion',
+            contentSnippet: 'Column on NFL men\'s flag football.',
+          },
+        ],
+      }),
+    };
+
+    const result = await runCollegeScan({
+      db,
+      appId,
+      parser: mockParser,
+      aiClient: mockAiClient,
+      articleFetcher: mockArticleFetcher,
+      feeds: [{ type: 'NEW_PROGRAM', url: 'https://mock.test/rss' }],
+      now: Date.parse('2026-12-20T14:00:00.000Z'),
+      logger: { warn: () => {} },
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newStagedCount).toBe(2);
+    expect(result.skippedIrrelevant).toBe(1);
+    expect(fetchedUrls).toHaveLength(3);
+
+    // Live colleges collection MUST NOT be mutated directly
+    expect(db._dumpCollection(collegesPath)).toHaveLength(1);
+    expect(db._getDoc(collegesPath, 'col-keiser').coach).toBe('Old Coach');
+
+    const queued = db._dumpCollection(queuePath);
+    expect(queued).toHaveLength(2);
+
+    // 1. Pre-filled new school card
+    const montclair = queued.find((q) => q.schoolName === 'Montclair State University');
+    expect(montclair).toBeTruthy();
+    expect(montclair.status).toBe('pending');
+    expect(montclair.collegeId).toBeNull();
+    expect(montclair.state).toBe('NJ');
+    expect(montclair.conference).toBe('NJAC');
+    expect(montclair.phone).toBe('973-555-0144');
+    expect(montclair.website).toBe('https://montclairathletics.com/womens-flag');
+    expect(montclair.questionnaireUrl).toBe('https://montclairathletics.com/recruit');
+    expect(montclair.proposedValues).toMatchObject({
+      headCoach: 'Jordan Rivera',
+      email: 'riveraj@montclair.edu',
+      division: 'NCAA DIII',
+      status: 'Launching 2027-28',
+    });
+    expect(montclair.summary).toContain('Montclair State University');
+    expect(montclair.validationStatus).toBe('passed');
+
+    // 2. Existing school update: news article sourceUrl MUST NOT pollute website
+    const keiser = queued.find((q) => q.collegeId === 'col-keiser');
+    expect(keiser).toBeTruthy();
+    expect(keiser.status).toBe('pending');
+    expect(keiser.website).toBe('');
+    expect(keiser.sourceUrl).toBe('https://localnews.example.com/keiser-coach?utm_source=rss');
+    expect(keiser.proposedValues).toMatchObject({
+      headCoach: 'Taylor Brooks',
+      email: 'tbrooks@keiseruniversity.edu',
+    });
+    expect(keiser.summary).toContain('Taylor Brooks');
+
+    // 3. Irrelevant NFL opinion article was NOT staged
+    expect(queued.some((q) => q.sourceTitle.includes('NFL Stars'))).toBe(false);
+  });
 });

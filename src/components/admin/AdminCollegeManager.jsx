@@ -16,12 +16,32 @@ const DIVISIONS = [
   'NCAA DI', 'NCAA DII', 'NCAA DIII', 'NAIA', 'NJCAA', '3C2A', 'USCAA', 'Club'
 ];
 
+const COLLEGE_STATUS_OPTIONS = [
+  'Active', 'Announced', 'Launching 2026-27', 'Launching 2027-28', 'Club', 'Inactive'
+];
+
 const QUEUE_DIFF_FIELDS = [
   { key: 'headCoach', label: 'Head Coach' },
   { key: 'email', label: 'Coach Email' },
   { key: 'division', label: 'Division' },
   { key: 'status', label: 'Program Status' },
 ];
+
+const buildQueueDraftFromItem = (item) => {
+  const proposed = item?.proposedValues || {};
+  return {
+    schoolName: item?.schoolName || '',
+    state: item?.state || '',
+    conference: item?.conference || '',
+    phone: item?.phone || '',
+    website: item?.website || '',
+    questionnaireUrl: item?.questionnaireUrl || '',
+    headCoach: proposed.headCoach || '',
+    email: proposed.email || '',
+    division: proposed.division || (item?.collegeId ? '' : 'NCAA DIII'),
+    status: proposed.status || (item?.collegeId ? '' : 'Announced'),
+  };
+};
 
 const EMPTY_FORM = {
   name: '',
@@ -70,6 +90,7 @@ export const AdminCollegeManager = ({ db, appId }) => {
   const { app } = useApp();
   const [pendingUpdates, setPendingUpdates] = useState([]);
   const [collegeQueue, setCollegeQueue] = useState([]);
+  const [queueDrafts, setQueueDrafts] = useState({});
   const [scannerMeta, setScannerMeta] = useState(null);
   const [busyQueueId, setBusyQueueId] = useState(null);
   const [scanningRadar, setScanningRadar] = useState(false);
@@ -257,11 +278,24 @@ const handleBatchFindLogos = async () => {
     }
   };
 
-  // Transactional Approve & Merge from collegeScanQueue -> live colleges doc
+  const getQueueDraft = (item) => queueDrafts[item.id] || buildQueueDraftFromItem(item);
+
+  const updateQueueDraft = (item, field, value) => {
+    setQueueDrafts((prev) => ({
+      ...prev,
+      [item.id]: {
+        ...(prev[item.id] || buildQueueDraftFromItem(item)),
+        [field]: value,
+      },
+    }));
+  };
+
+  // Transactional Approve & Merge from collegeScanQueue -> live colleges doc (with inline reviewed edits)
   const handleApproveAndMergeQueueItem = async (item) => {
     if (!db || !item?.id) return;
     setBusyQueueId(item.id);
     setStatusMsg(null);
+    const draft = getQueueDraft(item);
     try {
       const queueDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue', item.id);
       const collegesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'colleges');
@@ -278,9 +312,18 @@ const handleBatchFindLogos = async () => {
 
         const now = Date.now();
         const proposed = queueData.proposedValues || {};
-        const changed = Array.isArray(queueData.changedFields) && queueData.changedFields.length > 0
-          ? queueData.changedFields
-          : ['headCoach', 'email', 'division', 'status'];
+        const current = queueData.currentValues || {};
+
+        const cleanHeadCoach = String(draft.headCoach ?? proposed.headCoach ?? '').trim();
+        const cleanEmail = String(draft.email ?? proposed.email ?? '').trim();
+        const cleanDivision = String(draft.division ?? proposed.division ?? '').trim();
+        const cleanStatus = String(draft.status ?? proposed.status ?? '').trim();
+        const cleanSchoolName = String(draft.schoolName ?? queueData.schoolName ?? proposed.name ?? '').trim();
+        const cleanState = String(draft.state ?? queueData.state ?? proposed.state ?? '').trim().toUpperCase().slice(0, 2);
+        const cleanConference = String(draft.conference ?? queueData.conference ?? proposed.conference ?? '').trim();
+        const cleanPhone = String(draft.phone ?? queueData.phone ?? proposed.phone ?? '').trim();
+        const cleanWebsite = safeHttpUrl(String(draft.website ?? queueData.website ?? '').trim()) || '';
+        const cleanQuestionnaire = safeHttpUrl(String(draft.questionnaireUrl ?? queueData.questionnaireUrl ?? '').trim()) || '';
 
         let targetCollegeRef;
         let actionType = 'updated';
@@ -293,36 +336,40 @@ const handleBatchFindLogos = async () => {
           }
 
           const updates = { updatedAt: now };
-          if (changed.includes('headCoach') && proposed.headCoach) {
-            updates.coach = proposed.headCoach;
-            updates.headCoach = proposed.headCoach;
+          if (cleanHeadCoach && cleanHeadCoach !== (current.headCoach || '')) {
+            updates.coach = cleanHeadCoach;
+            updates.headCoach = cleanHeadCoach;
           }
-          if (changed.includes('email') && proposed.email) {
-            updates.email = proposed.email;
+          if (cleanEmail && cleanEmail !== (current.email || '')) {
+            updates.email = cleanEmail;
           }
-          if (changed.includes('division') && proposed.division) {
-            updates.division = proposed.division;
+          if (cleanDivision && cleanDivision !== (current.division || '')) {
+            updates.division = cleanDivision;
           }
-          if (changed.includes('status') && proposed.status) {
-            updates.status = proposed.status;
+          if (cleanStatus && cleanStatus !== (current.status || '')) {
+            updates.status = cleanStatus;
           }
+          if (cleanConference) updates.conference = cleanConference;
+          if (cleanPhone) updates.phone = cleanPhone;
+          if (cleanWebsite) updates.website = cleanWebsite;
+          if (cleanQuestionnaire) updates.questionnaireUrl = cleanQuestionnaire;
 
           tx.update(targetCollegeRef, updates);
         } else {
           targetCollegeRef = doc(collegesColRef);
           actionType = 'created';
           tx.set(targetCollegeRef, {
-            name: String(queueData.schoolName || proposed.name || 'Unnamed College').trim(),
-            state: String(queueData.state || proposed.state || '').trim().toUpperCase(),
-            division: proposed.division || 'NCAA DIII',
-            conference: String(queueData.conference || proposed.conference || '').trim(),
-            coach: proposed.headCoach || 'TBA',
-            headCoach: proposed.headCoach || 'TBA',
-            email: proposed.email || '',
-            phone: String(queueData.phone || proposed.phone || '').trim(),
-            status: proposed.status || 'Announced',
-            website: safeHttpUrl(queueData.website) || '',
-            questionnaireUrl: safeHttpUrl(queueData.questionnaireUrl) || '',
+            name: cleanSchoolName || 'Unnamed College',
+            state: cleanState,
+            division: cleanDivision || 'NCAA DIII',
+            conference: cleanConference,
+            coach: cleanHeadCoach || 'TBA',
+            headCoach: cleanHeadCoach || 'TBA',
+            email: cleanEmail,
+            phone: cleanPhone,
+            status: cleanStatus || 'Announced',
+            website: cleanWebsite,
+            questionnaireUrl: cleanQuestionnaire,
             createdAt: now,
             updatedAt: now,
           });
@@ -332,12 +379,29 @@ const handleBatchFindLogos = async () => {
           status: 'merged',
           mergedAt: now,
           mergedCollegeId: targetCollegeRef.id,
+          mergedValues: {
+            schoolName: cleanSchoolName,
+            state: cleanState,
+            conference: cleanConference,
+            headCoach: cleanHeadCoach,
+            email: cleanEmail,
+            phone: cleanPhone,
+            division: cleanDivision,
+            status: cleanStatus,
+            website: cleanWebsite,
+            questionnaireUrl: cleanQuestionnaire,
+          },
           updatedAt: now,
         });
 
-        return { actionType, collegeId: targetCollegeRef.id, schoolName: queueData.schoolName || item.schoolName };
+        return { actionType, collegeId: targetCollegeRef.id, schoolName: cleanSchoolName || item.schoolName };
       });
 
+      setQueueDrafts((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
       setStatusMsg({
         type: 'success',
         text: `Approved & merged "${mergeResult.schoolName}" (${mergeResult.actionType} live directory record).`,
@@ -714,13 +778,14 @@ const handleBatchFindLogos = async () => {
 
         {/* SIDE-BY-SIDE DIFF CARDS (collegeScanQueue) */}
         {collegeQueue.length > 0 ? (
-          <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+          <div className="space-y-4 max-h-[680px] overflow-y-auto pr-1">
             {collegeQueue.map((item) => {
               const currentVals = item.currentValues || {};
-              const proposedVals = item.proposedValues || {};
+              const draft = getQueueDraft(item);
               const changedSet = new Set(Array.isArray(item.changedFields) ? item.changedFields : []);
               const isBusy = busyQueueId === item.id;
               const safeSource = safeHttpUrl(item.sourceUrl);
+              const isNewSchool = !item.collegeId;
 
               return (
                 <div
@@ -729,7 +794,7 @@ const handleBatchFindLogos = async () => {
                   className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5 mb-1">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider ${
@@ -761,10 +826,18 @@ const handleBatchFindLogos = async () => {
                         )}
                       </div>
                       <h5 className="text-sm font-extrabold text-slate-900">
-                        {item.schoolName} {item.state ? `(${item.state})` : ''}
+                        {draft.schoolName || item.schoolName} {draft.state ? `(${draft.state})` : ''}
                       </h5>
                       {item.sourceTitle && (
                         <p className="text-xs text-slate-500 mt-0.5 break-words">{item.sourceTitle}</p>
+                      )}
+                      {item.summary && (
+                        <p
+                          data-testid={`college-queue-summary-${item.id}`}
+                          className="mt-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed"
+                        >
+                          {item.summary}
+                        </p>
                       )}
                     </div>
 
@@ -791,21 +864,103 @@ const handleBatchFindLogos = async () => {
                     </div>
                   </div>
 
-                  {/* SIDE-BY-SIDE DIFF TABLE (CURRENT VS. PROPOSED) */}
+                  {/* PRE-FILLED PROGRAM METADATA INPUTS (ALWAYS SHOWN FOR NEW SCHOOLS, OR WHEN EXTRACTED) */}
+                  {(isNewSchool || item.conference || item.phone || item.website || item.questionnaireUrl) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3">
+                      {isNewSchool && (
+                        <>
+                          <div>
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                              School Name
+                            </label>
+                            <input
+                              type="text"
+                              value={draft.schoolName}
+                              onChange={(e) => updateQueueDraft(item, 'schoolName', e.target.value)}
+                              className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                              State (2-Letter)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={2}
+                              placeholder="NJ"
+                              value={draft.state}
+                              onChange={(e) => updateQueueDraft(item, 'state', e.target.value.toUpperCase())}
+                              className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 uppercase focus:outline-none focus:border-[#00E5FF]"
+                            />
+                          </div>
+                        </>
+                      )}
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                          Conference
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Sun Conference"
+                          value={draft.conference}
+                          onChange={(e) => updateQueueDraft(item, 'conference', e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                          Phone
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Optional direct phone"
+                          value={draft.phone}
+                          onChange={(e) => updateQueueDraft(item, 'phone', e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                          Official Website
+                        </label>
+                        <input
+                          type="url"
+                          placeholder="https://school.edu/athletics"
+                          value={draft.website}
+                          onChange={(e) => updateQueueDraft(item, 'website', e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                          Questionnaire URL
+                        </label>
+                        <input
+                          type="url"
+                          placeholder="https://..."
+                          value={draft.questionnaireUrl}
+                          onChange={(e) => updateQueueDraft(item, 'questionnaireUrl', e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* SIDE-BY-SIDE DIFF TABLE (CURRENT VS. INLINE EDITABLE PROPOSED) */}
                   <div className="overflow-x-auto rounded-lg border border-slate-200">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                           <th className="py-2 px-3 w-32">Field</th>
-                          <th className="py-2 px-3">Current</th>
-                          <th className="py-2 px-3">Proposed</th>
+                          <th className="py-2 px-3 w-1/3">Current</th>
+                          <th className="py-2 px-3">Proposed (Editable)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {QUEUE_DIFF_FIELDS.map(({ key, label }) => {
                           const cur = currentVals[key] || '';
-                          const prop = proposedVals[key] || '';
-                          const isChanged = changedSet.has(key) || (cur !== prop && Boolean(prop));
+                          const propVal = draft[key] ?? '';
+                          const isChanged = changedSet.has(key) || (cur !== propVal && Boolean(propVal));
                           return (
                             <tr
                               key={key}
@@ -815,8 +970,43 @@ const handleBatchFindLogos = async () => {
                               <td className={`py-2 px-3 ${isChanged && cur ? 'text-rose-700 line-through' : 'text-slate-500'}`}>
                                 {cur || <span className="italic text-slate-400">Empty</span>}
                               </td>
-                              <td className={`py-2 px-3 ${isChanged ? 'font-bold text-emerald-800' : 'text-slate-700'}`}>
-                                {prop || <span className="italic text-slate-400">Unchanged</span>}
+                              <td className="py-1.5 px-3">
+                                {key === 'division' ? (
+                                  <select
+                                    aria-label={`Proposed ${label}`}
+                                    value={propVal}
+                                    onChange={(e) => updateQueueDraft(item, key, e.target.value)}
+                                    className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                                  >
+                                    <option value="">Unchanged / Select Division</option>
+                                    {DIVISIONS.map((d) => (
+                                      <option key={d} value={d}>{d}</option>
+                                    ))}
+                                  </select>
+                                ) : key === 'status' ? (
+                                  <select
+                                    aria-label={`Proposed ${label}`}
+                                    value={propVal}
+                                    onChange={(e) => updateQueueDraft(item, key, e.target.value)}
+                                    className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00E5FF]"
+                                  >
+                                    <option value="">Unchanged / Select Status</option>
+                                    {COLLEGE_STATUS_OPTIONS.map((st) => (
+                                      <option key={st} value={st}>{st}</option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    type={key === 'email' ? 'email' : 'text'}
+                                    aria-label={`Proposed ${label}`}
+                                    placeholder={key === 'email' ? 'coach@school.edu' : `Enter ${label.toLowerCase()}`}
+                                    value={propVal}
+                                    onChange={(e) => updateQueueDraft(item, key, e.target.value)}
+                                    className={`w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-[#00E5FF] ${
+                                      isChanged ? 'text-emerald-900 border-emerald-300' : 'text-slate-900'
+                                    }`}
+                                  />
+                                )}
                               </td>
                             </tr>
                           );

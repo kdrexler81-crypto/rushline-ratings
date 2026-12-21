@@ -975,23 +975,28 @@ exports.scheduledCollegeScan = onSchedule(
     schedule: "0 7 * * 1",
     timeZone: "America/New_York",
     maxInstances: 1,
-    timeoutSeconds: 120,
+    timeoutSeconds: 180,
+    secrets: [geminiApiKey],
   },
   async () => {
     const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
-    const result = await runCollegeScan({ db, appId, parser, logger });
+    const key = geminiApiKey.value();
+    const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
+    const result = await runCollegeScan({ db, appId, parser, aiClient, logger });
     logger.info("scheduledCollegeScan completed", result);
   }
 );
 
 // Admin-only on-demand College Scanner trigger
 exports.scanCollegesNow = onCall(
-  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
+  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 180, secrets: [geminiApiKey] },
   async (request) => {
     const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
     const { appId } = await assertAdmin(request, db, targetAppId);
     try {
-      return await runCollegeScan({ db, appId, parser, logger });
+      const key = geminiApiKey.value();
+      const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
+      return await runCollegeScan({ db, appId, parser, aiClient, logger });
     } catch (err) {
       if (err instanceof HttpsError) throw err;
       logger.error("scanCollegesNow failed:", err);
@@ -1002,11 +1007,13 @@ exports.scanCollegesNow = onCall(
 
 // Backward-compatible alias for legacy AdminPanel callers / security tests
 exports.triggerCollegeScan = onCall(
-  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
+  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 180, secrets: [geminiApiKey] },
   async (request) => {
     const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
     const { appId } = await assertAdmin(request, db, targetAppId);
-    const result = await runCollegeScan({ db, appId, parser, logger });
+    const key = geminiApiKey.value();
+    const aiClient = key ? new GoogleGenAI({ apiKey: key }) : null;
+    const result = await runCollegeScan({ db, appId, parser, aiClient, logger });
     return { ...result, added: result.newStagedCount };
   }
 );

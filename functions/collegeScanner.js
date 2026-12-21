@@ -1,16 +1,27 @@
 // functions/collegeScanner.js
-// Shared College Scanner helper called by both scheduledCollegeScan (onSchedule)
-// and scanCollegesNow / triggerCollegeScan (admin-only onCall).
+// Shared College Scanner helper called by scheduledCollegeScan (onSchedule),
+// scanCollegesNow (admin-only onCall), and triggerCollegeScan (backward-compatible alias).
 
-const { sanitizeExternalHttpUrl } = require("./securityHelpers");
+const dns = require("node:dns").promises;
+const { sanitizeExternalHttpUrl, isBlockedIp } = require("./securityHelpers");
 const { normalizeSourceUrl } = require("./newsScanner");
 
 const DEFAULT_APP_ID = "1:1017762631786:web:1663a6a926887b6173fa13";
+const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const ARTICLE_FETCH_TIMEOUT_MS = 7000;
+const ARTICLE_MAX_BYTES = 512 * 1024;
+const ARTICLE_TEXT_MAX_CHARS = 8000;
+const ARTICLE_MAX_REDIRECTS = 4;
 
 const AGGREGATOR_BLOCKLIST_DOMAINS = [
   "fieldlevel.com",
   "ncsasports.org",
   "sportsrecruits.com",
+];
+
+const NEWS_PROXY_DOMAINS = [
+  "news.google.com",
+  "google.com",
 ];
 
 const CANONICAL_DIVISIONS = [
@@ -23,6 +34,24 @@ const CANONICAL_DIVISIONS = [
   "USCAA",
   "Club",
 ];
+
+const VALID_COLLEGE_STATUSES = [
+  "Active",
+  "Announced",
+  "Launching 2026-27",
+  "Launching 2027-28",
+  "Club",
+  "Inactive",
+];
+
+const US_STATE_CODES = new Set([
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
+  "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME",
+  "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+  "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI",
+  "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI",
+  "WY",
+]);
 
 const TRACKED_COLLEGE_FIELDS = ["headCoach", "email", "division", "status"];
 
@@ -44,6 +73,19 @@ function isAggregatorUrl(rawUrl) {
     const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, "");
     return AGGREGATOR_BLOCKLIST_DOMAINS.some(
       (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isNewsProxyHost(rawUrl) {
+  const safe = sanitizeExternalHttpUrl(rawUrl || "");
+  if (!safe) return false;
+  try {
+    const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, "");
+    return NEWS_PROXY_DOMAINS.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`)
     );
   } catch {
     return false;
@@ -74,6 +116,45 @@ function normalizeDivision(raw = "") {
   return "";
 }
 
+function normalizeStateCode(raw = "") {
+  const code = String(raw || "").trim().toUpperCase();
+  return US_STATE_CODES.has(code) ? code : "";
+}
+
+function normalizeStatus(raw = "") {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const exact = VALID_COLLEGE_STATUSES.find(
+    (st) => st.toLowerCase() === s.toLowerCase()
+  );
+  return exact || "";
+}
+
+function sanitizeEmail(raw = "") {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (!clean || clean.length > 254) return "";
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(clean)) return "";
+  if (/@(example\.com|test\.com|school\.edu|placeholder\.edu)$/i.test(clean)) return "";
+  return clean;
+}
+
+/**
+ * Sanitize an extracted official website URL so a news article's own sourceUrl
+ * (or Google News / aggregator link) can NEVER pollute colleges.website.
+ */
+function sanitizeOfficialWebsiteUrl(candidateUrl = "", articleSourceUrl = "") {
+  const safe = sanitizeExternalHttpUrl(candidateUrl || "");
+  if (!safe) return "";
+  if (isAggregatorUrl(safe) || isNewsProxyHost(safe)) return "";
+
+  const normCandidate = normalizeSourceUrl(safe);
+  const normArticle = normalizeSourceUrl(articleSourceUrl || "");
+  if (normArticle && normCandidate === normArticle) {
+    return "";
+  }
+  return safe;
+}
+
 function isPlaceholderValue(val) {
   if (val === undefined || val === null) return true;
   const s = String(val).trim();
@@ -84,9 +165,253 @@ function cleanFieldValue(field, value) {
   if (value === undefined || value === null) return "";
   const trimmed = String(value).trim();
   if (isPlaceholderValue(trimmed)) return "";
-  if (field === "email") return trimmed.toLowerCase();
-  if (field === "division") return normalizeDivision(trimmed) || trimmed;
+  if (field === "email") return sanitizeEmail(trimmed);
+  if (field === "division") return normalizeDivision(trimmed) || "";
+  if (field === "status") return normalizeStatus(trimmed) || "";
   return trimmed;
+}
+
+/**
+ * Strip HTML tags/scripts/styles to clean plain text capped at maxChars.
+ */
+function stripHtmlToPlainText(html = "", maxChars = ARTICLE_TEXT_MAX_CHARS) {
+  if (typeof html !== "string" || !html) return "";
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.slice(0, maxChars);
+}
+
+/**
+ * Verify a URL resolves only to public IPs (SSRF guard) before fetching article text.
+ */
+async function assertPublicFetchUrl(rawUrl, dnsLookup = dns.lookup) {
+  const safe = sanitizeExternalHttpUrl(rawUrl || "");
+  if (!safe) throw new Error("Invalid external URL");
+  const parsed = new URL(safe);
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error("Blocked internal hostname");
+  }
+  const records = await dnsLookup(host, { all: true });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error("DNS resolution failed");
+  }
+  for (const rec of records) {
+    if (isBlockedIp(rec.address)) {
+      throw new Error(`Blocked non-public IP: ${rec.address}`);
+    }
+  }
+  return safe;
+}
+
+/**
+ * Follow an RSS article URL with a short timeout, SSRF check, and byte cap,
+ * returning stripped plain text capped at ~8,000 chars. Returns "" on failure.
+ */
+async function fetchArticlePlainText(
+  rawUrl,
+  {
+    timeoutMs = ARTICLE_FETCH_TIMEOUT_MS,
+    maxChars = ARTICLE_TEXT_MAX_CHARS,
+    maxBytes = ARTICLE_MAX_BYTES,
+    fetchImpl = globalThis.fetch,
+    dnsLookup = dns.lookup,
+  } = {}
+) {
+  if (typeof fetchImpl !== "function") return "";
+  let currentUrl;
+  try {
+    currentUrl = await assertPublicFetchUrl(rawUrl, dnsLookup);
+  } catch {
+    return "";
+  }
+
+  for (let hop = 0; hop <= ARTICLE_MAX_REDIRECTS; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetchImpl(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; RushLineCollegeScanner/1.0; +https://www.rushlineratings.com)",
+          "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8",
+        },
+      });
+
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers?.get?.("location");
+        if (!location || hop === ARTICLE_MAX_REDIRECTS) {
+          return "";
+        }
+        const resolved = new URL(location, currentUrl).toString();
+        currentUrl = await assertPublicFetchUrl(resolved, dnsLookup);
+        continue;
+      }
+
+      if (!resp.ok) return "";
+
+      const contentType = (resp.headers?.get?.("content-type") || "").toLowerCase();
+      if (contentType && !/text\/html|application\/xhtml\+xml|text\/plain/.test(contentType)) {
+        return "";
+      }
+
+      let rawBody = "";
+      if (resp.body && typeof resp.body.getReader === "function") {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let totalBytes = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalBytes += value.byteLength;
+            chunks.push(Buffer.from(value));
+            if (totalBytes >= maxBytes) {
+              try {
+                await reader.cancel();
+              } catch {
+                // ignore
+              }
+              break;
+            }
+          }
+        }
+        rawBody = Buffer.concat(chunks).toString("utf8");
+      } else if (typeof resp.text === "function") {
+        rawBody = (await resp.text()).slice(0, maxBytes);
+      }
+
+      return stripHtmlToPlainText(rawBody, maxChars);
+    } catch {
+      return "";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return "";
+}
+
+/**
+ * Use Gemini to extract structured college program / coaching fields from an article body.
+ * Returns sanitized fields object or null if Gemini is unavailable / fails.
+ */
+async function extractCollegeFieldsWithGemini({
+  aiClient,
+  title = "",
+  contentSnippet = "",
+  articleText = "",
+  sourceUrl = "",
+  feedType = "NEW_PROGRAM",
+  model = DEFAULT_GEMINI_MODEL,
+  logger = console,
+} = {}) {
+  if (!aiClient || !aiClient.models || typeof aiClient.models.generateContent !== "function") {
+    return null;
+  }
+
+  const bodyForPrompt = (articleText && articleText.length >= 80
+    ? articleText
+    : `${title}\n${stripHtmlToPlainText(contentSnippet || "", 2000)}`
+  ).slice(0, ARTICLE_TEXT_MAX_CHARS);
+
+  const prompt = `You are a strict data extractor for a US women's college flag football recruiting directory.
+Read the article below and return ONLY a single valid JSON object (no markdown fences, no commentary).
+
+Rules:
+- Set "isRelevantCollegeFlag" to true ONLY if this article is about a US college or university women's flag football program (new program launch, varsity addition, conference/division update, or head coach hire).
+- Set "isRelevantCollegeFlag" to false for high school girls flag football, NFL/pro football, men's flag football, youth/rec leagues, or general opinion pieces without a specific US college women's flag football program.
+- Extract ONLY facts explicitly stated in the article. Use "" for any field not explicitly verified in the text. Never guess emails or phone numbers.
+- For "website", return ONLY an official university/athletics URL mentioned in the article (NEVER return the news article URL itself, Google News links, or NCSA/FieldLevel/SportsRecruits).
+- Keep "summary" to 1-2 crisp, factual sentences describing the hire or new program.
+
+Return this exact JSON shape:
+{
+  "isRelevantCollegeFlag": true,
+  "schoolName": "",
+  "state": "",
+  "division": "",
+  "conference": "",
+  "headCoach": "",
+  "email": "",
+  "phone": "",
+  "website": "",
+  "questionnaireUrl": "",
+  "status": "",
+  "summary": ""
+}
+
+Allowed "division" values: "NCAA DI", "NCAA DII", "NCAA DIII", "NAIA", "NJCAA", "3C2A", "USCAA", "Club", or "".
+Allowed "status" values: "Active", "Announced", "Launching 2026-27", "Launching 2027-28", "Club", or "".
+Allowed "state" values: 2-letter US state abbreviation (e.g., "NJ", "FL") or "".
+
+RSS Discovery Type: ${feedType}
+Headline: ${title}
+Article Text:
+${bodyForPrompt}`;
+
+  try {
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("Gemini extraction timed out")), 20000)
+    );
+    const response = await Promise.race([
+      aiClient.models.generateContent({
+        model,
+        contents: prompt,
+      }),
+      timeoutPromise,
+    ]);
+
+    const rawText = String(response?.text || "").replace(/```json|```/gi, "").trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const isRelevantCollegeFlag = parsed.isRelevantCollegeFlag === true;
+    return {
+      isRelevantCollegeFlag,
+      schoolName: isPlaceholderValue(parsed.schoolName)
+        ? ""
+        : String(parsed.schoolName).trim().slice(0, 150),
+      state: normalizeStateCode(parsed.state),
+      division: normalizeDivision(parsed.division),
+      conference: isPlaceholderValue(parsed.conference)
+        ? ""
+        : String(parsed.conference).trim().slice(0, 120),
+      headCoach: cleanFieldValue("headCoach", parsed.headCoach).slice(0, 120),
+      email: sanitizeEmail(parsed.email),
+      phone: isPlaceholderValue(parsed.phone)
+        ? ""
+        : String(parsed.phone).trim().slice(0, 40),
+      website: sanitizeOfficialWebsiteUrl(parsed.website, sourceUrl),
+      questionnaireUrl: sanitizeOfficialWebsiteUrl(parsed.questionnaireUrl, sourceUrl),
+      status: normalizeStatus(parsed.status),
+      summary: isPlaceholderValue(parsed.summary)
+        ? ""
+        : String(parsed.summary).replace(/\s+/g, " ").trim().slice(0, 400),
+    };
+  } catch (err) {
+    if (logger && typeof logger.warn === "function") {
+      logger.warn("College scanner Gemini extraction skipped:", err?.message || err);
+    }
+    return null;
+  }
 }
 
 /**
@@ -126,19 +451,34 @@ function computeCollegeDiff(existingCollege, proposedInput = {}) {
 }
 
 /**
- * Match an RSS headline against existing live college records (longest name match first).
+ * Match an extracted schoolName or RSS headline against existing live college records.
  */
-function findMatchingCollege(headline = "", existingColleges = []) {
-  const lowerHeadline = String(headline || "").toLowerCase();
-  if (!lowerHeadline) return null;
+function findMatchingCollege(headlineOrName = "", existingColleges = [], extractedSchoolName = "") {
+  const collegesWithName = [...existingColleges].filter(
+    (c) => typeof c?.name === "string" && c.name.trim().length >= 4
+  );
 
-  const sorted = [...existingColleges]
-    .filter((c) => typeof c?.name === "string" && c.name.trim().length >= 5)
+  // 1. Prefer exact normalizedSchoolKey match on Gemini-extracted schoolName
+  const extractedKey = normalizeSchoolKey(extractedSchoolName);
+  if (extractedKey) {
+    for (const college of collegesWithName) {
+      if (normalizeSchoolKey(college.name) === extractedKey) {
+        return college;
+      }
+    }
+  }
+
+  // 2. Fallback to longest-name substring match on extracted schoolName + headline
+  const combinedLower = `${extractedSchoolName || ""} ${headlineOrName || ""}`.toLowerCase().trim();
+  if (!combinedLower) return null;
+
+  const sorted = collegesWithName
+    .filter((c) => c.name.trim().length >= 5)
     .sort((a, b) => b.name.length - a.name.length);
 
   for (const college of sorted) {
     const nameLower = college.name.trim().toLowerCase();
-    if (lowerHeadline.includes(nameLower)) {
+    if (combinedLower.includes(nameLower)) {
       return college;
     }
   }
@@ -146,7 +486,8 @@ function findMatchingCollege(headline = "", existingColleges = []) {
 }
 
 /**
- * Extract best-effort school name, headCoach, division, and status from an RSS headline.
+ * Extract best-effort school name, headCoach, division, and status from an RSS headline
+ * (used as fallback when Gemini extraction is unavailable).
  */
 function extractProposedFieldsFromHeadline(headline = "", feedType = "NEW_PROGRAM") {
   const cleanTitle = String(headline || "").replace(/\s+[-|]\s+[^-|]+$/, "").trim();
@@ -180,25 +521,37 @@ function extractProposedFieldsFromHeadline(headline = "", feedType = "NEW_PROGRA
 
   return {
     schoolName: guessedSchoolName || cleanTitle.slice(0, 120),
+    state: "",
+    division,
+    conference: "",
     headCoach,
     email: "",
-    division,
+    phone: "",
+    website: "",
+    questionnaireUrl: "",
     status,
+    summary: "",
   };
 }
 
 /**
  * Run the shared college scanner:
  * - Reads live colleges & existing collegeScanQueue (all statuses) for dedup
- * - Fetches configured RSS radar feeds (or candidate records)
- * - Stages newly discovered schools & proposed field updates into collegeScanQueue
- *   with { currentValues, proposedValues, changedFields, sourceUrl, validationStatus, status: 'pending' }
+ * - Fetches configured RSS radar feeds
+ * - For each new, non-duplicate, non-aggregator item:
+ *     1. Fetches plain article text (falling back to title + contentSnippet)
+ *     2. Extracts structured fields with Gemini (when aiClient is configured)
+ *     3. Skips non-college noise when isRelevantCollegeFlag === false
+ *     4. Diffs against live colleges and stages into collegeScanQueue as status: 'pending'
+ * - Never writes directly to colleges; never lets a news article URL populate website
  * - Updates scannerMeta/colleges with { lastRunAt, lastRunStatus, newStagedCount }
  */
 async function runCollegeScan({
   db,
   appId = DEFAULT_APP_ID,
   parser,
+  aiClient = null,
+  articleFetcher = fetchArticlePlainText,
   feeds = DEFAULT_COLLEGE_RSS_FEEDS,
   now = Date.now(),
   logger = console,
@@ -242,6 +595,7 @@ async function runCollegeScan({
   let scannedCount = 0;
   let newStagedCount = 0;
   let skippedDuplicates = 0;
+  let skippedIrrelevant = 0;
   let feedsSucceeded = 0;
   const feedErrors = [];
 
@@ -256,11 +610,12 @@ async function runCollegeScan({
         const cleanTitle = String(item?.title || "").replace(/\s+/g, " ").trim();
         if (!cleanTitle) continue;
 
-        // Filter out high school-only stories
+        // Fast pre-filter for clearly high school-only stories
         if (
           /\bhigh school\b|\bhs\b|\bvarsity girls\b/i.test(cleanTitle) &&
           !/\bcollege\b|\buniversity\b|\bncaa\b|\bnaia\b|\bnjcaa\b|\b3c2a\b/i.test(cleanTitle)
         ) {
+          skippedIrrelevant++;
           continue;
         }
 
@@ -279,8 +634,58 @@ async function runCollegeScan({
           continue;
         }
 
-        const matchedCollege = findMatchingCollege(cleanTitle, existingColleges);
-        const extracted = extractProposedFieldsFromHeadline(cleanTitle, feedConfig.type);
+        // Fetch article body text (with graceful fallback to title + contentSnippet)
+        const contentSnippet = String(item?.contentSnippet || item?.content || "").trim();
+        let articleText = "";
+        if (aiClient && typeof articleFetcher === "function") {
+          try {
+            articleText = (await articleFetcher(safeSourceUrl)) || "";
+          } catch {
+            articleText = "";
+          }
+        }
+
+        // Extract structured college fields with Gemini (when aiClient is available)
+        const geminiExtracted = aiClient
+          ? await extractCollegeFieldsWithGemini({
+              aiClient,
+              title: cleanTitle,
+              contentSnippet,
+              articleText,
+              sourceUrl: safeSourceUrl,
+              feedType: feedConfig.type,
+              logger,
+            })
+          : null;
+
+        // Skip non-college noise explicitly rejected by Gemini
+        if (geminiExtracted && geminiExtracted.isRelevantCollegeFlag === false) {
+          skippedIrrelevant++;
+          continue;
+        }
+
+        const headlineFallback = extractProposedFieldsFromHeadline(cleanTitle, feedConfig.type);
+        const extracted = geminiExtracted
+          ? {
+              schoolName: geminiExtracted.schoolName || headlineFallback.schoolName,
+              state: geminiExtracted.state || "",
+              division: geminiExtracted.division || headlineFallback.division,
+              conference: geminiExtracted.conference || "",
+              headCoach: geminiExtracted.headCoach || headlineFallback.headCoach,
+              email: geminiExtracted.email || "",
+              phone: geminiExtracted.phone || "",
+              website: sanitizeOfficialWebsiteUrl(geminiExtracted.website, safeSourceUrl),
+              questionnaireUrl: sanitizeOfficialWebsiteUrl(geminiExtracted.questionnaireUrl, safeSourceUrl),
+              status: geminiExtracted.status || headlineFallback.status,
+              summary: geminiExtracted.summary || "",
+            }
+          : headlineFallback;
+
+        const matchedCollege = findMatchingCollege(
+          cleanTitle,
+          existingColleges,
+          extracted.schoolName
+        );
         const diff = computeCollegeDiff(matchedCollege, extracted);
 
         // Skip no-op updates for already-known colleges when nothing actually changed
@@ -290,15 +695,24 @@ async function runCollegeScan({
         }
 
         const changeType = matchedCollege ? "field_update" : "new_school";
+        const hasStructuredFields = Boolean(
+          extracted.schoolName && (extracted.headCoach || extracted.division || extracted.email || extracted.state)
+        );
         const validationStatus =
-          matchedCollege && diff.changedFields.length > 0 && extracted.headCoach
+          (matchedCollege && diff.changedFields.length > 0 && (extracted.headCoach || geminiExtracted)) ||
+          (geminiExtracted && hasStructuredFields)
             ? "passed"
             : "needs_review";
 
         const queueDoc = {
           collegeId: matchedCollege ? matchedCollege.id : null,
           schoolName: matchedCollege ? matchedCollege.name : extracted.schoolName,
-          state: matchedCollege?.state || "",
+          state: extracted.state || matchedCollege?.state || "",
+          conference: extracted.conference || matchedCollege?.conference || "",
+          phone: extracted.phone || "",
+          website: extracted.website || "",
+          questionnaireUrl: extracted.questionnaireUrl || "",
+          summary: extracted.summary || "",
           changeType,
           discoveryType: feedConfig.type,
           currentValues: diff.currentValues,
@@ -340,6 +754,7 @@ async function runCollegeScan({
     newStagedCount,
     scannedCount,
     skippedDuplicates,
+    skippedIrrelevant,
     updatedAt: now,
   };
   if (feedErrors.length > 0) {
@@ -352,6 +767,7 @@ async function runCollegeScan({
     success: lastRunStatus !== "error",
     newStagedCount,
     skippedDuplicates,
+    skippedIrrelevant,
     scannedCount,
     lastRunAt: now,
     lastRunStatus,
@@ -360,13 +776,22 @@ async function runCollegeScan({
 
 module.exports = {
   DEFAULT_APP_ID,
+  DEFAULT_GEMINI_MODEL,
   AGGREGATOR_BLOCKLIST_DOMAINS,
   CANONICAL_DIVISIONS,
+  VALID_COLLEGE_STATUSES,
   TRACKED_COLLEGE_FIELDS,
   DEFAULT_COLLEGE_RSS_FEEDS,
   isAggregatorUrl,
   normalizeSchoolKey,
   normalizeDivision,
+  normalizeStateCode,
+  normalizeStatus,
+  sanitizeEmail,
+  sanitizeOfficialWebsiteUrl,
+  stripHtmlToPlainText,
+  fetchArticlePlainText,
+  extractCollegeFieldsWithGemini,
   computeCollegeDiff,
   findMatchingCollege,
   extractProposedFieldsFromHeadline,
