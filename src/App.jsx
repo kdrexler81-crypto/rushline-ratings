@@ -42,7 +42,7 @@ import { collection, doc, updateDoc, increment, setDoc, getDoc, getDocs } from '
 import { Analytics } from '@vercel/analytics/react';
 
 // --- TYPOGRAPHY HELPERS ---
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 const bodyFont = { fontFamily: "'Inter', sans-serif" };
 
 // --- UPGRADED REGISTRATION MODAL ---
@@ -268,20 +268,20 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
     return '#334155';
   };
 
-  const InputLabel = ({ children }) => <label className="text-[10px] font-bold text-slate-500 block mb-1.5 uppercase tracking-widest">{children}</label>;
+  const InputLabel = ({ children }) => <label className="text-xs font-bold text-[#475569] block mb-1.5 uppercase tracking-wider">{children}</label>;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in overflow-y-auto">
-      <div className="bg-white border border-slate-100 rounded-3xl w-full max-w-md shadow-2xl relative overflow-hidden my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-sm p-4 animate-in fade-in overflow-y-auto">
+      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-md shadow-2xl relative overflow-hidden my-8">
         <div className="absolute top-0 left-0 w-full h-1.5" style={{ background: getActiveColor() }}></div>
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors bg-slate-50 p-1.5 rounded-full z-10"><X size={18} /></button>
+        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-[#0A192F] transition-colors bg-[#F8FAFC] p-2 rounded-full z-10"><X size={18} /></button>
         
         <div className="p-6 sm:p-8 max-h-[85vh] overflow-y-auto">
-          <div className="flex flex-wrap gap-1.5 mb-8 bg-slate-50 p-1.5 rounded-xl border border-slate-100">
-            <button type="button" onClick={() => { setMode('admin'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all ${mode === 'admin' ? 'bg-white shadow-sm text-[#007A99]' : 'text-slate-500 hover:text-slate-700'}`}>Admin</button>
-            <button type="button" onClick={() => { setMode('recruiter_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all ${mode.includes('recruiter') ? 'bg-white shadow-sm text-[#007A99]' : 'text-slate-500 hover:text-slate-700'}`}>Scout</button>
-            <button type="button" onClick={() => { setMode('parent_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all ${mode.includes('parent') ? 'bg-white shadow-sm text-[#059669]' : 'text-slate-500 hover:text-slate-700'}`}>Parent</button>
-            <button type="button" onClick={() => { setMode('athlete_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all ${mode.includes('athlete') ? 'bg-white shadow-sm text-[#007A99]' : 'text-slate-500 hover:text-slate-700'}`}>Athlete</button>
+          <div className="flex flex-wrap gap-1.5 mb-8 bg-[#F8FAFC] p-1.5 rounded-xl border border-slate-200/80">
+            <button type="button" onClick={() => { setMode('admin'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode === 'admin' ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Admin</button>
+            <button type="button" onClick={() => { setMode('recruiter_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('recruiter') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Scout</button>
+            <button type="button" onClick={() => { setMode('parent_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('parent') ? 'bg-white shadow-sm text-[#059669]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Parent</button>
+            <button type="button" onClick={() => { setMode('athlete_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('athlete') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Athlete</button>
           </div>
 
           <div className="text-center mb-8">
@@ -505,7 +505,7 @@ export default function App() {
   const [loginModalMode, setLoginModalMode] = useState('admin');
   const [pendingReturnTo, setPendingReturnTo] = useState(null);
 
-  // Fonts (Outfit, Inter, IBM Plex Mono) are loaded globally via index.html
+  // Fonts (Barlow Condensed, Chakra Petch, Inter) are loaded globally via index.html
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

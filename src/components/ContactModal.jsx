@@ -154,18 +154,18 @@ export const ContactModal = ({ isOpen, onClose }) => {
         aria-modal="true"
         aria-labelledby="contact-modal-title"
         data-testid="contact-modal"
-        className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-[#B8C4D0] overflow-hidden max-h-[90vh] flex flex-col my-auto"
+        className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden max-h-[90vh] flex flex-col my-auto"
       >
         {/* Midnight Navy Header */}
-        <div className="bg-[#0A192F] px-5 py-4 sm:px-6 flex items-start justify-between gap-4 border-b border-[#132F4C]">
+        <div className="bg-[#0A192F] p-6 md:px-8 flex items-start justify-between gap-4 border-b border-slate-700/60">
           <div className="min-w-0">
             <h2
               id="contact-modal-title"
-              className="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-white font-display"
+              className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-white font-display"
             >
               Contact RushLine Ratings
             </h2>
-            <p className="text-xs text-[#B8C4D0] mt-0.5">
+            <p className="text-sm text-[#B8C4D0] mt-1">
               Questions about profiles, clinics, or college listings? Send us a note.
             </p>
           </div>
@@ -175,14 +175,14 @@ export const ContactModal = ({ isOpen, onClose }) => {
             disabled={submitting}
             aria-label="Close contact dialog"
             data-testid="contact-modal-close"
-            className="p-1.5 rounded-lg text-[#B8C4D0] hover:text-white hover:bg-[#132F4C] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-50"
+            className="p-2 rounded-lg text-[#B8C4D0] hover:text-white hover:bg-[#132F4C] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-50"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto">
+        <div className="p-6 md:p-8 overflow-y-auto">
           {submitted ? (
             <div data-testid="contact-modal-success" className="space-y-4 py-3">
               <div className="flex items-start gap-3 rounded-xl bg-slate-50 border border-[#007A99]/30 p-4">
@@ -363,7 +363,7 @@ export const ContactModal = ({ isOpen, onClose }) => {
                     type="submit"
                     disabled={submitting}
                     data-testid="contact-modal-submit"
-                    className="px-5 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-60"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-sm font-bold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-60"
                   >
                     {submitting ? 'Sending...' : 'Send Message'}
                   </button>

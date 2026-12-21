@@ -56,20 +56,20 @@ export const AdvisoryCouncilSection = ({ variant = 'homepage' }) => {
       data-testid="advisory-council-section"
       data-variant={variant}
       aria-labelledby={`advisory-council-heading-${variant}`}
-      className="bg-slate-50 border border-slate-200 rounded-2xl sm:rounded-3xl p-5 sm:p-8 lg:p-10"
+      className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-10"
     >
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-slate-200/80">
         <div className="max-w-3xl min-w-0">
-          <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+          <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
             {copy.eyebrow}
           </span>
           <h2
             id={`advisory-council-heading-${variant}`}
-            className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-slate-900 mt-1.5 leading-tight"
+            className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A192F] font-display uppercase mt-2 leading-tight"
           >
             {copy.heading}
           </h2>
-          <p className="text-sm sm:text-base text-slate-600 mt-2.5 leading-relaxed">
+          <p className="text-[15px] sm:text-base text-[#475569] mt-3 leading-relaxed">
             {copy.lead}
           </p>
         </div>
@@ -78,16 +78,16 @@ export const AdvisoryCouncilSection = ({ variant = 'homepage' }) => {
           {copy.ctaMailto ? (
             <a
               href={copy.ctaMailto}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-[#0A192F] hover:text-white border border-slate-200/80 text-sm font-bold uppercase tracking-wider text-[#0A192F] transition-colors"
             >
-              {copy.ctaLabel} <ArrowRight size={14} className="text-[#007A99]" />
+              {copy.ctaLabel} <ArrowRight size={15} className="text-[#007A99]" />
             </a>
           ) : (
             <Link
               to={copy.ctaTo}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-[#0A192F] hover:text-white border border-slate-200/80 text-sm font-bold uppercase tracking-wider text-[#0A192F] transition-colors"
             >
-              {copy.ctaLabel} <ArrowRight size={14} className="text-[#007A99]" />
+              {copy.ctaLabel} <ArrowRight size={15} className="text-[#007A99]" />
             </Link>
           )}
         </div>
@@ -95,73 +95,73 @@ export const AdvisoryCouncilSection = ({ variant = 'homepage' }) => {
 
       {/* Mandate strip for non-compact variants */}
       {!isCompact && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
           {ADVISORY_COUNCIL_META.mandate.map((item, idx) => (
             <div
               key={item}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-start gap-3"
+              className="bg-white border border-slate-200/80 rounded-2xl p-6 flex items-start gap-3"
             >
-              <span className="font-metric text-xs font-bold text-[#007A99] pt-0.5 shrink-0">
+              <span className="font-metric tabular-nums text-sm font-bold text-[#007A99] pt-0.5 shrink-0">
                 0{idx + 1}
               </span>
-              <p className="text-xs font-medium text-slate-700 leading-relaxed">{item}</p>
+              <p className="text-sm font-medium text-[#0A192F] leading-relaxed">{item}</p>
             </div>
           ))}
         </div>
       )}
 
       {/* Council Member Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8 mt-8">
         {ADVISORY_COUNCIL_MEMBERS.map((member) => {
           const isPlaceholder = member.status === 'founding_placeholder';
           return (
             <article
               key={member.id}
-              className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4 min-w-0"
+              className="bg-white border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between gap-5 min-w-0"
             >
               <div>
-                <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="flex items-start justify-between gap-3 mb-5">
                   {/* Crisp typographic monogram badge — zero heavy image assets */}
                   <div
-                    className="w-11 h-11 rounded-xl bg-slate-900 text-white font-metric text-xs font-bold flex items-center justify-center tracking-wider shrink-0"
+                    className="w-12 h-12 rounded-xl bg-[#0A192F] text-[#00E5FF] font-metric text-sm font-bold flex items-center justify-center tracking-wider shrink-0"
                     aria-hidden="true"
                   >
                     {member.monogram}
                   </div>
                   <div className="flex flex-col items-end gap-1 min-w-0">
                     <span
-                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${getDivisionBadgeClass(
+                      className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${getDivisionBadgeClass(
                         member.division
                       )}`}
                     >
                       {member.division}
                     </span>
                     {isPlaceholder && (
-                      <span className="text-[10px] font-semibold text-slate-500">
+                      <span className="text-xs font-medium text-[#475569]">
                         Founding Seat • Pending Bio
                       </span>
                     )}
                   </div>
                 </div>
 
-                <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase leading-snug">
                   {member.name}
                 </h3>
-                <p className="text-xs font-semibold text-slate-700 mt-1">{member.title}</p>
-                <p className="text-xs text-slate-500 mt-0.5">{member.school}</p>
+                <p className="text-sm font-semibold text-[#0A192F] mt-1">{member.title}</p>
+                <p className="text-sm text-[#475569] mt-0.5">{member.school}</p>
 
-                <div className="mt-3 pt-3 border-t border-slate-100">
-                  <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                <div className="mt-4 pt-4 border-t border-slate-200/80">
+                  <span className="block text-xs font-bold uppercase tracking-wider text-[#475569]">
                     Advisory Focus
                   </span>
-                  <p className="text-xs font-semibold text-slate-800 mt-1 leading-snug">
+                  <p className="text-sm font-semibold text-[#0A192F] mt-1 leading-snug">
                     {member.focusArea}
                   </p>
                 </div>
               </div>
 
               {!isCompact && (
-                <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                <p className="text-sm text-[#475569] leading-relaxed bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-4">
                   {member.quote}
                 </p>
               )}
@@ -170,7 +170,7 @@ export const AdvisoryCouncilSection = ({ variant = 'homepage' }) => {
         })}
       </div>
 
-      <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+      <div className="mt-6 pt-5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#475569]">
         <p>{copy.footerNote}</p>
         <a
           href={`mailto:${ADVISORY_COUNCIL_META.contactEmail}?subject=Advisory%20Council%20Inquiry`}

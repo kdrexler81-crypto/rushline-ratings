@@ -100,74 +100,73 @@ export const AboutPage = () => {
   const [lightboxImage, setLightboxImage] = useState(null);
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 pb-24 animate-in fade-in">
-      {/* 1. HERO */}
-      <section className="bg-slate-50 border-b border-slate-200 pt-12 pb-16">
+    <div className="min-h-screen bg-white text-[#0A192F] pb-24 animate-in fade-in">
+      {/* 1. FULL-BLEED MIDNIGHT NAVY HERO */}
+      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 text-center">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#007A99] mb-3">
-            <Shield size={13} /> RushLine Ratings • Powered by DNA Athletics
+          <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF] mb-4">
+            <Shield size={14} /> RushLine Ratings • Powered by DNA Athletics
           </span>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold uppercase tracking-tight text-slate-900 leading-[1.05] max-w-4xl mx-auto font-display">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-tight text-white leading-[1.04] max-w-4xl mx-auto font-display">
             Verified Metrics.
-            <span className="block text-[#007A99]">Direct College Access.</span>
+            <span className="block text-[#00E5FF]">Direct College Access.</span>
           </h1>
 
-          <p className="text-sm sm:text-lg text-slate-600 max-w-2xl mx-auto mt-4 leading-relaxed">
+          <p className="text-[15px] sm:text-lg text-[#B8C4D0] max-w-2xl mx-auto mt-4 leading-relaxed">
             Everything your family needs to turn clinic testing into college flag football opportunities—with complete parent control over privacy and communication.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-3.5 mt-8">
+          <div className="flex flex-wrap items-center justify-center gap-4 mt-8">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="px-6 py-3.5 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2 hover:opacity-95 transition-opacity shadow-sm"
-              style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}
+              className="min-h-[48px] px-7 py-3.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-sm font-bold uppercase tracking-wider text-[#0A192F] flex items-center gap-2 transition-colors shadow-md"
             >
-              Explore Leaderboard <ChevronRight size={15} />
+              Explore Leaderboard <ChevronRight size={16} />
             </button>
             <button
               type="button"
               onClick={() => navigate('/colleges')}
-              className="px-6 py-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-extrabold uppercase tracking-wider flex items-center gap-2 transition-colors"
+              className="min-h-[48px] px-7 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-white text-sm font-bold uppercase tracking-wider flex items-center gap-2 transition-colors"
             >
-              <GraduationCap size={15} className="text-[#007A99]" /> Browse 320+ Colleges
+              <GraduationCap size={16} className="text-[#00E5FF]" /> Browse 320+ Colleges
             </button>
           </div>
         </div>
       </section>
 
       {/* 2. HOW IT WORKS (3-STEP ROW) */}
-      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-16 pb-10">
-        <div className="mb-8">
-          <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#007A99]">
+      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 py-16 md:py-24">
+        <div className="mb-10">
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
             How It Works
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A192F] font-display uppercase mt-2">
             From Clinic Day to College Offers in 3 Steps
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
           {STEPS.map((step) => {
             const Icon = step.icon;
             return (
               <div
                 key={step.num}
-                className="bg-slate-50 border border-slate-200 rounded-2xl p-6"
+                className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8"
               >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-[#007A99] flex items-center justify-center shadow-2xs">
-                    <Icon size={18} />
+                <div className="flex items-center justify-between mb-5">
+                  <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 text-[#007A99] flex items-center justify-center shadow-2xs">
+                    <Icon size={20} />
                   </div>
-                  <span className="text-2xl font-extrabold text-slate-300 font-metric">
+                  <span className="text-2xl font-bold text-slate-300 font-metric tabular-nums">
                     {step.num}
                   </span>
                 </div>
-                <h3 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight font-display text-slate-900 leading-tight mb-2.5">
+                <h3 className="text-2xl sm:text-3xl font-bold uppercase tracking-tight font-display text-[#0A192F] leading-tight mb-3">
                   {step.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#475569] leading-relaxed">
                   {step.desc}
                 </p>
               </div>
@@ -257,27 +256,27 @@ export const AboutPage = () => {
       </section>
 
       {/* 4. REMAINING CORE FEATURES (3-CARD ROW) */}
-      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 py-10">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 py-12">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
           {EXTRA_FEATURES.map((feat) => {
             const Icon = feat.icon;
             return (
               <div
                 key={feat.title}
-                className="bg-slate-50 border border-slate-200 hover:border-[#007A99]/60 hover:bg-white hover:shadow-md rounded-2xl p-6 transition-all"
+                className="bg-[#F8FAFC] border border-slate-200/80 hover:border-[#007A99]/60 hover:bg-white hover:shadow-md rounded-2xl p-6 md:p-8 transition-all"
               >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-[#007A99] flex items-center justify-center shadow-2xs">
-                    <Icon size={18} />
+                <div className="flex items-center justify-between mb-5">
+                  <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 text-[#007A99] flex items-center justify-center shadow-2xs">
+                    <Icon size={20} />
                   </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-600">
+                  <span className="text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-lg bg-white border border-slate-200/80 text-[#475569]">
                     {feat.badge}
                   </span>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-extrabold uppercase tracking-tight font-display text-slate-900 leading-tight mb-2.5">
+                <h3 className="text-2xl font-bold uppercase tracking-tight font-display text-[#0A192F] leading-tight mb-3">
                   {feat.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#475569] leading-relaxed">
                   {feat.desc}
                 </p>
               </div>
@@ -374,30 +373,29 @@ export const AboutPage = () => {
         </div>
       </section>
       {/* 5. BOTTOM CTA */}
-      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-8">
-        <div className="bg-slate-950 text-white rounded-3xl p-8 sm:p-12 text-center border border-slate-800">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-400 mb-3">
-            <CheckCircle2 size={13} /> Ready To Get Started?
+      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-10">
+        <div className="bg-[#0A192F] text-white rounded-2xl p-8 md:p-12 text-center border border-slate-700/60">
+          <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF] mb-3">
+            <CheckCircle2 size={14} /> Ready To Get Started?
           </span>
-          <h2 className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight font-display mb-3">
+          <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight font-display mb-3">
             Claim Your Daughter&apos;s Profile Today
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto mb-7 leading-relaxed">
+          <p className="text-sm sm:text-[15px] text-[#B8C4D0] max-w-xl mx-auto mb-8 leading-relaxed">
             Have your 6-digit family code ready? Open <strong className="text-white">Menu</strong> in the top right, choose <strong className="text-white">Parent</strong> or <strong className="text-white">Athlete</strong>, and unlock her full recruiting dashboard.
           </p>
-          <div className="flex flex-wrap justify-center gap-3.5">
+          <div className="flex flex-wrap justify-center gap-4">
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="px-7 py-3.5 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white hover:opacity-95 transition-opacity"
-              style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}
+              className="min-h-[46px] px-7 py-3.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-sm font-bold uppercase tracking-wider text-[#0A192F] transition-colors"
             >
               Open Menu to Sign In
             </button>
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="px-7 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-extrabold uppercase tracking-wider transition-colors"
+              className="min-h-[46px] px-7 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-white text-sm font-bold uppercase tracking-wider transition-colors"
             >
               View National Leaderboard
             </button>

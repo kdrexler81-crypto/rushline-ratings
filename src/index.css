@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: 'Barlow Condensed', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-numeric: 'Chakra Petch', 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-numeric: 'Chakra Petch', 'Barlow Condensed', ui-monospace, SFMono-Regular, monospace;
   --color-rl-navy: #0A192F;
   --color-rl-navy-deep: #06101F;
   --color-rl-slate: #132F4C;
@@ -12,6 +13,8 @@
   --color-rl-cyan-ink-hover: #005F77;
   --color-rl-silver: #B8C4D0;
   --color-rl-white: #FFFFFF;
+  --color-rl-surface: #F8FAFC;
+  --color-rl-border: #E2E8F0;
 }
 
 :root {
@@ -27,7 +30,9 @@
   --rl-silver: #B8C4D0;
   --rl-canvas: #FFFFFF;
   --rl-surface: #F8FAFC;
-  --rl-border: #B8C4D0;
+  --rl-border: #E2E8F0;
+  --rl-ink: #0A192F;
+  --rl-ink-muted: #475569;
 }
 
 @layer base {
@@ -52,22 +57,44 @@
     overflow-x: clip;
   }
 
+  body {
+    font-size: 15px;
+    line-height: 1.65;
+  }
+
+  @media (min-width: 768px) {
+    body {
+      font-size: 16px;
+    }
+  }
+
   h1,
   h2,
   h3 {
-    font-family: 'Barlow Condensed', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.01em;
   }
 }
 
-/* Pro biometrics & rank numeric display */
+/* Pro biometrics, score, rank, GPA & date numeric display with global tabular-nums */
 .font-metric,
-.font-numeric {
-  font-family: 'Chakra Petch', 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+.font-numeric,
+.metric-value,
+.score-value,
+.rank-value,
+.gpa-value,
+.date-value,
+time {
   font-variant-numeric: tabular-nums;
 }
 
+.font-metric,
+.font-numeric {
+  font-family: 'Chakra Petch', 'Barlow Condensed', ui-monospace, SFMono-Regular, monospace;
+}
+
 .font-display {
-  font-family: 'Barlow Condensed', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 /* RushLine Range Sliders (RecruiterPortal filters) */

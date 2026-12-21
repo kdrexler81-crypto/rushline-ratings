@@ -443,18 +443,18 @@ export const CampCalendar = () => {
     verifiedOnly;
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 pb-20 animate-in fade-in">
-      {/* LIGHT-MODE HEADER */}
-      <div className="bg-slate-50 border-b border-slate-200 py-8 sm:py-12">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#0A192F] pb-24 animate-in fade-in">
+      {/* FULL-BLEED MIDNIGHT NAVY HERO BAND */}
+      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl min-w-0">
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99] block">
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF] block">
               National Girls Flag Football Calendar
             </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#0A192F] font-display mt-1">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white font-display mt-2 leading-[1.04]">
               Events, Camps &amp; Tournaments
             </h1>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-[15px] sm:text-base text-[#B8C4D0] mt-3 leading-relaxed">
               Verified college ID camps, national combines, showcases, and 5v5 / 7v7 tournaments in one directory. Past dates clear automatically.
             </p>
           </div>
@@ -463,21 +463,21 @@ export const CampCalendar = () => {
             type="button"
             data-testid="submit-event-open-btn"
             onClick={openSubmitModal}
-            className="self-start lg:self-auto min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm transition-colors"
+            className="self-start lg:self-auto min-h-[48px] inline-flex items-center gap-2 px-6 py-3.5 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] shadow-md transition-colors"
           >
-            <Plus size={15} /> Submit an Event / Tournament
+            <Plus size={16} /> Submit an Event / Tournament
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* UNIFIED FILTER BAR */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 mt-6 sm:mt-8">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3.5">
+      {/* UNIFIED FILTER BAR & EVENTS GRID */}
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 -mt-8 relative z-10">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm space-y-5">
           {/* Row 1: Category Pills + RushLine Verified Toggle */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div
               data-testid="events-category-pills"
-              className="flex flex-wrap items-center gap-1.5"
+              className="flex flex-wrap items-center gap-2"
               role="tablist"
               aria-label="Event categories"
             >
@@ -491,10 +491,10 @@ export const CampCalendar = () => {
                     aria-selected={active}
                     data-testid={`category-pill-${pill.slug}`}
                     onClick={() => setSelectedCategory(pill.slug)}
-                    className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors ${
+                    className={`min-h-[42px] px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border transition-colors ${
                       active
                         ? 'bg-[#0A192F] text-white border-[#0A192F] shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:bg-slate-100'
                     }`}
                   >
                     {pill.label}
@@ -509,28 +509,28 @@ export const CampCalendar = () => {
               aria-checked={verifiedOnly}
               data-testid="rushline-verified-toggle"
               onClick={() => setVerifiedOnly((v) => !v)}
-              className={`min-h-[38px] self-start md:self-auto px-3.5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+              className={`min-h-[42px] self-start md:self-auto px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border inline-flex items-center gap-2 transition-colors shrink-0 ${
                 verifiedOnly
                   ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]/60 shadow-2xs'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  : 'bg-white text-[#0A192F] border-slate-200/80 hover:bg-[#F8FAFC]'
               }`}
             >
-              <ShieldCheck size={14} className={verifiedOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
+              <ShieldCheck size={15} className={verifiedOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
               RushLine Verified Only
             </button>
           </div>
 
           {/* Row 2: Search + State/Region + Date Range + Format */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
             <div className="relative sm:col-span-2 lg:col-span-5">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 aria-label="Search events"
                 placeholder="Search school, event, tournament, or city..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-[#007A99]"
+                className="w-full min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl pl-11 pr-4 py-2.5 text-sm font-medium text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
               />
             </div>
 
@@ -539,7 +539,7 @@ export const CampCalendar = () => {
               data-testid="events-location-filter"
               value={selectedLocation}
               onChange={(e) => setSelectedLocation(e.target.value)}
-              className="lg:col-span-3 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-3 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               <option value="All">All States &amp; Regions</option>
               <optgroup label="Regions">
@@ -565,7 +565,7 @@ export const CampCalendar = () => {
               data-testid="events-date-filter"
               value={selectedDateRange}
               onChange={(e) => setSelectedDateRange(e.target.value)}
-              className="lg:col-span-2 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               {DATE_RANGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -579,7 +579,7 @@ export const CampCalendar = () => {
               data-testid="events-format-filter"
               value={selectedFormat}
               onChange={(e) => setSelectedFormat(e.target.value)}
-              className="lg:col-span-2 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               {FORMAT_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -591,16 +591,16 @@ export const CampCalendar = () => {
         </div>
 
         {/* RESULTS COUNT & CLEAR */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mt-4 mb-5">
-          <p className="text-xs font-semibold text-slate-500">
-            Showing <span className="font-metric font-bold text-slate-900">{filteredEvents.length}</span>{' '}
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-6 mb-6">
+          <p className="text-sm font-semibold text-[#475569]">
+            Showing <span className="font-metric font-bold text-[#0A192F] tabular-nums">{filteredEvents.length}</span>{' '}
             upcoming {filteredEvents.length === 1 ? 'event' : 'events'}
           </p>
           {hasActiveFilters && (
             <button
               type="button"
               onClick={resetAllFilters}
-              className="text-xs font-bold text-[#007A99] hover:underline"
+              className="text-sm font-bold text-[#007A99] hover:underline"
             >
               Clear filters
             </button>
@@ -610,7 +610,7 @@ export const CampCalendar = () => {
         {adminEditBanner && (
           <div
             data-testid="admin-event-saved-banner"
-            className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2"
+            className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-900 flex items-center justify-between gap-2"
           >
             <span>{adminEditBanner}</span>
             <button
@@ -619,13 +619,13 @@ export const CampCalendar = () => {
               className="text-emerald-700 hover:text-emerald-950"
               aria-label="Dismiss save confirmation"
             >
-              <X size={14} />
+              <X size={16} />
             </button>
           </div>
         )}
 
         {reportBanner && (
-          <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+          <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">
             {reportBanner}
           </div>
         )}
@@ -634,27 +634,27 @@ export const CampCalendar = () => {
         {loading ? (
           <div className="py-20 text-center">
             <div className="animate-spin w-8 h-8 border-2 border-[#007A99] border-t-transparent rounded-full mx-auto mb-3" />
-            <p className="text-xs font-medium text-slate-500">Loading upcoming events...</p>
+            <p className="text-sm font-medium text-[#475569]">Loading upcoming events...</p>
           </div>
         ) : filteredEvents.length === 0 ? (
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-10 sm:p-12 text-center">
-            <Calendar size={32} className="mx-auto text-slate-300 mb-3" />
-            <h2 className="text-base font-bold text-slate-900">No matching upcoming events</h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-10 sm:p-14 text-center">
+            <Calendar size={34} className="mx-auto text-slate-300 mb-3" />
+            <h2 className="text-xl font-bold text-[#0A192F] font-display uppercase">No matching upcoming events</h2>
+            <p className="text-sm text-[#475569] mt-2 max-w-md mx-auto">
               Try broadening your filters, or submit your college ID camp, combine, or tournament free.
             </p>
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="mt-4 px-4 py-2 rounded-xl bg-[#0A192F] text-white text-xs font-extrabold uppercase tracking-wider"
+                className="mt-5 px-5 py-2.5 rounded-xl bg-[#0A192F] text-white text-sm font-bold uppercase tracking-wider"
               >
                 Reset Filters
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
             {filteredEvents.map((ev) => (
               <EventCard
                 key={ev.id}

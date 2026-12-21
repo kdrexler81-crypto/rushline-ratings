@@ -129,39 +129,39 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
   usePageMeta(getSeoForPath('/for-athletes'));
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 pb-20">
-      {/* HERO */}
-      <section className="bg-slate-50 border-b border-slate-200 py-12 sm:py-16">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
+      {/* FULL-BLEED MIDNIGHT NAVY HERO */}
+      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
           <div className="max-w-3xl">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
               For Athletes • Powered by DNA Athletics
             </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 mt-2 leading-[1.08]">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white font-display mt-3 leading-[1.04]">
               Verified Numbers College Flag Coaches Actually Trust
             </h1>
-            <p className="text-base sm:text-lg text-slate-600 mt-4 leading-relaxed">
-              Every athlete says she is fast. Laser-timed combine marks and clean game film prove it. Put your verified times, RushLine Score, academics, and highlights in one link built for college flag recruiting.
+            <p className="text-[15px] sm:text-lg text-[#B8C4D0] mt-4 leading-relaxed max-w-2xl">
+              Every athlete says she is fast—laser-timed combine marks and clean game film prove it. Put your verified times, RushLine Score, academics, and highlights in one link built for college flag recruiting.
             </p>
-            <div className="flex flex-wrap items-center gap-3 mt-7">
+            <div className="flex flex-wrap items-center gap-4 mt-8">
               <button
                 type="button"
                 onClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
-                className="min-h-[44px] px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-xs transition-colors inline-flex items-center gap-2"
+                className="min-h-[48px] px-7 py-3.5 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] shadow-md transition-colors inline-flex items-center gap-2"
               >
-                Claim Your Athlete Profile <ArrowRight size={15} />
+                Claim Your Athlete Profile <ArrowRight size={16} />
               </button>
               <Link
                 to="/events"
-                className="min-h-[44px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 inline-flex items-center gap-2 transition-colors"
+                className="min-h-[48px] px-6 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors"
               >
                 Find a Verification Event
               </Link>
               <Link
                 to="/"
-                className="min-h-[44px] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-[#007A99] hover:underline inline-flex items-center gap-1"
+                className="min-h-[48px] px-4 py-3 text-sm font-bold uppercase tracking-wider text-[#00E5FF] hover:underline inline-flex items-center gap-1.5"
               >
-                View National Leaderboard <ArrowRight size={14} />
+                View National Leaderboard <ArrowRight size={15} />
               </Link>
             </div>
           </div>
@@ -169,7 +169,7 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
       </section>
 
       {/* MAIN CONTENT */}
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-16">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">
         {/* SECTION 1: ALTERNATING SPLIT — TEXT LEFT, PROFILE SCREENSHOT RIGHT */}
         <section aria-labelledby="athlete-steps-heading" className="space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
@@ -218,20 +218,20 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
           </div>
 
           {/* 3-STEP WORKFLOW ROW */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {THREE_STEPS.map((step) => (
               <div
                 key={step.num}
-                className="bg-slate-50 border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
+                className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8 flex flex-col justify-between"
               >
                 <div>
-                  <span className="inline-block font-metric text-xs font-bold text-[#007A99] bg-slate-100 border border-[#B8C4D0] px-2.5 py-1 rounded-md mb-4">
+                  <span className="inline-block font-metric tabular-nums text-xs font-bold text-[#007A99] bg-white border border-slate-200/80 px-3 py-1 rounded-lg mb-4">
                     STEP {step.num}
                   </span>
-                  <h3 className="text-lg font-extrabold text-slate-900 leading-snug">
+                  <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase leading-snug">
                     {step.title}
                   </h3>
-                  <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  <p className="text-sm sm:text-[15px] text-[#475569] mt-3 leading-relaxed">
                     {step.body}
                   </p>
                 </div>
@@ -478,26 +478,26 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {ATHLETE_GUIDES.map((guide) => (
               <Link
                 key={guide.to}
                 to={guide.to}
-                className="group bg-white border border-slate-200 hover:border-[#007A99] rounded-2xl p-6 flex flex-col justify-between transition-colors"
+                className="group bg-white border border-slate-200/80 hover:border-[#007A99] rounded-2xl p-6 md:p-8 flex flex-col justify-between transition-colors"
               >
                 <div>
-                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-[#007A99] bg-slate-100 border border-[#B8C4D0] px-2.5 py-0.5 rounded-md mb-3">
+                  <span className="inline-block text-xs font-bold uppercase tracking-wider text-[#007A99] bg-[#F8FAFC] border border-slate-200/80 px-3 py-1 rounded-lg mb-4">
                     {guide.tag}
                   </span>
-                  <h3 className="text-lg font-extrabold text-slate-900 group-hover:text-[#007A99] transition-colors">
+                  <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase group-hover:text-[#007A99] transition-colors">
                     {guide.title}
                   </h3>
-                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                  <p className="text-sm sm:text-[15px] text-[#475569] mt-2.5 leading-relaxed">
                     {guide.summary}
                   </p>
                 </div>
-                <span className="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#007A99]">
-                  Read Guide <ArrowRight size={14} />
+                <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold uppercase tracking-wider text-[#007A99]">
+                  Read Guide <ArrowRight size={15} />
                 </span>
               </Link>
             ))}
@@ -506,28 +506,28 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
 
         {/* SECTION 4: ATHLETE FAQ */}
         <section aria-labelledby="athlete-faq-heading">
-          <div className="max-w-2xl mb-6">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+          <div className="max-w-2xl mb-8">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
               Common Questions
             </span>
             <h2
               id="athlete-faq-heading"
-              className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1.5"
+              className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A192F] font-display uppercase mt-2"
             >
               Athlete FAQ
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
             {ATHLETE_FAQS.map((item) => (
               <div
                 key={item.q}
-                className="bg-slate-50 border border-slate-200 rounded-2xl p-6"
+                className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8"
               >
-                <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                <h3 className="text-lg font-bold text-[#0A192F] font-display uppercase leading-snug">
                   {item.q}
                 </h3>
-                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#475569] mt-3 leading-relaxed">
                   {item.a}
                 </p>
               </div>
@@ -536,29 +536,29 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
         </section>
 
         {/* BOTTOM CTA */}
-        <section className="bg-slate-50 border border-slate-200 rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <section className="bg-[#0A192F] text-white border border-slate-700/60 rounded-2xl p-6 md:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="max-w-2xl">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
               Ready to Build Your Profile?
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1.5">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white font-display uppercase mt-2">
               Claim Your Profile or Sign Up for an Upcoming Event
             </h2>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-2.5 leading-relaxed">
               Already attended a RushLine or DNA Athletics verification clinic? Grab your family access code and sign in now. Need verified times first? Check the national Events calendar.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3 shrink-0">
+          <div className="flex flex-wrap gap-3.5 shrink-0">
             <button
               type="button"
               onClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
-              className="min-h-[44px] px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] transition-colors inline-flex items-center gap-2"
+              className="min-h-[46px] px-6 py-3 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] transition-colors inline-flex items-center gap-2"
             >
               Claim Profile <ArrowRight size={15} />
             </button>
             <Link
               to="/events"
-              className="min-h-[44px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 inline-flex items-center gap-2 transition-colors"
+              className="min-h-[46px] px-6 py-3 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors"
             >
               Browse Events
             </Link>

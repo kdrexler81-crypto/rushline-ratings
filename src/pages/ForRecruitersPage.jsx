@@ -106,40 +106,40 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
   usePageMeta(getSeoForPath('/for-recruiters'));
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 pb-20">
-      {/* HERO */}
-      <section className="bg-slate-50 border-b border-slate-200 py-12 sm:py-16">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
+      {/* FULL-BLEED MIDNIGHT NAVY HERO */}
+      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
           <div className="max-w-3xl">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
               For College Recruiters &amp; Staffs • Powered by DNA Athletics
             </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 mt-2 leading-[1.08]">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white font-display mt-3 leading-[1.04]">
               Verified Speed, Agility, and Film—Built for College Flag Staffs
             </h1>
-            <p className="text-base sm:text-lg text-slate-600 mt-4 leading-relaxed">
-              Stop sifting through unverified stopwatch times and scattered social links. RushLine Ratings gives verified .edu staffs laser-timed combine data, position-weighted RushLine Scores, film, and a parent-moderated compliance inbox in one workspace.
+            <p className="text-[15px] sm:text-lg text-[#B8C4D0] mt-4 leading-relaxed max-w-2xl">
+              Laser-timed combine data, position-weighted RushLine Scores, film, and a parent-moderated compliance inbox—free for verified .edu college staffs.
             </p>
-            <div className="flex flex-wrap items-center gap-3 mt-7">
+            <div className="flex flex-wrap items-center gap-4 mt-8">
               <button
                 type="button"
                 onClick={() => onOpenLogin && onOpenLogin('recruiter_signup')}
-                className="min-h-[44px] px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-xs transition-colors inline-flex items-center gap-2"
+                className="min-h-[48px] px-7 py-3.5 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] shadow-md transition-colors inline-flex items-center gap-2"
               >
-                Request .edu Scout Access <ArrowRight size={15} />
+                Request .edu Scout Access <ArrowRight size={16} />
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLogin && onOpenLogin('recruiter_login')}
-                className="min-h-[44px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 transition-colors"
+                className="min-h-[48px] px-6 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white transition-colors"
               >
                 Scout Sign In
               </button>
               <Link
                 to="/guides/verification-standards"
-                className="min-h-[44px] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-[#007A99] hover:underline inline-flex items-center gap-1"
+                className="min-h-[48px] px-4 py-3 text-sm font-bold uppercase tracking-wider text-[#00E5FF] hover:underline inline-flex items-center gap-1.5"
               >
-                Review Verification Standards <ArrowRight size={14} />
+                Review Verification Standards <ArrowRight size={15} />
               </Link>
             </div>
           </div>
@@ -147,7 +147,7 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
       </section>
 
       {/* MAIN CONTENT */}
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-16">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">
         {/* SECTION 1: ALTERNATING SPLIT — TEXT LEFT, RECRUITER LEADERBOARD RIGHT */}
         <section aria-labelledby="recruiter-tools-heading" className="space-y-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
@@ -239,19 +239,19 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {EDU_FLOW.map((item) => (
               <div
                 key={item.step}
-                className="bg-slate-50 border border-slate-200 rounded-2xl p-6"
+                className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8"
               >
-                <span className="font-metric text-xs font-bold uppercase tracking-wider text-[#007A99]">
+                <span className="font-metric tabular-nums text-xs font-bold uppercase tracking-wider text-[#007A99]">
                   {item.step}
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900 mt-2">
+                <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase mt-2">
                   {item.title}
                 </h3>
-                <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#475569] mt-2.5 leading-relaxed">
                   {item.detail}
                 </p>
               </div>
@@ -365,33 +365,33 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
         </section>
 
         {/* BOTTOM CTA */}
-        <section className="bg-slate-50 border border-slate-200 rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <section className="bg-[#0A192F] text-white border border-slate-700/60 rounded-2xl p-6 md:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="max-w-2xl">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
               Free .edu Scout Account
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1.5">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white font-display uppercase mt-2">
               Claim Your Program and Start Evaluating Verified Prospects
             </h2>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-2.5 leading-relaxed">
               Register with your university .edu email in under two minutes. Questions about staff access or data standards? Email{' '}
-              <a href="mailto:support@rushlineratings.com" className="font-bold text-[#007A99] hover:underline">
+              <a href="mailto:support@rushlineratings.com" className="font-bold text-[#00E5FF] hover:underline">
                 support@rushlineratings.com
               </a>.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3 shrink-0">
+          <div className="flex flex-wrap gap-3.5 shrink-0">
             <button
               type="button"
               onClick={() => onOpenLogin && onOpenLogin('recruiter_signup')}
-              className="min-h-[44px] px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] transition-colors inline-flex items-center gap-2"
+              className="min-h-[46px] px-6 py-3 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] transition-colors inline-flex items-center gap-2"
             >
               Request .edu Access <ArrowRight size={15} />
             </button>
             <button
               type="button"
               onClick={() => onOpenLogin && onOpenLogin('recruiter_login')}
-              className="min-h-[44px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold uppercase tracking-wider text-slate-900 transition-colors"
+              className="min-h-[46px] px-6 py-3 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white transition-colors"
             >
               Sign In
             </button>

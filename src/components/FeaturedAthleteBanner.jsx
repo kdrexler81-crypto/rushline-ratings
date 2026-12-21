@@ -20,24 +20,24 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
   const isMultiple = featuredPlayers.length > 1;
 
   return (
-    <section className="max-w-[1600px] mx-auto px-3.5 sm:px-6 pt-8 sm:pt-10 pb-4">
+    <section className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-10 sm:pt-12 pb-6">
       {/* Section Header */}
-      <div className="mb-5 sm:mb-6">
-        <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#007A99] flex items-center gap-1.5">
-          <Sparkles size={13} /> {isMultiple ? 'Players of the Week' : 'Player of the Week'}
+      <div className="mb-6">
+        <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99] flex items-center gap-1.5">
+          <Sparkles size={14} /> {isMultiple ? 'Players of the Week' : 'Player of the Week'}
         </span>
-        <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-slate-900 mt-1">
+        <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase mt-1.5">
           {isMultiple ? 'Featured Athletes' : 'Featured Athlete'}
         </h2>
       </div>
 
       {/* Vertical Portrait Tile Grid (Always stays vertical, up to 4 across on desktop) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
         {featuredPlayers.map((player) => (
           <div
             key={player.id}
             onClick={() => (onSelect ? onSelect(player) : navigate(`/player/${player.id}`))}
-            className="cursor-pointer group bg-white border border-slate-200 hover:border-[#007A99]/60 hover:shadow-xl rounded-2xl overflow-hidden transition-all duration-300 flex flex-col shadow-xs"
+            className="cursor-pointer group bg-white border border-slate-200/80 hover:border-[#007A99]/60 hover:shadow-xl rounded-2xl overflow-hidden transition-all duration-300 flex flex-col shadow-xs"
           >
             {/* Large Prominent Portrait Photo */}
             <div className="relative aspect-[4/5] w-full bg-slate-950 overflow-hidden">
@@ -111,17 +111,17 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
             </div>
 
             {/* Clean Bottom Footer: Spotlight Blurb + View Profile */}
-            <div className="p-4 bg-white flex flex-col justify-between gap-3 flex-1">
-              <p className="text-xs font-medium text-slate-600 line-clamp-2 leading-relaxed">
+            <div className="p-5 sm:p-6 bg-white flex flex-col justify-between gap-4 flex-1">
+              <p className="text-sm font-medium text-[#475569] line-clamp-2 leading-relaxed">
                 {player.featuredBlurb || player.spotlightNote || 'RushLine Verified Flag Football Prospect'}
               </p>
 
-              <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 group-hover:text-[#007A99] transition-colors">
+              <div className="pt-3 border-t border-slate-200/80 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#0A192F] group-hover:text-[#007A99] transition-colors">
                   View Profile
                 </span>
                 <ArrowRight
-                  size={14}
+                  size={15}
                   className="text-slate-400 group-hover:text-[#007A99] group-hover:translate-x-0.5 transition-all"
                 />
               </div>

@@ -257,67 +257,67 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
     : 'Compare Standing';
 
   return (
-    <div data-testid="percentile-rank-card" className="pt-3 border-t border-slate-100 space-y-2.5">
+    <div data-testid="percentile-rank-card" className="pt-4 border-t border-slate-200/80 space-y-3.5">
       {/* Compact Headline + One-Line Summary */}
-      <div className="space-y-0.5">
+      <div className="space-y-1">
         <h4
           data-testid="percentile-rank-headline"
-          className="text-sm font-extrabold tracking-tight text-[#0A192F]"
+          className="text-base font-bold tracking-tight text-[#0A192F] font-display uppercase"
         >
           {headlineText}
         </h4>
         {rankResult ? (
           <p
             data-testid="percentile-rank-summary"
-            className="text-xs font-medium text-slate-600 leading-snug"
+            className="text-sm font-medium text-[#475569] leading-relaxed"
           >
             {activeMetric.shortLabel} of{' '}
-            <strong className="font-metric text-[#0A192F]">{formattedActiveValue}</strong> — better
-            than <strong className="font-metric text-[#0A192F]">{rankResult.percentileBetterThan}%</strong>{' '}
+            <strong className="font-metric tabular-nums text-[#0A192F]">{formattedActiveValue}</strong> — better
+            than <strong className="font-metric tabular-nums text-[#0A192F]">{rankResult.percentileBetterThan}%</strong>{' '}
             of {selectedGroupLabel}.
           </p>
         ) : (
-          <p className="text-xs font-medium text-slate-500">
+          <p className="text-sm font-medium text-[#475569]">
             Select a broader position or grade filter to compare this mark.
           </p>
         )}
       </div>
 
-      {/* Compact Neighboring Position Ladder Table (py-1.5 text-xs, zero PII) */}
+      {/* Compact Neighboring Position Ladder Table (zero PII) */}
       {rankResult && rankResult.ladder.length > 0 && (
-        <div className="rounded-xl border border-slate-200 overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <table className="w-full text-left border-collapse" data-testid="percentile-ladder-table">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                <th className="px-3 py-1.5">Standing</th>
-                <th className="px-3 py-1.5 text-right">{activeMetric.shortLabel}</th>
+              <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-xs font-bold uppercase tracking-wider text-[#475569]">
+                <th className="px-4 py-2">Standing</th>
+                <th className="px-4 py-2 text-right">{activeMetric.shortLabel}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-200/60 text-sm">
               {rankResult.ladder.map((row, idx) => (
                 <tr
                   key={`${row.label}-${row.percentile}-${idx}`}
                   data-testid={row.isCurrent ? 'ladder-row-current' : 'ladder-row-peer'}
                   className={
                     row.isCurrent
-                      ? 'bg-sky-50/90 text-[#0A192F] font-extrabold'
-                      : 'bg-white text-slate-600 font-semibold'
+                      ? 'bg-sky-50/90 text-[#0A192F] font-bold'
+                      : 'bg-white text-[#475569] font-medium'
                   }
                 >
-                  <td className="px-3 py-1.5 whitespace-nowrap">
+                  <td className="px-4 py-2 whitespace-nowrap">
                     {row.isCurrent ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#007A99] shrink-0" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#007A99] shrink-0" aria-hidden="true" />
                         <span>{isWhatIfMode ? 'Target Mark' : 'Your Position'}</span>
-                        <span className="text-[11px] font-metric text-[#007A99]">
+                        <span className="text-xs font-metric tabular-nums text-[#007A99]">
                           ({row.percentile}%)
                         </span>
                       </span>
                     ) : (
-                      <span className="font-metric">{row.label}</span>
+                      <span className="font-metric tabular-nums">{row.label}</span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-right font-metric whitespace-nowrap">
+                  <td className="px-4 py-2 text-right font-metric tabular-nums whitespace-nowrap">
                     {formatBenchmarkMetricValue(activeMetric.key, row.value)}
                   </td>
                 </tr>
@@ -328,16 +328,16 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
       )}
 
       {/* Compact 3-Column Filter Dropdowns */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block min-w-0">
-          <span className="block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5">
+          <span className="block text-xs font-bold uppercase tracking-wider text-[#475569] mb-1">
             Metric
           </span>
           <select
             aria-label="Select metric"
             value={activeMetric.key}
             onChange={(e) => setSelectedMetricKey(e.target.value)}
-            className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
+            className="w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-sm font-semibold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
           >
             {availableMetrics.map((metric) => (
               <option key={metric.key} value={metric.key}>
@@ -348,14 +348,14 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
         </label>
 
         <label className="block min-w-0">
-          <span className="block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5">
+          <span className="block text-xs font-bold uppercase tracking-wider text-[#475569] mb-1">
             Position / Pool
           </span>
           <select
             aria-label="Select position pool"
             value={positionFilter}
             onChange={(e) => setPositionFilter(e.target.value)}
-            className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
+            className="w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-sm font-semibold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
           >
             {POSITION_FILTER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -366,14 +366,14 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
         </label>
 
         <label className="block min-w-0">
-          <span className="block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5">
+          <span className="block text-xs font-bold uppercase tracking-wider text-[#475569] mb-1">
             Grade / Age Group
           </span>
           <select
             aria-label="Select grade or age group"
             value={gradeFilter}
             onChange={(e) => setGradeFilter(e.target.value)}
-            className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
+            className="w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-sm font-semibold text-[#0A192F] focus:outline-none focus:border-[#007A99]"
           >
             {GRADE_FILTER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -385,7 +385,7 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
       </div>
 
       {/* Slim Inline Compare Row */}
-      <form onSubmit={handleCompareSubmit} className="flex items-center gap-2">
+      <form onSubmit={handleCompareSubmit} className="flex items-center gap-2.5">
         <input
           type="text"
           inputMode="decimal"
@@ -396,12 +396,12 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
             if (inputError) setInputError('');
           }}
           placeholder={`Test ${activeMetric.shortLabel} (${activeMetric.placeholder})`}
-          className="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold font-metric text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
+          className="flex-1 min-w-0 bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3.5 py-2 text-sm font-bold font-metric tabular-nums text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
         />
         <button
           type="submit"
           data-testid="percentile-compare-btn"
-          className="px-3.5 py-1.5 rounded-lg bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider transition-colors shrink-0"
+          className="px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-sm font-bold uppercase tracking-wider transition-colors shrink-0"
         >
           Compare
         </button>
@@ -409,14 +409,14 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
           <button
             type="button"
             onClick={handleResetCompare}
-            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold uppercase tracking-wider transition-colors shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-slate-200/80 text-[#0A192F] text-sm font-bold uppercase tracking-wider transition-colors shrink-0"
           >
             Reset
           </button>
         )}
       </form>
 
-      {inputError && <p className="text-[11px] font-semibold text-rose-600">{inputError}</p>}
+      {inputError && <p className="text-xs font-semibold text-rose-600">{inputError}</p>}
     </div>
   );
 };

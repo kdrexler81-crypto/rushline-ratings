@@ -205,19 +205,19 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
       {isAuthenticated && <FeaturedAthleteBanner players={visiblePlayers} onSelect={onSelect} />}
 
       {/* 3. MAIN CONTENT: LEADERBOARD (LEFT) & LIVE NEWS WIRE (RIGHT) */}
-      <div ref={leaderboardRef} className="max-w-[1600px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 scroll-mt-28">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+      <div ref={leaderboardRef} className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 md:pb-24 scroll-mt-28">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 items-start">
 
           {/* LEFT COLUMN: NATIONAL LEADERBOARD */}
           <div className="lg:col-span-7 min-w-0">
-            <div className="bg-white rounded-2xl border border-[#B8C4D0] shadow-xs overflow-hidden">
-              <div className="p-4 sm:p-6 border-b border-slate-200 bg-slate-50/70">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-6 md:p-8 border-b border-slate-200/80 bg-[#F8FAFC]">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
+                    <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
                       {isAuthenticated && divisionTab === 'MS' ? 'Middle School Leaderboard' : 'National Leaderboard'}
                     </h2>
-                    <p className="text-xs font-medium text-slate-600 mt-1">
+                    <p className="text-sm font-medium text-[#475569] mt-1.5">
                       {isAuthenticated && divisionRoster.length > 0
                         ? divisionTab === 'MS'
                           ? `${divisionRoster.length} grade-adjusted youth prospects (Grades 6–8)`
@@ -228,14 +228,14 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
 
                   {/* Quick Search (Authenticated Full Roster) */}
                   {isAuthenticated && (
-                    <div className="relative w-full sm:w-60">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                       <input
                         type="text"
                         placeholder="Filter name, pos, state..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full bg-white border border-[#B8C4D0] text-[#0A192F] placeholder-slate-400 rounded-xl pl-9 pr-4 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                        className="w-full bg-white border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                       />
                     </div>
                   )}
@@ -244,37 +244,37 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                 {/* HEADER STATS STRIP */}
                 <div
                   data-testid="leaderboard-header-stats"
-                  className="mt-4 flex flex-wrap items-center gap-2"
+                  className="mt-5 flex flex-wrap items-center gap-2.5"
                 >
                   {!isAuthenticated && leaderboardPreviewLoading ? (
-                    <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
-                      <div className="h-7 w-32 rounded-lg bg-slate-200/80 animate-pulse" />
-                      <div className="h-7 w-24 rounded-lg bg-slate-200/80 animate-pulse" />
-                      <div className="h-7 w-36 rounded-lg bg-slate-200/80 animate-pulse" />
+                    <div aria-hidden="true" className="flex flex-wrap items-center gap-2.5">
+                      <div className="h-8 w-36 rounded-lg bg-slate-200/80 animate-pulse" />
+                      <div className="h-8 w-28 rounded-lg bg-slate-200/80 animate-pulse" />
+                      <div className="h-8 w-40 rounded-lg bg-slate-200/80 animate-pulse" />
                     </div>
                   ) : headerTotalActive > 0 ? (
                     <>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700">
-                        <span className="font-metric font-extrabold text-[#0A192F]">{headerTotalActive}</span>
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                        <span className="font-metric font-bold text-[#0A192F] tabular-nums">{headerTotalActive}</span>
                         <span>Active Athletes</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700">
-                        <span className="font-metric font-extrabold text-[#007A99]">{headerVerifiedCount}</span>
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                        <span className="font-metric font-bold text-[#007A99] tabular-nums">{headerVerifiedCount}</span>
                         <span>Verified</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 font-metric">
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569] font-metric tabular-nums">
                         {gradClassLabel}
                       </span>
                     </>
                   ) : (
                     <>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700">
-                        <span className="font-extrabold text-[#0A192F]">National Rankings</span>
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                        <span className="font-bold text-[#0A192F]">National Rankings</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700">
-                        <span className="font-extrabold text-[#007A99]">RushLine Verified</span>
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                        <span className="font-bold text-[#007A99]">RushLine Verified</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 bg-white border border-[#B8C4D0] rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 font-metric">
+                      <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569] font-metric tabular-nums">
                         320+ College Programs
                       </span>
                     </>
@@ -283,12 +283,12 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
 
                 {/* HIGH SCHOOL vs. MIDDLE SCHOOL TABS (AUTHENTICATED FULL DIRECTORY) */}
                 {isAuthenticated && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-[#132F4C]">
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-slate-700/60">
                       <button
                         type="button"
                         onClick={() => setDivisionTab('HS')}
-                        className={`flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap ${
+                        className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
                           divisionTab === 'HS'
                             ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
                             : 'text-[#B8C4D0] hover:text-white'
@@ -299,7 +299,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       <button
                         type="button"
                         onClick={() => setDivisionTab('MS')}
-                        className={`flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap ${
+                        className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
                           divisionTab === 'MS'
                             ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
                             : 'text-[#B8C4D0] hover:text-white'
@@ -312,9 +312,9 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                 )}
 
                 {!isAuthenticated && (
-                  <div className="mt-4 bg-[#0A192F] border border-[#132F4C] rounded-xl px-3.5 py-2.5">
-                    <span className="text-[11px] font-semibold text-[#B8C4D0] flex items-center gap-2">
-                      <Lock size={12} className="text-[#00E5FF] shrink-0" />
+                  <div className="mt-5 bg-[#0A192F] border border-slate-700/60 rounded-xl px-4 py-3">
+                    <span className="text-sm font-medium text-[#B8C4D0] flex items-center gap-2">
+                      <Lock size={14} className="text-[#00E5FF] shrink-0" />
                       Showing Top 5 preview • Create a free account to view full rankings and combine splits
                     </span>
                   </div>
@@ -366,7 +366,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                   ) : (
                     <>
                       {/* Column Sub-Header (Desktop) — Midnight Navy Table Bar */}
-                      <div className="hidden sm:grid sm:grid-cols-12 items-center gap-2 px-6 py-2.5 bg-[#0A192F] border-b border-[#132F4C] text-[10px] font-extrabold uppercase tracking-wider text-[#B8C4D0]">
+                      <div className="hidden sm:grid sm:grid-cols-12 items-center gap-3 px-6 py-3 bg-[#0A192F] border-b border-slate-700/60 text-xs font-bold uppercase tracking-wider text-[#B8C4D0]">
                         <div className="col-span-6 text-white">Rank &amp; Athlete</div>
                         <div className="col-span-2 text-center">40-Yd</div>
                         <div className="col-span-2 text-center">5-10-5</div>
@@ -374,7 +374,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       </div>
 
                       {/* Ranks #1–5 Preview Rows */}
-                      <div className="divide-y divide-slate-100">
+                      <div className="divide-y divide-slate-200/80">
                         {previewTopFive.map((entry, idx) => {
                           const rankNum = Number(entry.rank) || idx + 1;
                           return (
@@ -390,12 +390,12 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                   onSelect(entry);
                                 }
                               }}
-                              className="p-3.5 sm:px-6 sm:py-4 grid grid-cols-12 items-center gap-2 sm:gap-3 hover:bg-slate-50 cursor-pointer transition-colors group"
+                              className="p-4 sm:px-6 sm:py-5 grid grid-cols-12 items-center gap-3 hover:bg-[#F8FAFC] cursor-pointer transition-colors group"
                             >
                               {/* Rank + Avatar + Identity */}
-                              <div className="col-span-8 sm:col-span-6 flex items-center gap-2.5 sm:gap-3 min-w-0">
-                                <div className="shrink-0 w-7 sm:w-8 text-center">
-                                  <span className={`text-sm sm:text-base font-bold font-metric ${getRankColorClass(rankNum - 1)}`}>
+                              <div className="col-span-8 sm:col-span-6 flex items-center gap-3 min-w-0">
+                                <div className="shrink-0 w-8 text-center">
+                                  <span className={`text-base font-bold font-metric tabular-nums ${getRankColorClass(rankNum - 1)}`}>
                                     #{rankNum}
                                   </span>
                                 </div>
@@ -405,24 +405,24 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                     entry.photoUrl ||
                                     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(entry.displayName || 'Athlete')}`
                                   }
-                                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-slate-200 object-cover bg-slate-100 shrink-0"
+                                  className="w-11 h-11 rounded-full border border-slate-200/80 object-cover bg-slate-100 shrink-0"
                                   alt={entry.displayName}
                                 />
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <p className="text-sm font-bold text-[#0A192F] truncate group-hover:text-[#007A99] transition-colors">
+                                    <p className="text-[15px] font-bold text-[#0A192F] truncate group-hover:text-[#007A99] transition-colors">
                                       {entry.displayName}
                                     </p>
                                   </div>
-                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <div className="flex flex-wrap items-center gap-2 mt-1">
                                     <VerificationBadge
                                       isVerified={isPreviewEntryVerified(entry, leaderboardPreview)}
                                       eventLabel={entry.verifiedEvent || ''}
                                       size="sm"
                                       variant="shield-compact"
                                     />
-                                    <span className="text-[11px] font-medium text-slate-500 truncate">
+                                    <span className="text-xs sm:text-sm font-medium text-[#475569] font-metric tabular-nums truncate">
                                       {entry.position || 'ATH'}
                                       {entry.gradYear ? ` • '${String(entry.gradYear).slice(-2)}` : ''}
                                       {entry.state ? ` • ${entry.state}` : ''}
@@ -436,9 +436,9 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                 <span
                                   data-testid="locked-metric-cell"
                                   title={LOCKED_SPLIT_TOOLTIP}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-400 select-none"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80 text-xs font-semibold text-[#475569] select-none"
                                 >
-                                  <Lock size={11} className="shrink-0" aria-hidden="true" />
+                                  <Lock size={12} className="shrink-0" aria-hidden="true" />
                                   <span className="font-metric">Locked</span>
                                 </span>
                               </div>
@@ -448,31 +448,31 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                 <span
                                   data-testid="locked-metric-cell"
                                   title={LOCKED_SPLIT_TOOLTIP}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-400 select-none"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80 text-xs font-semibold text-[#475569] select-none"
                                 >
-                                  <Lock size={11} className="shrink-0" aria-hidden="true" />
+                                  <Lock size={12} className="shrink-0" aria-hidden="true" />
                                   <span className="font-metric">Locked</span>
                                 </span>
                               </div>
 
                               {/* Overall Rating + Mobile Locked Splits Indicator */}
-                              <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+                              <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-2 shrink-0">
                                 <div className="text-right">
-                                  <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                                  <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider whitespace-nowrap">
                                     RushLine Score
                                   </span>
-                                  <span className="text-base sm:text-xl font-bold text-[#007A99] font-metric leading-tight">
+                                  <span className="text-lg sm:text-xl font-bold text-[#007A99] font-metric tabular-nums leading-tight">
                                     {Number(entry.overallRating || 0).toFixed(1)}
                                   </span>
                                   <span
                                     data-testid="locked-metric-cell-mobile"
                                     title={LOCKED_SPLIT_TOOLTIP}
-                                    className="sm:hidden mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400"
+                                    className="sm:hidden mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#475569]"
                                   >
-                                    <Lock size={10} aria-hidden="true" /> Splits
+                                    <Lock size={11} aria-hidden="true" /> Splits
                                   </span>
                                 </div>
-                                <ChevronRight size={15} className="text-slate-400 group-hover:text-[#007A99] transition-colors shrink-0" />
+                                <ChevronRight size={16} className="text-slate-400 group-hover:text-[#007A99] transition-colors shrink-0" />
                               </div>
                             </div>
                           );
@@ -482,7 +482,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       {/* Ranks #6+ Blurred Placeholder Gate (ZERO Real #6+ Athlete Data in DOM) */}
                       <div
                         data-testid="leaderboard-signup-gate"
-                        className="relative border-t border-slate-200 overflow-hidden bg-white"
+                        className="relative border-t border-slate-200/80 overflow-hidden bg-white"
                       >
                         {/* Static Client-Generated Placeholder Skeleton Rows */}
                         <div
@@ -492,10 +492,10 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           {PLACEHOLDER_GATED_RANKS.map((row) => (
                             <div
                               key={row.rank}
-                              className="p-3.5 sm:px-6 sm:py-4 grid grid-cols-12 items-center gap-2 sm:gap-3"
+                              className="p-4 sm:px-6 sm:py-5 grid grid-cols-12 items-center gap-3"
                             >
                               <div className="col-span-8 sm:col-span-6 flex items-center gap-3">
-                                <span className="w-7 text-center text-sm font-bold font-metric text-slate-400">
+                                <span className="w-8 text-center text-sm font-bold font-metric tabular-nums text-slate-400">
                                   #{row.rank}
                                 </span>
                                 <div className="w-10 h-10 rounded-full bg-slate-200 shrink-0" />
@@ -511,7 +511,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                 <div className="h-5 w-14 bg-slate-200 rounded-md" />
                               </div>
                               <div className="col-span-4 sm:col-span-2 text-right">
-                                <span className="text-base font-bold text-slate-400 font-metric">
+                                <span className="text-base font-bold text-slate-400 font-metric tabular-nums">
                                   {row.score}
                                 </span>
                               </div>
@@ -520,29 +520,29 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         </div>
 
                         {/* Crisp White Gradient Fade + Free Signup Overlay Card */}
-                        <div className="absolute inset-0 bg-gradient-to-b from-white/30 via-white/85 to-white flex items-center justify-center p-4 sm:p-6">
-                          <div className="w-full max-w-md bg-white border border-[#B8C4D0] rounded-2xl shadow-lg p-5 sm:p-6 text-center space-y-3">
-                            <span className="inline-flex items-center gap-1.5 font-metric text-[10px] font-extrabold uppercase tracking-wider text-[#00E5FF] bg-[#0A192F] border border-[#132F4C] px-2.5 py-1 rounded-full">
-                              <Lock size={11} aria-hidden="true" /> Free Recruiting Access
+                        <div className="absolute inset-0 bg-gradient-to-b from-white/30 via-white/85 to-white flex items-center justify-center p-6">
+                          <div className="w-full max-w-md bg-white border border-slate-200/80 rounded-2xl shadow-lg p-6 md:p-8 text-center space-y-4">
+                            <span className="inline-flex items-center gap-1.5 font-metric text-xs font-bold uppercase tracking-wider text-[#00E5FF] bg-[#0A192F] border border-slate-700/60 px-3 py-1 rounded-full">
+                              <Lock size={12} aria-hidden="true" /> Free Recruiting Access
                             </span>
-                            <h3 className="text-base sm:text-lg font-extrabold text-[#0A192F] leading-snug">
+                            <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase leading-snug">
                               Create a free account to view all {previewTotalActive} ranked athletes and verified combine splits
                             </h3>
-                            <p className="text-xs text-slate-600 leading-relaxed">
+                            <p className="text-sm text-[#475569] leading-relaxed">
                               Parents, athletes, and verified .edu college coaches get free access to full national leaderboards, laser-timed splits, and compliance-ready profiles.
                             </p>
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
                               <button
                                 type="button"
                                 onClick={handleOpenSignup}
-                                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-sm font-bold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
                               >
                                 Create Free Account
                               </button>
                               <button
                                 type="button"
                                 onClick={handleOpenSignIn}
-                                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-[#0A192F] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider transition-colors"
+                                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#0A192F] text-[#0A192F] text-sm font-bold uppercase tracking-wider transition-colors"
                               >
                                 Sign In
                               </button>
@@ -634,26 +634,26 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
 
           {/* RIGHT COLUMN: LIVE NEWS WIRE */}
           <div className="lg:col-span-5 min-w-0">
-            <div className="bg-white rounded-2xl border border-[#B8C4D0] shadow-xs overflow-hidden">
-              <div className="p-4 sm:p-6 border-b border-slate-200 bg-slate-50/70">
-                <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-6 md:p-8 border-b border-slate-200/80 bg-[#F8FAFC]">
+                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
                   Live News Wire
                 </h2>
-                <p className="text-xs font-medium text-slate-600 mt-1">
+                <p className="text-sm font-medium text-[#475569] mt-1.5">
                   Latest RushLine &amp; National Flag Football Headlines
                 </p>
               </div>
 
-              <div className="p-4 space-y-3 max-h-[720px] overflow-y-auto">
+              <div className="p-5 sm:p-6 space-y-4 max-h-[760px] overflow-y-auto">
                 {loading ? (
-                  <div className="bg-slate-50 p-12 rounded-xl border border-[#B8C4D0] text-center">
+                  <div className="bg-[#F8FAFC] p-12 rounded-2xl border border-slate-200/80 text-center">
                     <div className="animate-spin w-7 h-7 border-2 border-[#007A99] border-t-transparent rounded-full mx-auto mb-3" />
-                    <p className="text-xs font-medium text-slate-500">Loading latest updates...</p>
+                    <p className="text-sm font-medium text-[#475569]">Loading latest updates...</p>
                   </div>
                 ) : approvedNewsFeed.length === 0 ? (
-                  <div className="bg-slate-50 p-12 rounded-xl border border-slate-200 text-center">
+                  <div className="bg-[#F8FAFC] p-12 rounded-2xl border border-slate-200/80 text-center">
                     <Activity size={28} className="mx-auto text-slate-400 mb-3" />
-                    <p className="text-xs font-medium text-slate-500">No approved news articles yet.</p>
+                    <p className="text-sm font-medium text-[#475569]">No approved news articles yet.</p>
                   </div>
                 ) : (
                   approvedNewsFeed.map((news) => {
@@ -663,27 +663,27 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                     <div
                       key={news.id}
                       data-testid="news-wire-item"
-                      className="bg-slate-50/70 p-3.5 sm:p-4 rounded-xl border border-slate-200/80 hover:bg-white hover:border-slate-300 hover:shadow-xs transition-all flex gap-3 sm:gap-3.5"
+                      className="bg-[#F8FAFC] p-5 sm:p-6 rounded-2xl border border-slate-200/80 hover:bg-white hover:border-[#007A99]/50 hover:shadow-xs transition-all flex gap-4"
                     >
                       {/* FEED ICON */}
                       <div className="shrink-0">
-                        <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-2xs">
+                        <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shadow-2xs">
                           {getNewsIcon(news)}
                         </div>
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                          <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${getCategoryBadge(news.category)}`}>
+                        <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                          <span className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${getCategoryBadge(news.category)}`}>
                             {news.category || 'INDUSTRY'}
                           </span>
                           {formattedDate && (
-                            <span className="text-[11px] font-medium text-slate-500 font-metric flex items-center gap-1">
-                              <Calendar size={11} /> {formattedDate}
+                            <span className="text-xs font-semibold text-[#475569] font-metric tabular-nums flex items-center gap-1">
+                              <Calendar size={12} /> {formattedDate}
                             </span>
                           )}
                         </div>
-                        <h3 className="text-sm font-bold text-slate-900 leading-snug break-words">
+                        <h3 className="text-[15px] font-bold text-[#0A192F] leading-snug break-words">
                           {news.title}
                         </h3>
 
@@ -692,9 +692,9 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                             href={articleUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#007A99] hover:text-[#0A192F] mt-2.5 hover:underline"
+                            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#007A99] hover:text-[#0A192F] mt-3 hover:underline"
                           >
-                            Read Full Article <ExternalLink size={11} />
+                            Read Full Article <ExternalLink size={13} />
                           </a>
                         )}
                       </div>
@@ -709,7 +709,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
         </div>
         <HomepageShowcase collegeCount={colleges.length} />
 
-        <div className="mt-12">
+        <div className="mt-16 md:mt-20">
           <AdvisoryCouncilSection variant="homepage" />
         </div>
       </div>

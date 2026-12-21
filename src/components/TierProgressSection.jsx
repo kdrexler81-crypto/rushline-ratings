@@ -44,16 +44,16 @@ export const TierProgressSection = ({
   return (
     <section
       data-testid="tier-progress-section"
-      className={`w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between gap-3 ${className}`}
+      className={`w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 md:p-7 flex flex-col justify-between gap-4 ${className}`}
     >
       {/* Compact Single Header Row: Title + Tier Pill + Top X% Pill */}
-      <div className="space-y-2 pb-2.5 border-b border-slate-100">
+      <div className="space-y-2.5 pb-3 border-b border-slate-200/80">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F]">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <h3 className="text-lg font-bold uppercase tracking-tight text-[#0A192F] font-display">
               {heading}
             </h3>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-[#0A192F] border border-slate-200">
+            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F8FAFC] text-[#0A192F] border border-slate-200/80">
               {progress.currentTier}
             </span>
           </div>
@@ -61,7 +61,7 @@ export const TierProgressSection = ({
           {activeTopPercent !== null && (
             <span
               data-testid="header-top-percent-pill"
-              className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-50 text-[#007A99] border border-sky-200 font-metric shrink-0"
+              className="text-xs font-bold uppercase tracking-wider px-3 py-0.5 rounded-full bg-[#0A192F] text-[#00E5FF] font-metric tabular-nums shrink-0"
             >
               Top {activeTopPercent}%
             </span>
@@ -76,11 +76,11 @@ export const TierProgressSection = ({
       </div>
 
       {/* Compact Tier Bar: Index X.X / 100 on left, X.X pts to Next on right */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <span className="text-[11px] font-bold text-slate-600">
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span className="text-sm font-semibold text-[#475569]">
             {benchmarkScore !== null ? (
-              <span className="font-metric text-[#0A192F] font-extrabold">
+              <span className="font-metric tabular-nums text-[#0A192F] font-bold">
                 Index {benchmarkScore.toFixed(1)} / 100
               </span>
             ) : (
@@ -89,7 +89,7 @@ export const TierProgressSection = ({
           </span>
           <span
             data-testid="tier-points-to-next"
-            className="text-[11px] font-extrabold text-[#007A99] font-metric"
+            className="text-sm font-bold text-[#007A99] font-metric tabular-nums"
           >
             {progress.nextTier
               ? `${progress.pointsToNext.toFixed(1)} pts to ${progress.nextTier}`
@@ -98,7 +98,7 @@ export const TierProgressSection = ({
         </div>
 
         <div
-          className="grid grid-cols-4 gap-1.5"
+          className="grid grid-cols-4 gap-2"
           role="progressbar"
           aria-label={`Tier progress: ${progress.currentTier}`}
           aria-valuemin={0}
@@ -118,7 +118,7 @@ export const TierProgressSection = ({
 
             return (
               <div key={tier.name} className="min-w-0">
-                <div className="h-2 w-full rounded-full bg-slate-100 border border-slate-200/80 overflow-hidden">
+                <div className="h-2.5 w-full rounded-full bg-slate-100 border border-slate-200/80 overflow-hidden">
                   <div
                     style={{ width: `${fillPct}%` }}
                     className={`h-full rounded-full transition-all duration-300 ${
@@ -127,8 +127,8 @@ export const TierProgressSection = ({
                   />
                 </div>
                 <span
-                  className={`mt-1 block text-[10px] font-extrabold uppercase tracking-tight truncate ${
-                    isCurrent ? 'text-[#0A192F]' : isPast ? 'text-slate-700' : 'text-slate-400'
+                  className={`mt-1.5 block text-xs font-bold uppercase tracking-tight truncate ${
+                    isCurrent ? 'text-[#0A192F]' : isPast ? 'text-[#475569]' : 'text-slate-400'
                   }`}
                 >
                   {tier.name}

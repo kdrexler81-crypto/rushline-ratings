@@ -101,46 +101,46 @@ export const HomepageShowcase = ({ collegeCount }) => {
   );
 
   return (
-    <div className="space-y-12 mt-14 mb-8">
+    <div className="space-y-16 md:space-y-20 mt-16 md:mt-20 mb-8">
       {/* BAND 1: THE SPORT IS EXPLODING */}
-      <section className="bg-slate-50 border border-slate-200 rounded-2xl sm:rounded-3xl p-4 sm:p-10">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-8">
+      <section className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-10">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div className="min-w-0">
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
               The Landscape
             </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight leading-tight text-slate-900 font-display mt-1">
+            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight leading-tight text-[#0A192F] font-display mt-1.5">
               Women’s Flag Football Is Exploding. Be Verified.
             </h2>
           </div>
           <button
             type="button"
             onClick={() => navigate('/colleges')}
-            className="self-start md:self-auto inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#007A99] hover:text-slate-900 transition-colors"
+            className="self-start md:self-auto inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
           >
-            Browse College Directory <ArrowRight size={14} />
+            Browse College Directory <ArrowRight size={15} />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
           {stats.map((s) => {
             const Icon = s.icon;
             return (
               <div
                 key={s.label}
-                className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 shadow-2xs flex flex-col justify-between min-w-0"
+                className="bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-2xs flex flex-col justify-between min-w-0"
               >
-                <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center mb-3 sm:mb-4 ${s.bg} ${s.accent}`}>
-                  <Icon size={17} />
+                <div className={`w-11 h-11 rounded-xl border flex items-center justify-center mb-5 ${s.bg} ${s.accent}`}>
+                  <Icon size={19} />
                 </div>
                 <div className="min-w-0">
-                  <div className={`text-2xl sm:text-3xl font-extrabold font-display tracking-tight ${s.accent}`}>
+                  <div className={`text-3xl sm:text-4xl font-bold font-metric tabular-nums tracking-tight ${s.accent}`}>
                     {s.value}
                   </div>
-                  <div className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-tight mt-0.5 break-words">
+                  <div className="text-base font-bold text-[#0A192F] font-display uppercase tracking-tight mt-1.5 break-words">
                     {s.label}
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-1 leading-snug">
+                  <p className="text-sm text-[#475569] font-medium mt-1.5 leading-relaxed">
                     {s.sub}
                   </p>
                 </div>
@@ -151,40 +151,40 @@ export const HomepageShowcase = ({ collegeCount }) => {
       </section>
 
       {/* BAND 2: BUILT DIFFERENT FOR FLAG (6-CARD PUNCHY GRID) */}
-      <section>
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+      <section className="py-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
               Why RushLine Ratings
             </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight text-slate-900 font-display mt-1">
+            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display mt-1.5">
               Built Different for Flag Recruiting
             </h2>
           </div>
           <button
             type="button"
             onClick={() => navigate('/about')}
-            className="self-start md:self-auto inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 hover:text-slate-900 transition-colors"
+            className="self-start md:self-auto inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#475569] hover:text-[#0A192F] transition-colors"
           >
-            See All Features <ArrowRight size={14} />
+            See All Features <ArrowRight size={15} />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
           {FEATURE_CARDS.map((card) => {
             const Icon = card.icon;
             return (
               <div
                 key={card.title}
-                className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 sm:p-6 transition-all shadow-2xs"
+                className="bg-white border border-slate-200/80 hover:border-[#007A99]/50 rounded-2xl p-6 md:p-8 transition-all shadow-2xs"
               >
-                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center mb-4 ${card.color}`}>
-                  <Icon size={18} />
+                <div className={`w-11 h-11 rounded-xl border flex items-center justify-center mb-5 ${card.color}`}>
+                  <Icon size={20} />
                 </div>
-                <h3 className="text-base font-extrabold uppercase tracking-tight text-slate-900 font-display">
+                <h3 className="text-xl font-bold uppercase tracking-tight text-[#0A192F] font-display">
                   {card.title}
                 </h3>
-                <p className="text-xs text-slate-600 font-medium mt-1.5 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#475569] font-normal mt-2 leading-relaxed">
                   {card.desc}
                 </p>
               </div>
@@ -194,43 +194,43 @@ export const HomepageShowcase = ({ collegeCount }) => {
       </section>
 
       {/* BAND 3: 8-STEP PRO GRAPHIC STUDIO TEASER */}
-      <section className="bg-[#0A192F] text-white rounded-2xl sm:rounded-3xl p-4 sm:p-10 border border-[#132F4C] shadow-xl relative overflow-hidden">
+      <section className="bg-[#0A192F] text-white rounded-2xl p-6 md:p-10 border border-slate-700/60 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-[#00E5FF] via-[#007A99] to-[#00E5FF]" />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-5 min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#00E5FF] mb-2">
-              <Sparkles size={13} /> Free Inside Athlete Locker Room
+            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF] mb-2.5">
+              <Sparkles size={14} /> Free Inside Athlete Locker Room
             </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight font-display leading-tight sm:leading-[1.05]">
+            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight font-display leading-tight">
               8 Steps. Zero Design Skills. Pro Graphics.
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mt-3 leading-relaxed">
+            <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-3 leading-relaxed">
               Build commitment announcements, offer graphics, and RushLine Verified profile cards with 1-click AI background removal and a scannable QR code—ready for Instagram and X.
             </p>
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 mt-6">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 mt-6">
               <button
                 type="button"
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                className="min-h-[44px] w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-[#007A99] hover:bg-[#005F77] border border-[#00E5FF]/40 text-xs font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors shadow-md"
+                className="min-h-[46px] w-full sm:w-auto justify-center px-6 py-3 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-sm font-bold uppercase tracking-wider text-[#0A192F] inline-flex items-center gap-2 transition-colors shadow-md"
               >
-                Sign In to Open Studio <ArrowRight size={14} />
+                Sign In to Open Studio <ArrowRight size={15} />
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/about')}
-                className="min-h-[44px] w-full sm:w-auto justify-center px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider text-slate-200 bg-white/10 hover:bg-white/15 border border-white/15 transition-colors text-center"
+                className="min-h-[46px] w-full sm:w-auto justify-center px-6 py-3 rounded-xl text-sm font-bold uppercase tracking-wider text-white bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 transition-colors text-center"
               >
                 How It Works
               </button>
             </div>
           </div>
 
-          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             {GRAPHIC_STEPS.map((label) => (
               <div
                 key={label}
-                className="bg-white/5 border border-white/10 rounded-xl p-3.5 text-xs font-bold text-slate-100 leading-snug"
+                className="bg-[#132F4C]/80 border border-slate-700/60 rounded-2xl p-4 text-sm font-semibold text-white leading-snug"
               >
                 {label}
               </div>

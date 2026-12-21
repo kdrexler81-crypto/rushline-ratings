@@ -38,7 +38,7 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
 
             {/* Top Bleachers / Press Box Zone */}
             <rect x="200" y="14" width="360" height="44" rx="6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.25" />
-            <text x="380" y="32" textAnchor="middle" fill="#475569" fontSize="10" fontWeight="700" fontFamily="IBM Plex Mono, monospace">
+            <text x="380" y="32" textAnchor="middle" fill="#475569" fontSize="10" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
               ELEVATED BLEACHERS / PRESS BOX (8–12 FT+ HEIGHT)
             </text>
 
@@ -54,7 +54,7 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
               fill="#166534"
               fontSize="11"
               fontWeight="800"
-              fontFamily="IBM Plex Mono, monospace"
+              fontFamily="Chakra Petch, Barlow Condensed, monospace"
               transform="rotate(-90 111 190)"
             >
               END ZONE
@@ -69,7 +69,7 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
               fill="#166534"
               fontSize="11"
               fontWeight="800"
-              fontFamily="IBM Plex Mono, monospace"
+              fontFamily="Chakra Petch, Barlow Condensed, monospace"
               transform="rotate(90 609 190)"
             >
               END ZONE
@@ -83,10 +83,10 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
             <line x1="504" y1="88" x2="504" y2="292" stroke="#cbd5e1" strokeWidth="1.25" />
 
             {/* Field Line Labels */}
-            <text x="288" y="284" textAnchor="middle" fill="#64748b" fontSize="9.5" fontWeight="700" fontFamily="IBM Plex Mono, monospace">
+            <text x="288" y="284" textAnchor="middle" fill="#64748b" fontSize="9.5" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
               LOS
             </text>
-            <text x="360" y="284" textAnchor="middle" fill="#475569" fontSize="9.5" fontWeight="700" fontFamily="IBM Plex Mono, monospace">
+            <text x="360" y="284" textAnchor="middle" fill="#475569" fontSize="9.5" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
               MIDFIELD
             </text>
 
@@ -132,7 +132,7 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
 
             {/* Team Bench Obstruction Strip */}
             <rect x="448" y="302" width="136" height="18" rx="4" fill="#fee2e2" stroke="#f43f5e" strokeWidth="1.25" />
-            <text x="516" y="314" textAnchor="middle" fill="#9f1239" fontSize="9" fontWeight="700" fontFamily="IBM Plex Mono, monospace">
+            <text x="516" y="314" textAnchor="middle" fill="#9f1239" fontSize="9" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
               BENCH / SIDELINE PLAYERS
             </text>
 
@@ -149,12 +149,12 @@ export const FilmCameraAngleDiagram = ({ showCaptions = true } = {}) => {
 
             {/* Defensive Players (Slate/Magenta) */}
             <circle cx="332" cy="190" r="5.5" fill="#007A99" />
-            <text x="332" y="179" textAnchor="middle" fill="#9f1239" fontSize="8" fontWeight="700" fontFamily="IBM Plex Mono, monospace">7-YD RUSH</text>
+            <text x="332" y="179" textAnchor="middle" fill="#9f1239" fontSize="8" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">7-YD RUSH</text>
 
             <circle cx="388" cy="126" r="5.5" fill="#0f172a" />
             <circle cx="388" cy="246" r="5.5" fill="#0f172a" />
             <circle cx="468" cy="188" r="5.5" fill="#0f172a" />
-            <text x="468" y="177" textAnchor="middle" fill="#334155" fontSize="8" fontWeight="700" fontFamily="IBM Plex Mono, monospace">SAFETY</text>
+            <text x="468" y="177" textAnchor="middle" fill="#334155" fontSize="8" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">SAFETY</text>
 
             {/* CAMERA MARKER 1 (Recommended): Elevated Midfield */}
             <g>

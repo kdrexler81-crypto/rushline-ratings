@@ -172,34 +172,34 @@ export const CollegeDirectory = ({ onBack }) => {
   }, [COLLEGES_DB, searchTerm, selectedDivision, selectedState, showTargetsOnly, showQuestionnaireOnly, showRecruitingOnly, targetSchools]);
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50/50 text-slate-900 pb-24 animate-in fade-in">
-      {/* HEADER */}
-      <div className="bg-white border-b border-[#B8C4D0]/70 pt-8 pb-16">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#0A192F] pb-24 animate-in fade-in">
+      {/* FULL-BLEED MIDNIGHT NAVY HERO BAND */}
+      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] pt-10 pb-20 md:pt-14 md:pb-24">
         <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 box-border">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <button
               onClick={() => (onBack ? onBack() : navigate('/'))}
-              className="flex items-center gap-2 text-slate-600 hover:text-[#0A192F] transition-colors text-xs font-bold uppercase tracking-wider"
+              className="flex items-center gap-2 text-[#B8C4D0] hover:text-[#00E5FF] transition-colors text-sm font-semibold uppercase tracking-wider"
             >
-              <ArrowLeft size={15} /> Back to Hub
+              <ArrowLeft size={16} /> Back to Hub
             </button>
 
             {hasValidRole && (
               <button
                 onClick={() => setForceBlurPreview(!forceBlurPreview)}
-                className={`text-xs font-bold px-3.5 py-2 rounded-xl border flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`text-sm font-bold px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   forceBlurPreview
-                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]'
-                    : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#0A192F]'
+                    ? 'bg-[#00E5FF] text-[#0A192F] border-[#00E5FF]'
+                    : 'bg-[#132F4C] text-white border-slate-700/60 hover:border-[#00E5FF]'
                 }`}
               >
                 {forceBlurPreview ? (
                   <>
-                    <Eye size={14} /> Exit Guest Preview
+                    <Eye size={15} /> Exit Guest Preview
                   </>
                 ) : (
                   <>
-                    <EyeOff size={14} /> Preview Public Blur
+                    <EyeOff size={15} /> Preview Public Blur
                   </>
                 )}
               </button>
@@ -207,40 +207,40 @@ export const CollegeDirectory = ({ onBack }) => {
           </div>
 
           <div className="max-w-3xl">
-            <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#007A99] flex items-center gap-1.5 mb-2">
-              <GraduationCap size={14} /> National Recruiting Directory
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF] flex items-center gap-2 mb-3">
+              <GraduationCap size={15} /> National Recruiting Directory
             </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0A192F] mb-3 font-display uppercase">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white mb-4 font-display uppercase leading-[1.04]">
               College Women&apos;s Flag Football Database
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              Browse all <span className="font-metric font-bold text-[#0A192F]">{COLLEGES_DB.length > 0 ? COLLEGES_DB.length : '320+'}</span> active and emerging collegiate women&apos;s flag football programs across NCAA, NAIA, and JuCo divisions. Direct coaching staff contact info is visible to signed-in RushLine Ratings families and athletes.
+            <p className="text-[15px] sm:text-base text-[#B8C4D0] leading-relaxed max-w-2xl">
+              Browse all <span className="font-metric font-bold text-white tabular-nums">{COLLEGES_DB.length > 0 ? COLLEGES_DB.length : '320+'}</span> active and emerging collegiate women&apos;s flag football programs across NCAA, NAIA, and JuCo divisions. Direct coaching staff contact info unlocks for signed-in families and athletes.
             </p>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* FILTER BAR */}
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 -mt-8 relative z-10 box-border">
-        <div className="bg-white rounded-2xl p-5 border border-[#B8C4D0] shadow-sm mb-8">
+      {/* FILTER BAR & TRADING-CARD GRID */}
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 -mt-10 relative z-10 box-border">
+        <div className="bg-white rounded-2xl p-6 md:p-8 border border-slate-200/80 shadow-sm mb-10">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
             <div className="md:col-span-5 relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
               <input
                 type="text"
                 placeholder="Search school or state..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-white border border-[#B8C4D0] text-[#0A192F] placeholder-slate-400 rounded-xl pl-11 pr-4 py-3 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-11 pr-4 py-3 text-[15px] font-medium focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               />
             </div>
 
-            <div className="md:col-span-4 flex items-center gap-2">
-              <Filter size={15} className="text-slate-400 shrink-0 hidden sm:block" />
+            <div className="md:col-span-4 flex items-center gap-2.5">
+              <Filter size={16} className="text-slate-400 shrink-0 hidden sm:block" />
               <select
                 value={selectedDivision}
                 onChange={(e) => setSelectedDivision(e.target.value)}
-                className="w-full bg-white border border-[#B8C4D0] rounded-xl px-4 py-3 text-sm font-semibold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {DIVISIONS.map((div) => (
                   <option key={div.value} value={div.value}>{div.label}</option>
@@ -252,7 +252,7 @@ export const CollegeDirectory = ({ onBack }) => {
               <select
                 value={selectedState}
                 onChange={(e) => setSelectedState(e.target.value)}
-                className="w-full bg-white border border-[#B8C4D0] rounded-xl px-4 py-3 text-sm font-semibold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {availableStates.map((st) => (
                   <option key={st} value={st}>{st === 'All' ? 'All States' : st}</option>
@@ -261,58 +261,58 @@ export const CollegeDirectory = ({ onBack }) => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs font-medium text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-5 pt-5 border-t border-slate-200/80 text-sm font-medium text-[#475569]">
             <div className="flex flex-wrap items-center gap-3">
               <span>
-                Showing <span className="font-metric font-bold text-[#0A192F]">{filteredColleges.length}</span> of{' '}
-                <span className="font-metric font-bold text-[#0A192F]">{COLLEGES_DB.length}</span> programs
+                Showing <span className="font-metric font-bold text-[#0A192F] tabular-nums">{filteredColleges.length}</span> of{' '}
+                <span className="font-metric font-bold text-[#0A192F] tabular-nums">{COLLEGES_DB.length}</span> programs
               </span>
 
               {linkedPlayer && (
                 <button
                   type="button"
                   onClick={() => setShowTargetsOnly(!showTargetsOnly)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                     showTargetsOnly
                       ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]'
-                      : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#0A192F]'
+                      : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#0A192F]'
                   }`}
                 >
-                  <Star size={12} className={showTargetsOnly ? 'fill-[#00E5FF] text-[#00E5FF]' : 'text-[#007A99]'} />
-                  My Target Schools (<span className="font-metric">{targetSchools.length}</span>)
+                  <Star size={14} className={showTargetsOnly ? 'fill-[#00E5FF] text-[#00E5FF]' : 'text-[#007A99]'} />
+                  My Target Schools (<span className="font-metric tabular-nums">{targetSchools.length}</span>)
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setShowQuestionnaireOnly(!showQuestionnaireOnly)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   showQuestionnaireOnly
                     ? 'bg-[#0A192F] text-white border-[#00E5FF]'
-                    : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#007A99] hover:text-[#007A99]'
+                    : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#007A99] hover:text-[#007A99]'
                 }`}
               >
-                <ClipboardList size={12} className={showQuestionnaireOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
-                Has Questionnaire (<span className="font-metric">{questionnaireCount}</span>)
+                <ClipboardList size={14} className={showQuestionnaireOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
+                Has Questionnaire (<span className="font-metric tabular-nums">{questionnaireCount}</span>)
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowRecruitingOnly(!showRecruitingOnly)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   showRecruitingOnly
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]'
-                    : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#007A99] hover:text-[#007A99]'
+                    : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#007A99] hover:text-[#007A99]'
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full ${showRecruitingOnly ? 'bg-[#00E5FF]' : 'bg-[#007A99] animate-pulse'}`} />
-                Actively Recruiting (<span className="font-metric">{recruitingCount}</span>)
+                Actively Recruiting (<span className="font-metric tabular-nums">{recruitingCount}</span>)
               </button>
             </div>
 
             {isLocked && (
-              <span className="flex items-center gap-1.5 text-[#007A99] font-semibold">
-                <Lock size={13} /> Sign in via Menu to unlock Coach Names, Phones &amp; Emails
+              <span className="flex items-center gap-2 text-[#007A99] font-semibold text-sm">
+                <Lock size={14} /> Sign in via Menu to unlock Coach Names, Phones &amp; Emails
               </span>
             )}
           </div>
@@ -320,15 +320,15 @@ export const CollegeDirectory = ({ onBack }) => {
 
         {/* VERTICAL TRADING-CARD GRID */}
         {filteredColleges.length === 0 ? (
-          <div className="bg-white rounded-2xl p-12 text-center border border-slate-200">
+          <div className="bg-white rounded-2xl p-12 text-center border border-slate-200/80">
             <Building2 size={36} className="mx-auto text-slate-400 mb-3" />
-            <h3 className="text-lg font-bold text-slate-900 mb-1">No Programs Match Your Filters</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase mb-2">No Programs Match Your Filters</h3>
+            <p className="text-sm text-[#475569]">
               Try clearing your search or switching to All Divisions / All States.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 md:gap-8">
             {filteredColleges.map((school, idx) => (
               <CollegeTradingCard
                 key={school.id || idx}

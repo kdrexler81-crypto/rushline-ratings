@@ -25,7 +25,7 @@ import { isAthleteVerified, getVerifiedEventAttribution } from '../config/verifi
 import { getBestEverMetrics, parsePositiveNumber } from '../utils/bestMetrics';
 import { safeHttpUrl } from '../utils/safeUrl';
 
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 const VALID_TABS = ['database', 'inbox', 'board', 'interested', 'compare'];
 const BOARD_COLUMNS = ['priority', 'interested', 'pass'];
 
@@ -83,16 +83,16 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
            </div>
          </div>
       </td>
-      <td className="p-4 md:p-5 text-center"><span className="font-black text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-100 shadow-sm" style={displayFont}>{best.dnaScore || '-'}</span></td>
-      <td className="p-4 md:p-5 text-center text-xs font-bold text-slate-600">{player.primaryPos} / {player.gradYear}</td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-700">{best.sprint || '-'}</td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-700">{best.shuttle || '-'}</td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-700">{best.mph || '-'}</td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-700">{best.broad || '-'}</td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-700">
+      <td className="p-4 md:p-5 text-center"><span className="font-bold text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-200/80 shadow-xs font-metric tabular-nums">{best.dnaScore || '-'}</span></td>
+      <td className="p-4 md:p-5 text-center text-sm font-bold text-[#0A192F] font-metric tabular-nums">{player.primaryPos} / {player.gradYear}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.sprint || '-'}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.shuttle || '-'}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.mph || '-'}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.broad || '-'}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">
         {best.catching || best.flag ? `${best.catching || '-'} / ${best.flag || '-'}` : '-'}
       </td>
-      <td className="p-4 md:p-5 text-center text-xs font-semibold font-metric text-slate-600">{player.gpa || '-'}</td>
+      <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#475569]">{player.gpa || '-'}</td>
       <td className="p-4 md:p-5 text-center">
          <div className="flex flex-col items-center gap-2 w-full max-w-[100px] mx-auto">
            <button onClick={() => onMessageClick(player)} className="bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full shadow-sm transition-colors">

@@ -53,50 +53,50 @@ export const FourYearTimelineGraphic = ({
   return (
     <div
       data-testid={testId}
-      className="w-full max-w-full min-w-0 bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden"
+      className="w-full max-w-full min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden"
     >
-      <div className="bg-slate-50 border-b border-slate-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="bg-[#F8FAFC] border-b border-slate-200/80 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <span className="block text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-700">
+          <span className="block text-xs font-bold uppercase tracking-[0.16em] text-[#0A192F]">
             4-Year Recruiting Roadmap (Grades 9–12)
           </span>
         </div>
         {showGuideLink ? (
           <Link
             to="/guides/recruiting-timeline"
-            className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#007A99] hover:underline shrink-0"
+            className="inline-flex items-center gap-1.5 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:underline shrink-0"
           >
-            Read Full Timeline Guide <ArrowRight size={13} />
+            Read Full Timeline Guide <ArrowRight size={14} />
           </Link>
         ) : (
-          <span className="font-metric text-[10px] font-bold uppercase tracking-wider text-[#007A99] bg-slate-100 border border-[#B8C4D0] px-2 py-0.5 rounded-md self-start sm:self-auto">
+          <span className="font-metric text-xs font-bold uppercase tracking-wider text-[#007A99] bg-white border border-slate-200/80 px-2.5 py-0.5 rounded-md self-start sm:self-auto">
             At-a-Glance Overview
           </span>
         )}
       </div>
 
-      <div className="p-5 sm:p-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative">
+      <div className="p-6 md:p-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 relative">
           {TIMELINE_STAGES.map((stage, idx) => (
             <div
               key={stage.grade}
-              className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col justify-between min-w-0"
+              className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between min-w-0"
             >
               <div>
-                <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200">
+                <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200/80">
                   <span
-                    className={`font-metric text-xs font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border ${stage.accent}`}
+                    className={`font-metric tabular-nums text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-white border ${stage.accent}`}
                   >
                     0{idx + 1} • {stage.grade}
                   </span>
                 </div>
-                <p className="text-sm font-extrabold text-slate-900">
+                <p className="text-lg font-bold text-[#0A192F] font-display uppercase">
                   {stage.tag}
                 </p>
-                <ul className="mt-2.5 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                <ul className="mt-3 space-y-2 text-sm text-[#475569] leading-relaxed">
                   {stage.bullets.map((bullet) => (
                     <li key={bullet} className="flex items-start gap-2">
-                      <span className="font-metric text-slate-400 select-none">—</span>
+                      <span className="font-metric text-[#007A99] select-none">—</span>
                       <span>{bullet}</span>
                     </li>
                   ))}
@@ -107,15 +107,15 @@ export const FourYearTimelineGraphic = ({
         </div>
 
         {showGuideLink && (
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs text-slate-600">
+          <div className="mt-6 pt-5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-[#475569]">
               Every stage breaks down exact academic, athletic testing, highlight film, and coach outreach steps.
             </p>
             <Link
               to="/guides/recruiting-timeline"
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors shrink-0"
             >
-              Open 4-Year Recruiting Timeline <ArrowRight size={13} />
+              Open 4-Year Recruiting Timeline <ArrowRight size={14} />
             </Link>
           </div>
         )}

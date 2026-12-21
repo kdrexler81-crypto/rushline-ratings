@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 
 const DIVISIONS = [
   'NCAA DI',

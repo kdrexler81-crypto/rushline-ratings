@@ -355,7 +355,7 @@ useEffect(() => {
     if (useCutout && loadedImg && headlineText) {
       ctx.save();
       ctx.fillStyle = isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.05)';
-      ctx.font = '900 220px "Outfit", "Inter", sans-serif';
+      ctx.font = '800 220px "Barlow Condensed", "Chakra Petch", "Inter", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(headlineText.toUpperCase(), W / 2, H * 0.36, W * 0.96);
       ctx.restore();
@@ -469,7 +469,7 @@ useEffect(() => {
       ctx.fillText('RUSHLINE SCORE', W - 151, 80);
 
       ctx.fillStyle = secondaryColor;
-      ctx.font = '800 54px "Outfit", "Inter", sans-serif';
+      ctx.font = '800 54px "Barlow Condensed", "Chakra Petch", "Inter", sans-serif';
       ctx.fillText(String(player.dnaScore), W - 151, 134);
       ctx.restore();
     }
@@ -523,7 +523,7 @@ useEffect(() => {
     // Athlete Name
     cursorY -= 50;
     ctx.fillStyle = textMain;
-    ctx.font = '800 80px "Outfit", "Inter", sans-serif';
+    ctx.font = '800 80px "Barlow Condensed", "Chakra Petch", "Inter", sans-serif';
     ctx.fillText((athleteName || 'ATHLETE NAME').toUpperCase(), padX, cursorY, textMaxWidth);
 
     // Accent Divider
@@ -537,7 +537,7 @@ useEffect(() => {
     if (displaySchool) {
       cursorY -= 30;
       ctx.fillStyle = textMain;
-      ctx.font = '800 58px "Outfit", "Inter", sans-serif';
+      ctx.font = '800 58px "Barlow Condensed", "Chakra Petch", "Inter", sans-serif';
       ctx.fillText(displaySchool.toUpperCase(), padX, cursorY, textMaxWidth);
     }
 
@@ -545,7 +545,7 @@ useEffect(() => {
     if (headlineText) {
       cursorY -= 72;
       ctx.fillStyle = primaryColor;
-      ctx.font = '800 116px "Outfit", "Inter", sans-serif';
+      ctx.font = '800 116px "Barlow Condensed", "Chakra Petch", "Inter", sans-serif';
       ctx.fillText(headlineText.toUpperCase(), padX, cursorY, textMaxWidth);
     }
 

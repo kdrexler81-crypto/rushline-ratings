@@ -132,12 +132,12 @@ export const AwardsSection = ({ player, db, appId, canEdit = false, embeddedInMo
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-5">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-        <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-          <Award className="text-[#007A99]" size={17} /> Awards &amp; Accolades
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 md:p-8 space-y-5">
+      <div className="flex items-center justify-between border-b border-slate-200/80 pb-4">
+        <h3 className="text-lg font-bold text-[#0A192F] font-display uppercase tracking-tight flex items-center gap-2">
+          <Award className="text-[#007A99]" size={18} /> Awards &amp; Accolades
         </h3>
-        <span className="text-[11px] font-bold text-slate-400 uppercase">
+        <span className="text-xs font-bold text-[#475569] uppercase font-metric tabular-nums">
           {awards.length} {awards.length === 1 ? 'Honor' : 'Honors'}
         </span>
       </div>

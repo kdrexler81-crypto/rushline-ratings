@@ -214,20 +214,20 @@ export const SeasonStatsSection = ({
 
   // --- PUBLIC PROFILE DISPLAY VIEW ---
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-        <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-          <BarChart3 className="text-[#007A99]" size={17} /> In-Season &amp; Career Stats
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 md:p-8 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
+        <h3 className="text-lg font-bold text-[#0A192F] font-display uppercase tracking-tight flex items-center gap-2">
+          <BarChart3 className="text-[#007A99]" size={18} /> In-Season &amp; Career Stats
         </h3>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#F8FAFC] border border-slate-200/80 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setSelectedView('career')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
               selectedView === 'career'
-                ? 'bg-slate-900 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0A192F] text-white shadow-sm'
+                : 'text-[#475569] hover:text-[#0A192F]'
             }`}
           >
             Career ({availableYears.length} {availableYears.length === 1 ? 'Yr' : 'Yrs'})
@@ -237,10 +237,10 @@ export const SeasonStatsSection = ({
               key={yr}
               type="button"
               onClick={() => setSelectedView(yr)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold font-metric tabular-nums uppercase tracking-wider transition-all ${
                 selectedView === yr
                   ? 'bg-[#0A192F] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-[#475569] hover:text-[#0A192F]'
               }`}
             >
               {yr}
@@ -251,9 +251,9 @@ export const SeasonStatsSection = ({
 
       <div className="space-y-4">
         {selectedView !== 'career' && safeHttpUrl(activeStats.sourceUrl) && (
-          <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200/80">
+          <div className="flex items-center justify-between text-xs font-bold text-[#475569] bg-[#F8FAFC] px-4 py-2.5 rounded-xl border border-slate-200/80">
             <span>
-              Season: <strong className="text-slate-900">{selectedView}</strong>
+              Season: <strong className="text-[#0A192F] font-metric tabular-nums">{selectedView}</strong>
               {activeStats.team ? ` • ${activeStats.team}` : ''}
             </span>
             <a
@@ -262,12 +262,12 @@ export const SeasonStatsSection = ({
               rel="noopener noreferrer"
               className="text-[#007A99] hover:underline flex items-center gap-1"
             >
-              Source: {activeStats.source || 'Link'} <ExternalLink size={11} />
+              Source: {activeStats.source || 'Link'} <ExternalLink size={12} />
             </a>
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
           {[
             { label: 'Games', val: activeStats.gp },
             { label: 'Pass Yds', val: activeStats.passYds },
@@ -282,11 +282,11 @@ export const SeasonStatsSection = ({
             { label: 'Sacks', val: activeStats.sacks },
             { label: 'Def INT / PBU', val: `${activeStats.defInt} / ${activeStats.pbu}` },
           ].map((item) => (
-            <div key={item.label} className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-center">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+            <div key={item.label} className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#475569] block">
                 {item.label}
               </span>
-              <span className="text-lg font-bold text-slate-900 font-metric mt-0.5 block">
+              <span className="text-xl font-bold text-[#0A192F] font-metric tabular-nums mt-1 block">
                 {item.val}
               </span>
             </div>

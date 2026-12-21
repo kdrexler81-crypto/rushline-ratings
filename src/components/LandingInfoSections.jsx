@@ -63,15 +63,15 @@ export const LandingInfoSections = ({ colleges = [] }) => {
   }, [colleges]);
 
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-3.5 sm:px-6 pb-8 sm:pb-12 pt-2 sm:pt-4 overflow-x-clip box-border">
+    <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-12 md:py-16 overflow-x-clip box-border">
       {/* 1. RECENTLY ADDED COLLEGE PROGRAMS */}
-      <section className="space-y-5 sm:space-y-6">
+      <section className="space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="min-w-0">
-            <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#007A99] flex items-center gap-1.5">
-              <GraduationCap size={14} /> National Program Directory
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99] flex items-center gap-2">
+              <GraduationCap size={15} /> National Program Directory
             </span>
-            <h2 className="text-2xl sm:text-5xl font-extrabold tracking-tight leading-tight text-slate-900 mt-1.5">
+            <h2 className="text-3xl sm:text-5xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase mt-2">
               Recently Added College Programs
             </h2>
           </div>
@@ -79,13 +79,13 @@ export const LandingInfoSections = ({ colleges = [] }) => {
           <button
             type="button"
             onClick={() => navigate('/colleges')}
-            className="min-h-[44px] w-full sm:w-auto justify-center inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] px-5 py-3 rounded-xl transition-colors shadow-xs self-stretch sm:self-auto"
+            className="min-h-[46px] w-full sm:w-auto justify-center inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] px-6 py-3 rounded-xl transition-colors shadow-xs self-stretch sm:self-auto"
           >
-            Browse All <span className="font-metric">{colleges.length > 0 ? colleges.length : '320+'}</span> Schools <ArrowRight size={14} />
+            Browse All <span className="font-metric tabular-nums">{colleges.length > 0 ? colleges.length : '320+'}</span> Schools <ArrowRight size={15} />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
           {newestColleges.map((school, idx) => (
             <CollegeTradingCard
               key={school.id || `${school.name}-${idx}`}

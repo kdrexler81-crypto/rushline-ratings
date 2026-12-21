@@ -6,7 +6,7 @@ import { useApp } from '../context/AppContext';
 import { RushLineWordmark } from '../components/BrandMark';
 import { getPlayerProfileUrl } from '../config/site';
 
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 
 export const RosterPage = ({ onSelect, onBack }) => {
   // Grab players directly from Context!

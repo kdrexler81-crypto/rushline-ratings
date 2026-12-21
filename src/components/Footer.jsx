@@ -89,8 +89,8 @@ export const Footer = () => {
 
   return (
     <>
-      <footer className="w-full max-w-full overflow-x-clip bg-[#0A192F] text-[#B8C4D0] border-t border-[#132F4C] mt-16 print:hidden">
-        <div className="max-w-[1600px] mx-auto px-4 py-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+      <footer className="w-full max-w-full overflow-x-clip bg-[#0A192F] text-[#B8C4D0] border-t border-slate-700/60 mt-16 print:hidden">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Column 1: Brand */}
           <div className="space-y-3">
             <Link
@@ -112,13 +112,13 @@ export const Footer = () => {
                 {BRAND_ATTRIBUTION}
               </span>
             </Link>
-            <p className="text-xs text-[#B8C4D0] leading-relaxed pt-1">
+            <p className="text-sm text-[#B8C4D0] leading-relaxed pt-1">
               Verified clinic metrics, national prospect rankings, and a live college directory built for women&apos;s flag football.
             </p>
-            <p className="flex items-center gap-2 text-xs font-semibold text-[#B8C4D0] pt-1">
-              <MapPin size={14} className="text-[#00E5FF]" /> National Rankings • HQ in Northern NJ
+            <p className="flex items-center gap-2 text-sm font-semibold text-[#B8C4D0] pt-1">
+              <MapPin size={15} className="text-[#00E5FF]" /> National Rankings • HQ in Northern NJ
             </p>
-            <p className="text-[11px] text-[#B8C4D0] pt-1">
+            <p className="text-xs text-[#B8C4D0] pt-1">
               Local NJ clinics &amp; leagues:{' '}
               <a
                 href="https://www.dnaflagfootball.com"
@@ -133,10 +133,10 @@ export const Footer = () => {
 
           {/* Column 2: Explore & Policies */}
           <div className="space-y-4">
-            <h4 className="text-[11px] font-black uppercase tracking-widest text-white">
+            <h4 className="text-xs font-bold uppercase tracking-widest text-white font-display">
               Links & Policies
             </h4>
-            <ul className="space-y-2 text-xs font-semibold text-[#B8C4D0]">
+            <ul className="space-y-2.5 text-sm font-medium text-[#B8C4D0]">
               <li>
                 <button onClick={() => navigate('/')} className="hover:text-white transition-colors">
                   Prospect Leaderboard
@@ -191,11 +191,11 @@ export const Footer = () => {
           </div>
 
           {/* Column 3: Weekly Roundup / Mailing List */}
-          <div className="space-y-3">
-            <h4 className="text-[11px] font-black uppercase tracking-widest text-white">
+          <div className="space-y-3.5">
+            <h4 className="text-xs font-bold uppercase tracking-widest text-white font-display">
               Weekly Flag Briefing
             </h4>
-            <p className="text-xs text-[#B8C4D0] leading-relaxed">
+            <p className="text-sm text-[#B8C4D0] leading-relaxed">
               Weekly women's flag football news, clinic dates, and new college programs. Unsubscribe anytime.
             </p>
 
@@ -237,13 +237,13 @@ export const Footer = () => {
                     setEmail(e.target.value);
                     if (briefingError) setBriefingError('');
                   }}
-                  className="w-full bg-[#132F4C] border border-[#B8C4D0]/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white placeholder:text-[#B8C4D0]/70 focus:outline-none focus:border-[#00E5FF] disabled:opacity-60"
+                  className="w-full bg-[#132F4C] border border-slate-700/60 rounded-xl px-4 py-3 text-sm font-medium text-white placeholder:text-[#B8C4D0]/70 focus:outline-none focus:border-[#00E5FF] disabled:opacity-60"
                 />
                 <button
                   type="submit"
                   disabled={submittingBriefing}
                   data-testid="footer-briefing-submit"
-                  className="w-full py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#132F4C] hover:bg-[#007A99] border border-[#00E5FF]/50 flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-60"
+                  className="w-full min-h-[44px] py-2.5 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] flex items-center justify-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] disabled:opacity-60"
                 >
                   {submittingBriefing ? (
                     'Subscribing...'

@@ -26,7 +26,7 @@ import { TierProgressSection } from '../components/TierProgressSection';
 import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 
 const REGION_GROUPS = {
   Northeast: ['NJ', 'NY', 'PA', 'CT', 'MA', 'DE', 'MD', 'RI', 'VT', 'NH', 'ME', 'DC'],

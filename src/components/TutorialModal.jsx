@@ -28,7 +28,7 @@ import {
   Flag,
 } from 'lucide-react';
 
-const displayFont = { fontFamily: "'Outfit', sans-serif" };
+const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
 
 const SPOTLIGHT_PADDING = 6;
 const TOOLTIP_GAP = 16;

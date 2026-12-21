@@ -469,20 +469,20 @@ export const SignupPage = ({ onOpenLogin }) => {
   const RoleIcon = roleMeta.icon;
 
   return (
-    <div className="w-full max-w-full overflow-x-clip py-6 sm:py-10 px-3.5 sm:px-6">
+    <div className="w-full max-w-full overflow-x-clip py-12 md:py-16 px-4 sm:px-6 bg-[#F8FAFC]">
       <div className="max-w-2xl mx-auto">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xl overflow-hidden">
           {/* Midnight Navy Brand Header */}
-          <div className="bg-[#0A192F] px-5 py-6 sm:px-8 sm:py-7 border-b-2 border-[#00E5FF]">
+          <div className="bg-[#0A192F] p-6 md:p-8 border-b-2 border-[#00E5FF]">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
                 <div className="mb-3">
                   <RushLineWordmark theme="dark" size="sm" showAttribution={true} />
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white uppercase tracking-tight font-display">
+                <h1 className="text-3xl sm:text-4xl font-bold text-white uppercase tracking-tight font-display">
                   {roleMeta.title}
                 </h1>
-                <p className="text-xs sm:text-sm text-[#B8C4D0] mt-1 leading-relaxed max-w-xl">
+                <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-1.5 leading-relaxed max-w-xl">
                   {roleMeta.subtitle}
                 </p>
               </div>
@@ -492,7 +492,7 @@ export const SignupPage = ({ onOpenLogin }) => {
             </div>
           </div>
 
-          <div className="p-5 sm:p-8 space-y-6">
+          <div className="p-6 md:p-8 space-y-6">
             {/* Role Selector Tabs */}
             <div
               role="tablist"

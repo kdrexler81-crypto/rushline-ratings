@@ -893,7 +893,7 @@ export const AdminPanel = ({ onBack }) => {
          </button>
       </div>
 
-      <div className="bg-white border border-[#B8C4D0] rounded-2xl shadow-xs p-6 sm:p-10">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-6 md:p-10">
         {activeTab === 'athlete' && (
            <div className="animate-in fade-in slide-in-from-left-4">
               
@@ -1016,8 +1016,7 @@ export const AdminPanel = ({ onBack }) => {
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span
-                                    className="text-sm font-bold text-slate-900 truncate"
-                                    style={{ fontFamily: "'Outfit', sans-serif" }}
+                                    className="text-sm font-bold text-[#0A192F] font-display uppercase truncate"
                                   >
                                     {p.name}
                                   </span>

@@ -1038,30 +1038,30 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                   </div>
                 )}
 
-                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 break-words">
+                <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#0A192F] font-display uppercase break-words leading-none">
                   {player.name}
                 </h1>
 
                 {/* Compact Vitals Strip (PG Style) */}
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5 mt-2.5 text-xs font-semibold text-slate-600">
-                  <span className="flex items-center gap-1 text-slate-900 font-bold">
-                    <Trophy size={13} className="text-[#007A99]" />
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-2 mt-3 text-sm font-semibold text-[#475569]">
+                  <span className="flex items-center gap-1.5 text-[#0A192F] font-bold">
+                    <Trophy size={14} className="text-[#007A99]" />
                     {player.primaryPos || 'ATH'}{player.secondaryPos ? ` / ${player.secondaryPos}` : ''}
                   </span>
                   <span className="text-slate-300">|</span>
-                  <span className="flex items-center gap-1 font-metric">
-                    <GraduationCap size={13} className="text-slate-400" />
+                  <span className="flex items-center gap-1.5 font-metric tabular-nums">
+                    <GraduationCap size={14} className="text-slate-400" />
                     Class of {player.gradYear || 'N/A'}
                   </span>
                   <span className="text-slate-300">|</span>
-                  <span className="flex items-center gap-1">
-                    <MapPin size={13} className="text-emerald-600" />
+                  <span className="flex items-center gap-1.5">
+                    <MapPin size={14} className="text-emerald-600" />
                     {player.city ? `${player.city}, ` : ''}{player.state || 'N/A'}
                   </span>
                   {(player.height || player.weight) && (
                     <>
                       <span className="text-slate-300">|</span>
-                      <span className="font-metric">
+                      <span className="font-metric tabular-nums">
                         {player.height || '—'}{player.weight ? ` • ${player.weight} lbs` : ''}
                       </span>
                     </>
@@ -1069,56 +1069,56 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                   {player.gpa && (
                     <>
                       <span className="text-slate-300">|</span>
-                      <span className="font-metric text-slate-900 font-bold">GPA {player.gpa}</span>
+                      <span className="font-metric tabular-nums text-[#0A192F] font-bold">GPA {player.gpa}</span>
                     </>
                   )}
                 </div>
 
                 {(player.dnaTeam && player.dnaTeam !== 'None') || player.externalClub ? (
-                  <p className="text-[11px] font-semibold text-slate-500 mt-2">
-                    Club: <span className="text-slate-800">{[player.dnaTeam !== 'None' ? player.dnaTeam : null, player.externalClub].filter(Boolean).join(' • ')}</span>
+                  <p className="text-xs font-semibold text-[#475569] mt-2">
+                    Club: <span className="text-[#0A192F]">{[player.dnaTeam !== 'None' ? player.dnaTeam : null, player.externalClub].filter(Boolean).join(' • ')}</span>
                   </p>
                 ) : null}
               </div>
             </div>
 
             {/* Right: RushLine Score + National & State Rank Boxes */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full lg:w-auto lg:shrink-0 min-w-0">
+            <div className="grid grid-cols-3 gap-3 w-full lg:w-auto lg:shrink-0 min-w-0">
               {/* RushLine Score Box */}
-              <div className="bg-[#0A192F] border border-[#132F4C] rounded-xl px-2 sm:px-4 py-3 text-center min-w-0 lg:min-w-[115px] overflow-hidden shadow-xs">
-                <span className="block text-[9px] font-extrabold text-[#B8C4D0] uppercase tracking-wider truncate">
+              <div className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] overflow-hidden shadow-xs">
+                <span className="block text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wider truncate">
                   {isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-extrabold text-[#00E5FF] font-metric leading-tight mt-0.5">
+                <span className="block text-2xl sm:text-3xl font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5">
                   {bestMetrics.dnaScore || player.dnaScore || '0.0'}
                 </span>
-                <span className="block text-[9px] font-bold text-[#B8C4D0] truncate max-w-full sm:max-w-[120px] mx-auto mt-0.5" title={tierLabel}>
+                <span className="block text-[11px] font-semibold text-[#B8C4D0] truncate max-w-full sm:max-w-[120px] mx-auto mt-0.5" title={tierLabel}>
                   {tierLabel}
                 </span>
               </div>
 
               {/* National / Division Rank Box */}
-              <div className="bg-slate-50 border border-[#B8C4D0] rounded-xl px-2 sm:px-4 py-3 text-center min-w-0 lg:min-w-[105px] overflow-hidden">
-                <span className="block text-[9px] font-extrabold text-slate-500 uppercase tracking-wider truncate">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[115px] overflow-hidden">
+                <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider truncate">
                   {isMS ? 'MS National' : 'National Rank'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-extrabold text-[#0A192F] font-metric leading-tight mt-0.5">
+                <span className="block text-2xl sm:text-3xl font-bold text-[#0A192F] font-metric tabular-nums leading-tight mt-0.5">
                   {nationalRank ? `#${nationalRank}` : '—'}
                 </span>
-                <span className="block text-[9px] font-semibold text-slate-500 mt-0.5 truncate">
+                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 truncate">
                   {divisionCount > 0 ? `of ${divisionCount}` : 'Unranked'}
                 </span>
               </div>
 
               {/* State Rank Box */}
-              <div className="bg-slate-50 border border-[#B8C4D0] rounded-xl px-2 sm:px-4 py-3 text-center min-w-0 lg:min-w-[105px] overflow-hidden">
-                <span className="block text-[9px] font-extrabold text-slate-500 uppercase tracking-wider truncate">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[115px] overflow-hidden">
+                <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider truncate">
                   {player.state ? `${player.state} Rank` : 'State Rank'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-extrabold text-[#007A99] font-metric leading-tight mt-0.5">
+                <span className="block text-2xl sm:text-3xl font-bold text-[#007A99] font-metric tabular-nums leading-tight mt-0.5">
                   {stateRank ? `#${stateRank}` : '—'}
                 </span>
-                <span className="block text-[9px] font-semibold text-slate-500 mt-0.5 truncate">
+                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 truncate">
                   {stateCount > 0 ? `of ${stateCount}` : '—'}
                 </span>
               </div>
@@ -1152,20 +1152,20 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
       </div>
 
       {/* 2. TABBED BODY CONTENT */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-6 space-y-6">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-8 space-y-8">
         {/* UNLOCKED COACH PREVIEW BANNER (For Guests on Overview or Film) */}
         {isLocked && (activeTab === 'overview' || activeTab === 'film') && (
-          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
+          <div className="bg-white rounded-2xl p-6 md:p-8 border border-slate-200/80 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-200/80">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  <PlayCircle size={13} /> College Coach Preview
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[#007A99]">
+                  <PlayCircle size={14} /> College Coach Preview
                 </span>
-                <h2 className="text-lg font-extrabold text-slate-900">
+                <h2 className="text-2xl font-bold text-[#0A192F] font-display uppercase mt-0.5">
                   Highlight Film &amp; Academic Snapshot
                 </h2>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="text-xs font-bold uppercase tracking-wider px-3.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 No Login Required to Watch Film
               </span>
             </div>

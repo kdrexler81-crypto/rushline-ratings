@@ -25,7 +25,7 @@ export class ErrorBoundary extends React.Component {
             <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-rose-100">
               <AlertTriangle className="text-rose-500 w-8 h-8" />
             </div>
-            <h2 className="text-2xl font-extrabold text-slate-900 uppercase tracking-tight mb-2" style={{ fontFamily: "'Outfit', sans-serif" }}>Component Error</h2>
+            <h2 className="text-2xl font-bold text-[#0A192F] font-display uppercase tracking-tight mb-2">Component Error</h2>
             <p className="text-slate-500 text-[11px] font-bold uppercase tracking-widest mb-8 leading-relaxed">
               We caught a rogue error before it could break the platform. Please reload the app.
             </p>

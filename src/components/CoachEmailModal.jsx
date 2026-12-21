@@ -69,14 +69,14 @@ export const CoachEmailModal = ({ college, athlete, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-white border border-[#B8C4D0] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
-        <div className="bg-[#0A192F] text-white p-6 flex justify-between items-center border-b border-[#132F4C]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-sm p-4 animate-in fade-in">
+      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+        <div className="bg-[#0A192F] text-white p-6 md:p-7 flex justify-between items-center border-b border-slate-700/60">
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#00E5FF]">
+            <span className="text-xs font-bold uppercase tracking-widest text-[#00E5FF]">
               Outbound Recruiting Engine
             </span>
-            <h3 className="text-xl font-extrabold uppercase tracking-tight mt-0.5 font-display">
+            <h3 className="text-2xl font-bold uppercase tracking-tight mt-1 font-display">
               Email {college.name}
             </h3>
           </div>
@@ -89,66 +89,66 @@ export const CoachEmailModal = ({ college, athlete, onClose }) => {
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
-          <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+        <div className="p-6 md:p-8 space-y-6">
+          <p className="text-sm font-medium text-[#475569] leading-relaxed">
             Choose how you want to send your pre-written recruiting pitch to{' '}
             <span className="font-bold text-[#0A192F]">Coach {college.coach || 'Recruiting Staff'}</span> ({to}):
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <button
               type="button"
               onClick={() => launchEmailClient('gmail')}
-              className="bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-[#B8C4D0] hover:border-[#0A192F] font-bold py-3.5 px-4 rounded-xl uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+              className="min-h-[44px] bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200/80 hover:border-[#0A192F] font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-sm flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
             >
-              <Mail size={16} /> Open in Gmail (Web)
+              <Mail size={16} /> Open in Gmail
             </button>
 
             <button
               type="button"
               onClick={() => launchEmailClient('outlook')}
-              className="bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-[#B8C4D0] hover:border-[#0A192F] font-bold py-3.5 px-4 rounded-xl uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+              className="min-h-[44px] bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200/80 hover:border-[#0A192F] font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-sm flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
             >
-              <Mail size={16} /> Open in Outlook (Web)
+              <Mail size={16} /> Open in Outlook
             </button>
 
             <button
               type="button"
               onClick={() => launchEmailClient('yahoo')}
-              className="bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-[#B8C4D0] hover:border-[#0A192F] font-bold py-3.5 px-4 rounded-xl uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+              className="min-h-[44px] bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200/80 hover:border-[#0A192F] font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-sm flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
             >
-              <Mail size={16} /> Open in Yahoo (Web)
+              <Mail size={16} /> Open in Yahoo
             </button>
 
             <button
               type="button"
               onClick={() => launchEmailClient('default')}
-              className="bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-[#B8C4D0] hover:border-[#0A192F] font-bold py-3.5 px-4 rounded-xl uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+              className="min-h-[44px] bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200/80 hover:border-[#0A192F] font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-sm flex items-center justify-center gap-2 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
             >
-              <ExternalLink size={16} /> Apple / Phone Mail App
+              <ExternalLink size={16} /> Apple / Phone Mail
             </button>
           </div>
 
-          <div className="bg-slate-50 border border-[#B8C4D0] rounded-2xl p-4">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+          <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-5">
+            <div className="flex justify-between items-center mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#475569]">
                 Or Copy &amp; Paste Manually
               </span>
               <button
                 type="button"
                 onClick={handleCopyAll}
-                className="text-[10px] font-bold uppercase tracking-wider bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] px-3 py-1 rounded-full transition-colors flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                className="text-xs font-bold uppercase tracking-wider bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] px-3.5 py-1.5 rounded-full transition-colors flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
               >
-                {copied ? <><Check size={12} /> Copied!</> : 'Copy Full Email'}
+                {copied ? <><Check size={13} /> Copied!</> : 'Copy Full Email'}
               </button>
             </div>
-            <p className="text-[11px] font-bold text-slate-700 truncate mb-1">
-              To: <span className="font-medium text-slate-600">{to}</span>
+            <p className="text-sm font-bold text-[#0A192F] truncate mb-1">
+              To: <span className="font-medium text-[#475569]">{to}</span>
             </p>
-            <p className="text-[11px] font-bold text-slate-700 truncate mb-2">
-              Subject: <span className="font-medium text-slate-600">{subject}</span>
+            <p className="text-sm font-bold text-[#0A192F] truncate mb-3">
+              Subject: <span className="font-medium text-[#475569]">{subject}</span>
             </p>
-            <pre className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-xl p-3 max-h-36 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed">
+            <pre className="text-sm text-[#475569] bg-white border border-slate-200/80 rounded-xl p-4 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed">
               {body}
             </pre>
           </div>

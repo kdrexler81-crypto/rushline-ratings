@@ -64,19 +64,19 @@ export const HeroSlideshow = () => {
         </p>
 
         {/* Primary Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-3.5 mt-4 sm:mt-5 w-full max-w-xs sm:max-w-none sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 mt-4 sm:mt-5 w-full max-w-xs sm:max-w-none sm:w-auto">
           <Link
             to="/signup?role=athlete"
             data-testid="hero-cta-signup"
-            className="min-h-[44px] w-full sm:w-auto justify-center px-6 py-2.5 sm:py-3 rounded-xl bg-[#007A99] hover:bg-[#005F77] border border-[#00E5FF]/70 text-xs font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+            className="min-h-[44px] w-full sm:w-auto justify-center px-6 py-2.5 sm:py-3 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-sm font-bold uppercase tracking-wider text-[#0A192F] inline-flex items-center gap-2 transition-colors shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
           >
-            Create Free Profile <ArrowRight size={14} aria-hidden="true" />
+            Create Free Profile <ArrowRight size={15} aria-hidden="true" />
           </Link>
 
           <Link
             to="/colleges"
             data-testid="hero-cta-colleges"
-            className="min-h-[44px] w-full sm:w-auto justify-center px-6 py-2.5 sm:py-3 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/25 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+            className="min-h-[44px] w-full sm:w-auto justify-center px-6 py-2.5 sm:py-3 rounded-xl bg-[#132F4C]/90 hover:bg-[#132F4C] backdrop-blur-md border border-slate-700/60 hover:border-[#00E5FF]/60 text-white text-sm font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
           >
             Browse 320+ Colleges
           </Link>
@@ -85,7 +85,7 @@ export const HeroSlideshow = () => {
         {/* Compact Verification Microcopy */}
         <p
           data-testid="hero-cta-subcopy"
-          className="mt-2.5 text-[11px] sm:text-xs font-medium text-[#B8C4D0] max-w-md leading-snug"
+          className="mt-2.5 text-xs sm:text-sm font-medium text-[#B8C4D0] max-w-md leading-snug"
         >
           Free Athlete Submitted profiles live today &middot; Earn RushLine Verified status at any combine
         </p>
