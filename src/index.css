@@ -2,8 +2,8 @@
 
 @theme {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-numeric: 'Chakra Petch', 'Barlow Condensed', ui-monospace, SFMono-Regular, monospace;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-numeric: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --color-rl-navy: #0A192F;
   --color-rl-navy-deep: #06101F;
   --color-rl-slate: #132F4C;
@@ -71,8 +71,8 @@
   h1,
   h2,
   h3 {
-    font-family: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    letter-spacing: -0.01em;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.025em;
   }
 }
 
@@ -90,11 +90,12 @@ time {
 
 .font-metric,
 .font-numeric {
-  font-family: 'Chakra Petch', 'Barlow Condensed', ui-monospace, SFMono-Regular, monospace;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .font-display {
-  font-family: 'Barlow Condensed', 'Chakra Petch', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.025em;
 }
 
 /* RushLine Range Sliders (RecruiterPortal filters) */

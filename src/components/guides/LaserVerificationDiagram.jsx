@@ -33,7 +33,7 @@ export const LaserVerificationDiagram = () => {
             {/* Step 1: Start Line Laser Gate */}
             <g>
               <rect x="18" y="34" width="124" height="162" rx="8" fill="#F1F5F9" stroke="#00E5FF" strokeWidth="1.5" />
-              <text x="80" y="55" textAnchor="middle" fill="#0A192F" fontSize="9.5" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="80" y="55" textAnchor="middle" fill="#0A192F" fontSize="9.5" fontWeight="800" fontFamily="Inter, sans-serif">
                 STEP 01
               </text>
               <text x="80" y="72" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="800" fontFamily="Inter, sans-serif">
@@ -55,7 +55,7 @@ export const LaserVerificationDiagram = () => {
               <text x="80" y="157" textAnchor="middle" fill="#475569" fontSize="9" fontWeight="600" fontFamily="Inter, sans-serif">
                 first movement
               </text>
-              <text x="80" y="178" textAnchor="middle" fill="#007A99" fontSize="9" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="80" y="178" textAnchor="middle" fill="#007A99" fontSize="9" fontWeight="700" fontFamily="Inter, sans-serif">
                 0.00s START
               </text>
             </g>
@@ -67,7 +67,7 @@ export const LaserVerificationDiagram = () => {
             {/* Step 2: Timing Corridor + 10m Fly Speed Trap */}
             <g>
               <rect x="180" y="34" width="222" height="162" rx="8" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
-              <text x="291" y="55" textAnchor="middle" fill="#475569" fontSize="9.5" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="291" y="55" textAnchor="middle" fill="#475569" fontSize="9.5" fontWeight="800" fontFamily="Inter, sans-serif">
                 STEP 02 • TIMING CORRIDOR
               </text>
               <text x="291" y="72" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="800" fontFamily="Inter, sans-serif">
@@ -80,7 +80,7 @@ export const LaserVerificationDiagram = () => {
 
               {/* 10m Fly Speed Trap Callout */}
               <rect x="200" y="114" width="182" height="68" rx="6" fill="#ffffff" stroke="#007A99" strokeWidth="1.5" strokeDasharray="4 3" />
-              <text x="291" y="132" textAnchor="middle" fill="#be123c" fontSize="9" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="291" y="132" textAnchor="middle" fill="#be123c" fontSize="9" fontWeight="800" fontFamily="Inter, sans-serif">
                 10M FLY SPEED TRAP
               </text>
               <text x="291" y="148" textAnchor="middle" fill="#0f172a" fontSize="10.5" fontWeight="800" fontFamily="Inter, sans-serif">
@@ -101,7 +101,7 @@ export const LaserVerificationDiagram = () => {
             {/* Step 3: Finish Laser Gate */}
             <g>
               <rect x="440" y="34" width="124" height="162" rx="8" fill="#F1F5F9" stroke="#00E5FF" strokeWidth="1.5" />
-              <text x="502" y="55" textAnchor="middle" fill="#0A192F" fontSize="9.5" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="502" y="55" textAnchor="middle" fill="#0A192F" fontSize="9.5" fontWeight="800" fontFamily="Inter, sans-serif">
                 STEP 03
               </text>
               <text x="502" y="72" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="800" fontFamily="Inter, sans-serif">
@@ -123,7 +123,7 @@ export const LaserVerificationDiagram = () => {
               <text x="502" y="157" textAnchor="middle" fill="#475569" fontSize="9" fontWeight="600" fontFamily="Inter, sans-serif">
                 Zero thumb delay
               </text>
-              <text x="502" y="178" textAnchor="middle" fill="#007A99" fontSize="9" fontWeight="700" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="502" y="178" textAnchor="middle" fill="#007A99" fontSize="9" fontWeight="700" fontFamily="Inter, sans-serif">
                 EXACT 0.01s
               </text>
             </g>
@@ -135,7 +135,7 @@ export const LaserVerificationDiagram = () => {
             {/* Step 4: Audited Database & Verified Badge */}
             <g>
               <rect x="602" y="34" width="140" height="162" rx="8" fill="#ecfdf5" stroke="#6ee7b7" strokeWidth="1.5" />
-              <text x="672" y="55" textAnchor="middle" fill="#065f46" fontSize="9.5" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="672" y="55" textAnchor="middle" fill="#065f46" fontSize="9.5" fontWeight="800" fontFamily="Inter, sans-serif">
                 STEP 04
               </text>
               <text x="672" y="72" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="800" fontFamily="Inter, sans-serif">
@@ -155,7 +155,7 @@ export const LaserVerificationDiagram = () => {
               <text x="672" y="159" textAnchor="middle" fill="#047857" fontSize="9" fontWeight="600" fontFamily="Inter, sans-serif">
                 Event timestamped
               </text>
-              <text x="672" y="178" textAnchor="middle" fill="#065f46" fontSize="9" fontWeight="800" fontFamily="Chakra Petch, Barlow Condensed, monospace">
+              <text x="672" y="178" textAnchor="middle" fill="#065f46" fontSize="9" fontWeight="800" fontFamily="Inter, sans-serif">
                 VERIFIED BADGE
               </text>
             </g>

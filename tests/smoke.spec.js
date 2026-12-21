@@ -37,9 +37,11 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText(/RushLine Ratings/i).first()).toBeVisible();
-    await expect(page.getByText(/National Leaderboard/i).first()).toBeVisible();
+    await expect(page.getByTestId('live-on-rushline-band')).toBeVisible();
 
-    // Wait for Firestore client hydration / React effects to settle
+    // Confirm full leaderboard hydrates cleanly on /leaderboard
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/National Leaderboard/i).first()).toBeVisible();
     await expect(page.getByText('#1', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
     const bodyText = await page.evaluate(() => document.body.innerText || '');
@@ -58,7 +60,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       }
     });
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
 
     // Wait up to 15s for sanitized public_leaderboard/preview hydration
@@ -98,7 +100,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       }
     });
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
 
     const previewRows = page.getByTestId('leaderboard-preview-row');
     const firstRankRow = previewRows.first();
@@ -176,29 +178,33 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
 
   test('Live News Wire removes hardcoded fallback stories and renders approved Firestore news cleanly', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Live News Wire/i })).toBeVisible();
+    const livePulseBand = page.getByTestId('live-on-rushline-band');
+    await livePulseBand.scrollIntoViewIfNeeded();
+    await expect(livePulseBand.getByRole('heading', { name: /Live News Wire/i })).toBeVisible();
 
     // Wait for Live News Wire to finish loading approved Firestore news items
-    await expect(page.getByText(/Loading latest updates/i)).toBeHidden({ timeout: 15000 });
+    await expect(livePulseBand.getByText(/Loading latest updates/i)).toBeHidden({ timeout: 15000 });
 
-    const newsSectionText = await page
-      .locator('div', { has: page.getByRole('heading', { name: /Live News Wire/i }) })
-      .first()
-      .innerText();
+    const newsSectionText = await livePulseBand.innerText();
 
     // Hardcoded fallback headlines must never appear
     expect(newsSectionText).not.toContain('Flag Football Officially Added to the 2028 LA Olympic Games');
     expect(newsSectionText).not.toContain("NAIA Announces Continued Expansion of Women's Flag Football Programs");
 
-    // When approved articles exist, verify category badge & MM/DD/YYYY date formatting; otherwise clean empty state
-    const newsItems = page.getByTestId('news-wire-item');
+    // Compact News Wire on / renders strictly <= 3 compact rows with exact GLOBAL/COLLEGE/INDUSTRY badges & MM/DD/YYYY dates
+    const newsItems = livePulseBand.getByTestId('news-wire-item');
     const itemCount = await newsItems.count();
+    expect(itemCount).toBeLessThanOrEqual(3);
     if (itemCount > 0) {
-      const validBadgeCount = await page
-        .locator('span', { hasText: /^(GLOBAL|COLLEGE|INDUSTRY|ANNOUNCEMENT|RECRUITING|TOURNAMENT|COMBINE)$/ })
-        .count();
-      expect(validBadgeCount).toBeGreaterThan(0);
-      expect(newsSectionText).toMatch(/\b\d{2}\/\d{2}\/\d{4}\b/);
+      for (let i = 0; i < itemCount; i += 1) {
+        const item = newsItems.nth(i);
+        const catText = (await item.getByTestId('news-wire-category').innerText()).trim();
+        expect(['GLOBAL', 'COLLEGE', 'INDUSTRY']).toContain(catText);
+        const dateEl = item.getByTestId('news-wire-date');
+        if ((await dateEl.count()) > 0) {
+          expect((await dateEl.innerText()).trim()).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+        }
+      }
     } else {
       expect(newsSectionText).toContain('No approved news articles yet.');
     }
@@ -224,7 +230,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
   test('mobile viewport (390x844) has zero horizontal overflow on home, college directory, and public profile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
 
-    for (const route of ['/', '/colleges']) {
+    for (const route of ['/', '/leaderboard', '/colleges']) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(600);
 
@@ -239,7 +245,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     }
 
     // Also verify mobile overflow on a hydrated public athlete profile
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
     const firstRankRow = page.getByText('#1', { exact: true }).first();
     await expect(firstRankRow).toBeVisible({ timeout: 15000 });
     await firstRankRow.click();
@@ -1343,13 +1349,12 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         /Free Athlete Submitted profiles live today/i
       );
 
-      // Confirm National Leaderboard heading peeks above the fold on both 1280x800 and 390x844
-      const leaderboardHeadingBox = await page
-        .getByRole('heading', { name: /National Leaderboard/i })
-        .boundingBox();
+      // Confirm pitch-first HeroPhoneShowcase sits immediately below the brand hero on / (no full leaderboard table on /)
+      await expect(page.getByTestId('leaderboard-preview-row')).toHaveCount(0);
+      const phoneHeroBox = await page.getByTestId('hero-phone-showcase').boundingBox();
       expect(
-        leaderboardHeadingBox && leaderboardHeadingBox.y < viewport.height,
-        `Expected National Leaderboard heading to peek above the fold at ${viewport.width}x${viewport.height}, got y=${leaderboardHeadingBox?.y}`
+        phoneHeroBox && phoneHeroBox.y < viewport.height,
+        `Expected pitch-first HeroPhoneShowcase to peek above the fold at ${viewport.width}x${viewport.height}, got y=${phoneHeroBox?.y}`
       ).toBe(true);
 
       const overflow = await page.evaluate(() => ({
@@ -1521,6 +1526,9 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       { relPath: 'public/images/brand/hero-flag-bg.webp', maxBytes: 750 * 1024 },
       { relPath: 'public/images/hubs/events-sideline-banner.webp', maxBytes: 750 * 1024 },
       { relPath: 'public/images/hubs/film-card-action.webp', maxBytes: 150 * 1024 },
+      { relPath: 'public/images/hubs/graphics-studio-preview.webp', maxBytes: 150 * 1024 },
+      { relPath: 'public/images/brand/rl-monogram-light.webp', maxBytes: 50 * 1024 },
+      { relPath: 'public/images/brand/rl-monogram-dark.webp', maxBytes: 50 * 1024 },
     ];
     for (const { relPath, maxBytes } of showcaseAssets) {
       const fullPath = path.resolve(process.cwd(), relPath);
@@ -1546,6 +1554,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         'event-film-banner',
         'homepage-landscape-band',
         'homepage-studio-band',
+        'live-on-rushline-band',
       ];
 
       for (const id of moduleIds) {
@@ -1554,9 +1563,30 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         await expect(el, `Missing showcase module ${id} at ${viewport.width}x${viewport.height}`).toBeVisible();
       }
 
+      // Confirm full leaderboard table is NOT rendered on / and compact Live on RushLine band routes to /leaderboard
+      await expect(page.getByTestId('leaderboard-preview-row')).toHaveCount(0);
+      await expect(page.getByTestId('leaderboard-signup-gate')).toHaveCount(0);
+      const livePulseCta = page.getByTestId('live-pulse-leaderboard-cta');
+      await expect(livePulseCta).toBeVisible();
+      await expect(livePulseCta).toHaveAttribute('href', '/leaderboard');
+      await expect(page.getByTestId('live-pulse-all-news-link')).toHaveAttribute('href', '/leaderboard#live-news-wire');
+      const compactNewsCount = await page.getByTestId('live-on-rushline-band').getByTestId('news-wire-item').count();
+      expect(compactNewsCount).toBeLessThanOrEqual(3);
+
       // Verify Landscape 4-card proof band & 50/50 Graphics Studio split (no leftover 8-box grid on /)
       await expect(page.getByTestId('landscape-stat-card')).toHaveCount(4);
-      await expect(page.getByTestId('studio-finished-card-preview')).toBeVisible();
+      const studioPreviewImg = page.locator('[data-testid="studio-finished-card-preview"] img');
+      await expect(studioPreviewImg).toBeVisible();
+      await expect(studioPreviewImg).toHaveAttribute('src', '/images/hubs/graphics-studio-preview.webp');
+      const studioImgMetrics = await studioPreviewImg.evaluate((img) => ({
+        complete: img.complete,
+        naturalWidth: img.naturalWidth,
+        naturalHeight: img.naturalHeight,
+        rect: img.getBoundingClientRect(),
+      }));
+      expect(studioImgMetrics.complete && studioImgMetrics.naturalWidth > 0).toBe(true);
+      expect(Math.abs(studioImgMetrics.naturalWidth / studioImgMetrics.naturalHeight - 0.8)).toBeLessThan(0.02);
+      expect(Math.abs(studioImgMetrics.rect.width / studioImgMetrics.rect.height - 0.8)).toBeLessThan(0.02);
       await expect(page.getByText('1. Add your details')).toHaveCount(0);
 
       const studioTextBox = await page.getByTestId('homepage-studio-text').boundingBox();
@@ -1616,6 +1646,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
           '[data-testid="phone-callout-showcase"] img',
           '[data-testid="preview-card-video"] img',
           '[data-testid="event-film-banner"] img',
+          '[data-testid="homepage-studio-band"] img',
         ];
         const imgs = selectors.flatMap((sel) => Array.from(document.querySelectorAll(sel)));
         return imgs
@@ -1637,7 +1668,42 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
       ).toBeLessThanOrEqual(homeOverflow.innerWidth);
 
-      // Verify HeroPhoneShowcase, relocated PhoneCalloutShowcase, and 4 alternating 50/50 rows on /for-athletes
+      // Verify View Full Leaderboard CTA routes cleanly from / to /leaderboard, with zero dicebear fallbacks and clean Flag-R monograms
+      await page.getByTestId('live-pulse-leaderboard-cta').scrollIntoViewIfNeeded();
+      await page.getByTestId('live-pulse-leaderboard-cta').click();
+      await expect(page).toHaveURL(/\/leaderboard$/);
+      await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+      await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
+      const leaderboardAvatarAudit = await page.evaluate(() => {
+        const imgs = Array.from(document.querySelectorAll('img'));
+        const dicebearImgs = imgs
+          .filter((img) => /dicebear|ui-avatars/i.test(img.getAttribute('src') || ''))
+          .map((img) => img.getAttribute('src'));
+        const monogramImgs = imgs.filter((img) =>
+          (img.getAttribute('src') || '').includes('/images/brand/rl-monogram-')
+        );
+        const brokenMonograms = monogramImgs
+          .filter((img) => !img.complete || img.naturalWidth === 0)
+          .map((img) => img.getAttribute('src'));
+        const badFitMonograms = monogramImgs
+          .filter((img) => getComputedStyle(img).objectFit !== 'contain')
+          .map((img) => img.getAttribute('src'));
+        return {
+          dicebearImgs,
+          monogramCount: monogramImgs.length,
+          brokenMonograms,
+          badFitMonograms,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        };
+      });
+      expect(leaderboardAvatarAudit.dicebearImgs).toEqual([]);
+      expect(leaderboardAvatarAudit.monogramCount).toBeGreaterThan(0);
+      expect(leaderboardAvatarAudit.brokenMonograms).toEqual([]);
+      expect(leaderboardAvatarAudit.badFitMonograms).toEqual([]);
+      expect(leaderboardAvatarAudit.scrollWidth).toBeLessThanOrEqual(leaderboardAvatarAudit.innerWidth);
+
+      // Verify single hero (HeroPhoneShowcase only, no stacked PhoneCalloutShowcase) and 4 alternating 50/50 rows on /for-athletes
       await page.goto('/for-athletes', { waitUntil: 'domcontentloaded' });
       const athleteHero = page.getByTestId('hero-phone-showcase');
       await expect(athleteHero).toBeVisible();
@@ -1645,11 +1711,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await expect(athleteHero.getByTestId('hero-phone-primary-cta')).toHaveAttribute('href', '/signup');
       await expect(athleteHero.getByTestId('hero-phone-secondary-cta')).toHaveAttribute('href', '/guides/film-guide');
       await expect(athleteHero.getByTestId('hero-phone-pill')).toHaveCount(3);
-
-      const athletePhoneShowcase = page.getByTestId('phone-callout-showcase');
-      await athletePhoneShowcase.scrollIntoViewIfNeeded();
-      await expect(athletePhoneShowcase).toBeVisible();
-      await expect(athletePhoneShowcase.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
+      await expect(page.getByTestId('phone-callout-showcase')).toHaveCount(0);
 
       for (const rowNum of [1, 2, 3, 4]) {
         const textEl = page.getByTestId(`athlete-alt-row-${rowNum}-text`);

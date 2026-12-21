@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, Trophy, GraduationCap, Globe, Flame, X, CheckCircle2
+  ArrowRight, Trophy, GraduationCap, Globe, Flame, X
 } from 'lucide-react';
 
 const LANDSCAPE_STATS = [
@@ -50,32 +50,6 @@ const STUDIO_HOW_IT_WORKS_STEPS = [
   '7. Customize commitment, offer, or rating card headline',
   '8. Fine-tune positioning & download HD for Instagram and X',
 ];
-
-const GeometricQrPlaceholder = () => (
-  <svg
-    viewBox="0 0 64 64"
-    fill="none"
-    aria-hidden="true"
-    className="w-14 h-14 shrink-0 rounded-lg bg-white p-1.5"
-  >
-    <rect x="4" y="4" width="18" height="18" rx="2" stroke="#0A192F" strokeWidth="4" />
-    <rect x="10" y="10" width="6" height="6" fill="#0A192F" />
-    <rect x="42" y="4" width="18" height="18" rx="2" stroke="#0A192F" strokeWidth="4" />
-    <rect x="48" y="10" width="6" height="6" fill="#0A192F" />
-    <rect x="4" y="42" width="18" height="18" rx="2" stroke="#0A192F" strokeWidth="4" />
-    <rect x="10" y="48" width="6" height="6" fill="#0A192F" />
-    <rect x="28" y="6" width="6" height="6" fill="#0A192F" />
-    <rect x="28" y="18" width="6" height="12" fill="#007A99" />
-    <rect x="6" y="28" width="12" height="6" fill="#0A192F" />
-    <rect x="24" y="36" width="10" height="6" fill="#0A192F" />
-    <rect x="38" y="28" width="10" height="6" fill="#0A192F" />
-    <rect x="52" y="28" width="8" height="8" fill="#007A99" />
-    <rect x="40" y="40" width="8" height="8" fill="#0A192F" />
-    <rect x="52" y="42" width="8" height="18" fill="#0A192F" />
-    <rect x="28" y="48" width="8" height="12" fill="#0A192F" />
-    <rect x="40" y="54" width="8" height="6" fill="#007A99" />
-  </svg>
-);
 
 export const HomepageShowcase = ({ collegeCount, onOpenLogin }) => {
   const navigate = useNavigate();
@@ -211,93 +185,21 @@ export const HomepageShowcase = ({ collegeCount, onOpenLogin }) => {
               </div>
             </div>
 
-            {/* RIGHT COLUMN: FINISHED SYNTHETIC RUSHLINE RATING CARD GRAPHIC PREVIEW */}
+            {/* RIGHT COLUMN: FINISHED 4:5 INSTAGRAM COMMITTED GRAPHIC PREVIEW */}
             <div data-testid="homepage-studio-visual" className="order-2 lg:order-2 flex justify-center min-w-0">
-              <div
-                data-testid="studio-finished-card-preview"
-                className="w-full max-w-[420px] rounded-2xl overflow-hidden bg-gradient-to-br from-[#132F4C] via-[#0A192F] to-[#06101F] border border-slate-700/80 shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] p-6 sm:p-7 relative"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-[#00E5FF]/15 blur-2xl"
+              <figure data-testid="studio-finished-card-preview" className="w-full max-w-[360px] mx-auto">
+                <img
+                  src="/images/hubs/graphics-studio-preview.webp"
+                  alt="Sample RushLine Ratings Committed Instagram graphic for a verified flag football athlete"
+                  width={760}
+                  height={950}
+                  className="w-full max-w-[360px] mx-auto rounded-2xl border border-slate-700/60 shadow-2xl aspect-[4/5] object-cover"
+                  loading="lazy"
                 />
-
-                {/* Top Graphic Header with Unaltered Wordmark & Verified Shield */}
-                <div className="relative z-10 flex items-center justify-between gap-3 pb-5 border-b border-slate-700/70">
-                  <img
-                    src="/images/brand/logo-dark.webp"
-                    alt="RushLine Ratings"
-                    className="h-6 sm:h-7 w-auto object-contain"
-                    loading="lazy"
-                  />
-                  <img
-                    src="/images/brand/verified-badge.webp"
-                    alt="RushLine Verified"
-                    className="h-10 w-auto object-contain drop-shadow"
-                    loading="lazy"
-                  />
-                </div>
-
-                {/* Main Synthetic Athlete Graphic Body */}
-                <div className="relative z-10 py-6 space-y-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
-                        <CheckCircle2 size={13} aria-hidden="true" /> RushLine Verified Card
-                      </span>
-                      <p className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-white font-display leading-none mt-2">
-                        Maya Brooks
-                      </p>
-                      <p className="text-sm font-semibold text-[#B8C4D0] mt-2 font-metric tabular-nums">
-                        WR / DB • Class of 2028 • 5&apos;6&quot; • 3.88 GPA
-                      </p>
-                    </div>
-
-                    <div className="shrink-0 bg-[#0A192F] border border-[#00E5FF]/40 rounded-xl px-3.5 py-2.5 text-center shadow-inner">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#B8C4D0]">
-                        RushLine
-                      </span>
-                      <span className="block text-3xl font-bold text-[#00E5FF] font-metric tabular-nums leading-none mt-1">
-                        8.8
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Verified Combine Splits Bar */}
-                  <div className="grid grid-cols-3 gap-2.5 text-center">
-                    {[
-                      { label: '40-Yd Laser', val: '5.24s' },
-                      { label: '5-10-5 Shuttle', val: '4.71s' },
-                      { label: '3-Cone Drill', val: '7.56s' },
-                    ].map((metric) => (
-                      <div
-                        key={metric.label}
-                        className="bg-[#0A192F]/85 border border-slate-700/70 rounded-xl py-3 px-2"
-                      >
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#B8C4D0]">
-                          {metric.label}
-                        </span>
-                        <span className="block text-base sm:text-lg font-bold text-white font-metric tabular-nums mt-0.5">
-                          {metric.val}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Bottom Scannable QR Code Strip */}
-                <div className="relative z-10 pt-4 border-t border-slate-700/70 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <span className="block text-[11px] font-bold uppercase tracking-[0.18em] text-[#00E5FF]">
-                      Scan for Verified Profile
-                    </span>
-                    <p className="text-xs font-medium text-[#B8C4D0] mt-1 leading-snug">
-                      Laser-timed splits, game film &amp; .edu coach contact at rushlineratings.com
-                    </p>
-                  </div>
-                  <GeometricQrPlaceholder />
-                </div>
-              </div>
+                <figcaption className="mt-3 text-center text-xs font-medium text-[#B8C4D0]">
+                  Sample commitment graphic · Synthetic athlete preview
+                </figcaption>
+              </figure>
             </div>
           </div>
         </div>

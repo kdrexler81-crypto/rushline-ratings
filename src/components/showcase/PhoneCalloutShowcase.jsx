@@ -2,6 +2,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Play, CheckCircle2, ArrowRight } from 'lucide-react';
+import { AthleteAvatar } from '../AthleteAvatar';
 
 const CALLOUTS = [
   {
@@ -38,7 +39,7 @@ export const PhoneCalloutShowcase = () => (
 
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 relative z-10">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
-        {/* LEFT SIDE: CONDENSED HEADLINE + 2-LINE VALUE PROP + CTA + 3 NATIVE REACT CALLOUT LABELS */}
+        {/* LEFT SIDE: DISPLAY HEADLINE + 2-LINE VALUE PROP + CTA + 3 NATIVE REACT CALLOUT LABELS */}
         <div className="lg:col-span-7 space-y-8 min-w-0">
           <div className="max-w-2xl">
             <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
@@ -147,9 +148,11 @@ export const PhoneCalloutShowcase = () => (
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="relative shrink-0">
-                      <div className="w-12 h-12 rounded-full bg-[#0A192F] text-[#00E5FF] border-2 border-[#00E5FF] flex items-center justify-center font-display font-bold text-lg tracking-wide">
-                        MB
-                      </div>
+                      <AthleteAvatar
+                        surface="dark"
+                        sizeClass="w-12 h-12"
+                        className="border-2 border-[#00E5FF]"
+                      />
                       <img
                         src="/images/brand/verified-badge.webp"
                         alt="RushLine Verified"

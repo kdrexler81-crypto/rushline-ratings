@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { getPlayerProfileUrl } from '../config/site';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 
 export const SocialBioToolkit = ({ player, profileUrl }) => {
   const [copiedBio, setCopiedBio] = useState(false);

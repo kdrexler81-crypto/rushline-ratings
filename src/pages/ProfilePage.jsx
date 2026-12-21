@@ -13,6 +13,7 @@ import {
 import { AwardsSection } from '../components/AwardsSection';
 import { SeasonStatsSection } from '../components/SeasonStatsSection';
 import { VerificationBadge } from '../components/VerificationBadge';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { RushLineWordmark } from '../components/BrandMark';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { getPlayerProfileUrl } from '../config/site';
@@ -992,10 +993,14 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left min-w-0 flex-1">
               <div className="flex items-center gap-3.5 shrink-0">
                 <div className="relative shrink-0">
-                  <img
-                    src={player.avatar || player.photo || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(player.name || 'Athlete')}`}
+                  <AthleteAvatar
+                    src={player.avatar || player.photo || player.photoUrl}
                     alt={player.name}
-                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border-2 border-slate-200 shadow-xs object-cover bg-slate-50"
+                    keepAltOnFallback={true}
+                    sizeClass="w-24 h-24 sm:w-28 sm:h-28"
+                    shapeClass="rounded-2xl"
+                    paddingClass="p-2"
+                    className="border-2 border-slate-200 shadow-xs"
                   />
                 </div>
                 {isAthleteVerified(player) && (
@@ -1719,10 +1724,14 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
             <form onSubmit={handleSaveCustomProfile} className="p-6 sm:p-8 max-h-[80vh] overflow-y-auto space-y-6">
               {/* Photo Upload */}
               <div className="flex flex-col sm:flex-row items-center gap-5 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                <img
-                  src={editForm.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${editForm.name}`}
+                <AthleteAvatar
+                  src={editForm.avatar}
                   alt="Preview"
-                  className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-xs bg-white shrink-0"
+                  keepAltOnFallback={true}
+                  sizeClass="w-20 h-20"
+                  shapeClass="rounded-2xl"
+                  paddingClass="p-2"
+                  className="border-2 border-white shadow-xs"
                 />
                 <div className="flex-1 w-full space-y-2">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Profile Picture</label>

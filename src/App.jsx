@@ -42,7 +42,7 @@ import { collection, doc, updateDoc, increment, setDoc, getDoc, getDocs } from '
 import { Analytics } from '@vercel/analytics/react';
 
 // --- TYPOGRAPHY HELPERS ---
-const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 const bodyFont = { fontFamily: "'Inter', sans-serif" };
 
 // --- UPGRADED REGISTRATION MODAL ---
@@ -505,7 +505,7 @@ export default function App() {
   const [loginModalMode, setLoginModalMode] = useState('admin');
   const [pendingReturnTo, setPendingReturnTo] = useState(null);
 
-  // Fonts (Barlow Condensed, Chakra Petch, Inter) are loaded globally via index.html
+  // Inter (400-800) is loaded globally via index.html
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

@@ -18,7 +18,9 @@ import { WhyJoinRushLineBand } from '../components/showcase/WhyJoinRushLineBand'
 import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
 import { CodedUiPreviewCards } from '../components/showcase/CodedUiPreviewCards';
 import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
+import { LiveOnRushLineBand } from '../components/showcase/LiveOnRushLineBand';
 import { VerificationBadge } from '../components/VerificationBadge';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { isMiddleSchool, getGradeFromGradYear } from '../utils/dnaScore';
@@ -193,6 +195,32 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     leaderboardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  useEffect(() => {
+    if (isLeaderboardPath && location.hash === '#live-news-wire') {
+      const target = document.getElementById('live-news-wire');
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [isLeaderboardPath, location.hash]);
+
+  // Featured athletes for compact "Live on RushLine" band on /:
+  // Authenticated: featured players first, padded with top visible athletes (up to 4).
+  // Logged out: strictly sanitized leaderboardPreview.topFive (zero raw players reads).
+  const homeFeaturedAthletes = useMemo(() => {
+    if (isAuthenticated) {
+      const tagged = visiblePlayers
+        .filter((p) => Boolean(p.isFeatured || p.featured))
+        .sort((a, b) => (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0));
+      const seen = new Set(tagged.map((p) => p.id));
+      const rest = [...visiblePlayers]
+        .filter((p) => !seen.has(p.id))
+        .sort((a, b) => (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0));
+      return [...tagged, ...rest].slice(0, 4);
+    }
+    return previewTopFive.slice(0, 4);
+  }, [isAuthenticated, visiblePlayers, previewTopFive]);
+
   const handleOpenSignup = () => {
     if (onOpenLogin) onOpenLogin('athlete_signup', { returnTo: returnToPath });
   };
@@ -200,6 +228,48 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
   const handleOpenSignIn = () => {
     if (onOpenLogin) onOpenLogin('athlete_login', { returnTo: returnToPath });
   };
+
+  // HOMEPAGE (/) — PITCH-FIRST LANDING PAGE WITH COMPACT "LIVE ON RUSHLINE" BAND ABOVE FOOTER
+  if (!isLeaderboardPath) {
+    return (
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 animate-in fade-in">
+        {/* 1. BRAND HERO + FULL-BLEED MIDNIGHT NAVY PHONE HERO */}
+        <HeroSlideshow />
+        <HeroPhoneShowcase />
+
+        {/* 2. WHY JOIN RUSHLINE RATINGS? (3-COLUMN ICON BAND) */}
+        <WhyJoinRushLineBand />
+
+        {/* 3. TILTED MOBILE PHONE CALLOUT SHOWCASE */}
+        <PhoneCalloutShowcase />
+
+        {/* 4. ALTERNATING SHOWCASE BANDS & ATMOSPHERIC EVENT FILM BANNER */}
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-16 md:space-y-20 box-border">
+          <CodedUiPreviewCards />
+          <EventFilmBanner />
+        </div>
+
+        {/* 5. THE LANDSCAPE (4 MACRO PROOF CARDS) + GRAPHICS STUDIO 50/50 SPLIT */}
+        <HomepageShowcase collegeCount={colleges.length} onOpenLogin={onOpenLogin} />
+
+        {/* 6. FOUNDING ADVISORY COUNCIL & NEWEST COLLEGE PROGRAMS */}
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-16 md:pt-24 box-border">
+          <AdvisoryCouncilSection variant="homepage" />
+        </div>
+        <LandingInfoSections colleges={colleges} />
+
+        {/* 7. COMPACT "LIVE ON RUSHLINE" BAND DIRECTLY ABOVE FOOTER */}
+        <LiveOnRushLineBand
+          featuredAthletes={homeFeaturedAthletes}
+          isAuthenticated={isAuthenticated}
+          athletesLoading={!isAuthenticated && leaderboardPreviewLoading}
+          newsItems={approvedNewsFeed}
+          newsLoading={loading}
+          onSelectPlayer={onSelect}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 pb-24 sm:pb-12 animate-in fade-in">
@@ -405,13 +475,11 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                   </span>
                                 </div>
 
-                                <img
-                                  src={
-                                    entry.photoUrl ||
-                                    `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(entry.displayName || 'Athlete')}`
-                                  }
-                                  className="w-11 h-11 rounded-full border border-slate-200/80 object-cover bg-slate-100 shrink-0"
+                                <AthleteAvatar
+                                  src={entry.photoUrl}
                                   alt={entry.displayName}
+                                  sizeClass="w-11 h-11"
+                                  className="shrink-0"
                                 />
 
                                 <div className="min-w-0 flex-1">
@@ -503,7 +571,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                 <span className="w-8 text-center text-sm font-bold font-metric tabular-nums text-slate-400">
                                   #{row.rank}
                                 </span>
-                                <div className="w-10 h-10 rounded-full bg-slate-200 shrink-0" />
+                                <AthleteAvatar sizeClass="w-10 h-10" aria-hidden="true" />
                                 <div className="flex-1 space-y-1.5 min-w-0">
                                   <div className="h-3.5 w-32 bg-slate-300 rounded" />
                                   <div className="h-2.5 w-24 bg-slate-200 rounded" />
@@ -583,10 +651,10 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           </div>
 
                           {/* AVATAR */}
-                          <img
-                            src={player.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(player.name || 'Athlete')}`}
-                            className="w-11 h-11 rounded-full border border-slate-200 object-cover bg-slate-100 shrink-0"
+                          <AthleteAvatar
+                            src={player.avatar || player.photo || player.photoUrl}
                             alt={player.name}
+                            sizeClass="w-11 h-11"
                           />
 
                           {/* DETAILS */}
@@ -638,7 +706,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
           </div>
 
           {/* RIGHT COLUMN: LIVE NEWS WIRE */}
-          <div className="lg:col-span-5 min-w-0">
+          <div id="live-news-wire" className="lg:col-span-5 min-w-0 scroll-mt-28">
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
               <div className="p-6 md:p-8 border-b border-slate-200/80 bg-[#F8FAFC]">
                 <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
@@ -714,31 +782,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
         </div>
       </div>
 
-      {/* FULL-BLEED HERO PHONE SHOWCASE WITH 3 ACTIVITY OVERLAY PILLS */}
-      <HeroPhoneShowcase />
-
-      {/* 3-COLUMN "WHY JOIN RUSHLINE RATINGS?" ICON BAND */}
-      <WhyJoinRushLineBand />
-
-      {/* TILTED MOBILE PHONE SHOWCASE WITH SVG HAIRLINE CALLOUTS */}
-      <PhoneCalloutShowcase />
-
-      {/* CODED UI-PREVIEW CARDS & ATMOSPHERIC EVENT FILM BANNER */}
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-16 md:space-y-20 box-border">
-        <CodedUiPreviewCards />
-
-        <EventFilmBanner />
-      </div>
-
-      {/* FULL-WIDTH OPEN LANDSCAPE PROOF BAND + 50/50 PRO GRAPHIC STUDIO BAND */}
-      <HomepageShowcase collegeCount={colleges.length} onOpenLogin={onOpenLogin} />
-
-      {/* FOUNDING ADVISORY COUNCIL */}
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-16 md:pt-24 box-border">
-        <AdvisoryCouncilSection variant="homepage" />
-      </div>
-
-      {/* 4. NEWEST COLLEGE PROGRAMS, VERIFIED DATA, ROADMAP & INSTAGRAM */}
+      {/* 4. NEWEST COLLEGE PROGRAMS */}
       <LandingInfoSections colleges={colleges} />
     </div>
   );

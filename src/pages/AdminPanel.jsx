@@ -16,6 +16,7 @@ import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
 import { AdminCampManager } from '../components/admin/AdminCampManager';
 import { AdminNewsManager } from '../components/admin/AdminNewsManager';
 import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { useApp } from '../context/AppContext';
 import { getVideoEmbedUrl, safeHttpUrl } from '../utils/safeUrl';
 import { generateRandomAccessCode } from '../utils/accessCode';
@@ -1008,10 +1009,11 @@ export const AdminPanel = ({ onBack }) => {
                             }`}
                           >
                             <div className={`flex items-center gap-3 min-w-0 flex-1 ${isHidden ? 'opacity-65' : ''}`}>
-                              <img
-                                src={p.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.name}`}
+                              <AthleteAvatar
+                                src={p.avatar || p.photo || p.photoUrl}
                                 alt={p.name}
-                                className={`w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0 ${isHidden ? 'grayscale' : ''}`}
+                                sizeClass="w-9 h-9"
+                                className={isHidden ? 'grayscale' : ''}
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">

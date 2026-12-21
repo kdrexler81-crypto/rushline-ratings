@@ -20,12 +20,13 @@ import { useApp } from '../context/AppContext';
 import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { VerificationBadge } from '../components/VerificationBadge';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { SUPPORT_EMAIL } from '../config/site';
 import { isAthleteVerified, getVerifiedEventAttribution } from '../config/verification';
 import { getBestEverMetrics, parsePositiveNumber } from '../utils/bestMetrics';
 import { safeHttpUrl } from '../utils/safeUrl';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 const VALID_TABS = ['database', 'inbox', 'board', 'interested', 'compare'];
 const BOARD_COLUMNS = ['priority', 'interested', 'pass'];
 
@@ -68,7 +69,7 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
            >
              <GripVertical size={18} strokeWidth={2.25} />
            </button>
-           <img src={player.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${player.name}`} alt={player.name} className="w-10 h-10 rounded-full border border-slate-200 object-cover cursor-pointer hover:border-[#007A99] transition-colors shrink-0" onClick={() => onSelect(player)} />
+           <AthleteAvatar src={player.avatar || player.photo || player.photoUrl} alt={player.name} sizeClass="w-10 h-10" className="cursor-pointer hover:border-[#007A99] transition-colors" onClick={() => onSelect(player)} />
            <div onClick={() => onSelect(player)} className="cursor-pointer min-w-0">
              <p className="font-extrabold text-slate-900 text-sm group-hover:text-[#007A99] transition-colors truncate" style={displayFont}>{player.name}</p>
              <div className="mt-1">
@@ -159,10 +160,11 @@ const DraggableCard = ({ player, columnId, onClick, note, onEditNote, onMessageC
          >
            <GripVertical size={20} strokeWidth={2.25} />
          </button>
-         <img
-           src={player.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${player.name}`}
-           className="w-11 h-11 rounded-full border border-slate-100 object-cover shrink-0 cursor-pointer hover:border-[#007A99] transition-colors"
+         <AthleteAvatar
+           src={player.avatar || player.photo || player.photoUrl}
            alt={player.name}
+           sizeClass="w-11 h-11"
+           className="cursor-pointer hover:border-[#007A99] transition-colors"
            onClick={() => onClick(player)}
          />
          <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onClick(player)}>
@@ -229,10 +231,10 @@ const DragPreviewCard = ({ player }) => {
         <div className="flex items-center justify-center w-9 h-11 rounded-xl bg-[#0A192F] text-white shrink-0">
           <GripVertical size={20} strokeWidth={2.25} />
         </div>
-        <img
-          src={player.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${player.name}`}
-          className="w-11 h-11 rounded-full border border-slate-200 object-cover shrink-0"
+        <AthleteAvatar
+          src={player.avatar || player.photo || player.photoUrl}
           alt={player.name}
+          sizeClass="w-11 h-11"
         />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-extrabold text-slate-900 truncate" style={displayFont}>{player.name}</p>
@@ -1398,7 +1400,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                  <>
                    <div className="p-5 border-b border-slate-100 flex justify-between items-center bg-white shadow-sm z-10">
                      <div className="flex items-center gap-4">
-                       <img src={activeAthlete.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${activeAthlete.name}`} className="w-12 h-12 rounded-full border border-slate-200 object-cover cursor-pointer hover:border-[#007A99] transition-colors" onClick={() => onSelect(activeAthlete)} />
+                       <AthleteAvatar src={activeAthlete.avatar || activeAthlete.photo || activeAthlete.photoUrl} alt={activeAthlete.name} sizeClass="w-12 h-12" className="cursor-pointer hover:border-[#007A99] transition-colors" onClick={() => onSelect(activeAthlete)} />
                        <div>
                          <h3 className="font-extrabold text-lg text-slate-900 uppercase cursor-pointer hover:text-[#007A99] transition-colors" style={displayFont} onClick={() => onSelect(activeAthlete)}>{activeAthlete.name}</h3>
                          <p className="text-[10px] font-bold text-[#007A99] uppercase tracking-widest">{activeAthlete.primaryPos} • Class of {activeAthlete.gradYear}</p>
@@ -1559,10 +1561,11 @@ export const RecruiterPortal = ({ onSelect }) => {
                         <tr key={p.id} className="hover:bg-slate-50/80 transition-colors group">
                           <td className="p-4 md:p-5">
                             <div className="flex items-center gap-4">
-                              <img
-                                src={p.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.name}`}
+                              <AthleteAvatar
+                                src={p.avatar || p.photo || p.photoUrl}
                                 alt={p.name}
-                                className="w-10 h-10 rounded-full border border-slate-200 object-cover cursor-pointer hover:border-[#007A99]"
+                                sizeClass="w-10 h-10"
+                                className="cursor-pointer hover:border-[#007A99]"
                                 onClick={() => onSelect(p)}
                               />
                                <div onClick={() => onSelect(p)} className="cursor-pointer min-w-0">
@@ -1745,10 +1748,10 @@ export const RecruiterPortal = ({ onSelect }) => {
                             : 'bg-white border-slate-100 hover:border-slate-300 hover:bg-slate-50'
                         }`}
                       >
-                        <img
-                          src={p.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.name}`}
+                        <AthleteAvatar
+                          src={p.avatar || p.photo || p.photoUrl}
                           alt={p.name}
-                          className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                          sizeClass="w-9 h-9"
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-extrabold text-slate-900 truncate" style={displayFont}>{p.name}</p>
@@ -1803,7 +1806,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                             return (
                               <th key={p.id} className="p-5 border-b border-r last:border-r-0 border-slate-100 text-center relative w-56 bg-white">
                                 <button onClick={() => setCompareIds(compareIds.filter(cid => cid !== p.id))} className="absolute top-4 right-4 text-rose-400 hover:bg-rose-50 hover:text-rose-600 p-1.5 rounded-full transition-colors"><X size={16}/></button>
-                                <img src={p.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.name}`} className="w-16 h-16 mx-auto rounded-full object-cover mb-3 border border-slate-200" alt={p.name} />
+                                <AthleteAvatar src={p.avatar || p.photo || p.photoUrl} alt={p.name} sizeClass="w-16 h-16" paddingClass="p-1.5" className="mx-auto mb-3" />
                                 <div className="font-extrabold text-slate-900 uppercase text-sm tracking-tight cursor-pointer hover:text-[#007A99] transition-colors" style={displayFont} onClick={() => onSelect(p)}>{p.name}</div>
                                 <div className="flex justify-center mt-1.5">
                                   <VerificationBadge

@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { MessageCircle, X, Send, Sparkles, Loader2, HelpCircle } from 'lucide-react';
 import { BRAND_NAME, SUPPORT_EMAIL } from '../config/site';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 const MAX_SESSION_MESSAGES = 20;
 const MAX_CHAR_LENGTH = 500;
 

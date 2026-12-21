@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, Trophy, GraduationCap, MapPin } from 'lucide-react';
 import { isAthleteVerified, getVerifiedEventAttribution } from '../config/verification';
 import { VerificationBadge } from './VerificationBadge';
+import { AthleteAvatar } from './AthleteAvatar';
 
 export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
   const navigate = useNavigate();
@@ -40,15 +41,15 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
             className="cursor-pointer group bg-white border border-slate-200/80 hover:border-[#007A99]/60 hover:shadow-xl rounded-2xl overflow-hidden transition-all duration-300 flex flex-col shadow-xs"
           >
             {/* Large Prominent Portrait Photo */}
-            <div className="relative aspect-[4/5] w-full bg-slate-950 overflow-hidden">
-              <img
-                src={
-                  player.avatar ||
-                  player.photo ||
-                  `https://api.dicebear.com/7.x/avataaars/svg?seed=${player.name}`
-                }
+            <div className="relative aspect-[4/5] w-full bg-[#0A192F] overflow-hidden">
+              <AthleteAvatar
+                src={player.avatar || player.photo || player.photoUrl}
                 alt={player.name}
-                className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                surface="dark"
+                sizeClass="w-full h-full"
+                shapeClass="rounded-none"
+                paddingClass="p-12"
+                className="border-0 group-hover:scale-105 transition-transform duration-500"
               />
 
               {/* Subtle Bottom Gradient for Prominent Name Readability */}

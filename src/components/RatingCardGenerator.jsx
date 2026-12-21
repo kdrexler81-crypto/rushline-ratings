@@ -287,9 +287,9 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   canvas.width = CARD_WIDTH;
   canvas.height = CARD_HEIGHT;
 
-  const displayFont = "'Barlow Condensed', 'Inter', Arial, sans-serif";
+  const displayFont = "'Inter', Arial, sans-serif";
   const bodyFont = "'Inter', -apple-system, BlinkMacSystemFont, Arial, sans-serif";
-  const metricFont = "'Chakra Petch', 'Barlow Condensed', monospace";
+  const metricFont = "'Inter', Arial, sans-serif";
 
   // 1. Background — Midnight Navy gradient
   const bgGrad = ctx.createLinearGradient(0, 0, CARD_WIDTH, CARD_HEIGHT);

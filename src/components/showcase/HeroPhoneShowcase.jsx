@@ -2,6 +2,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play, CheckCircle2, Eye, ShieldCheck, MessageSquare } from 'lucide-react';
+import { AthleteAvatar } from '../AthleteAvatar';
 
 const OVERLAY_PILLS = [
   {
@@ -121,9 +122,11 @@ export const HeroPhoneShowcase = ({
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
-                          <div className="w-12 h-12 rounded-full bg-[#0A192F] text-[#00E5FF] border-2 border-[#00E5FF] flex items-center justify-center font-display font-bold text-lg">
-                            MB
-                          </div>
+                          <AthleteAvatar
+                            surface="dark"
+                            sizeClass="w-12 h-12"
+                            className="border-2 border-[#00E5FF]"
+                          />
                           <img
                             src="/images/brand/verified-badge.webp"
                             alt="RushLine Verified"

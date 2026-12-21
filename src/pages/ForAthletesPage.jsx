@@ -7,7 +7,6 @@ import { getSeoForPath } from '../config/seo';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 import { ScoringWeightVisual } from '../components/hubs/ScoringWeightVisual';
 import { HeroPhoneShowcase } from '../components/showcase/HeroPhoneShowcase';
-import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { VERIFIED_BADGE_LABEL, UNVERIFIED_BADGE_LABEL } from '../config/verification';
 
@@ -143,9 +142,6 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
         secondaryCtaLabel="Read Film Guide"
         secondaryCtaTo="/guides/film-guide"
       />
-
-      {/* RELOCATED TILTED MOBILE RECRUITING CARD SHOWCASE */}
-      <PhoneCalloutShowcase />
 
       {/* MAIN CONTENT */}
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">

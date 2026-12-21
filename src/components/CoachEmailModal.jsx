@@ -4,7 +4,7 @@ import { Mail, ExternalLink, XCircle, Check } from 'lucide-react';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { getPlayerProfileUrl } from '../config/site';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 
 export const buildCoachEmailPayload = (college, athlete) => {
   if (!college) return { to: '', subject: '', body: '' };

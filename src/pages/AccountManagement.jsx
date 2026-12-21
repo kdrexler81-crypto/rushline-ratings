@@ -12,6 +12,7 @@ import {
   deleteUser,
 } from 'firebase/auth';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import {
   Settings,
   User,
@@ -38,7 +39,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 
 const DIVISIONS = [
   'NCAA DI',
@@ -1256,13 +1257,11 @@ export const AccountManagement = ({ onLogout }) => {
                       {linkedAthlete ? (
                         <>
                           <div className="flex items-center gap-4">
-                            <img
-                              src={
-                                linkedAthlete.avatar ||
-                                `https://api.dicebear.com/7.x/avataaars/svg?seed=${linkedAthlete.name}`
-                              }
+                            <AthleteAvatar
+                              src={linkedAthlete.avatar || linkedAthlete.photo || linkedAthlete.photoUrl}
                               alt={linkedAthlete.name}
-                              className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm shrink-0"
+                              sizeClass="w-12 h-12"
+                              className="border-2 border-white shadow-sm"
                             />
                             <div>
                               <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 block">

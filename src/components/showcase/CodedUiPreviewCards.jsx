@@ -5,6 +5,7 @@ import {
   Search, X, CheckCircle2, Play, ArrowRight,
   Clock, Send, Eye, MessageSquare
 } from 'lucide-react';
+import { AthleteAvatar } from '../AthleteAvatar';
 
 const DREAM_SCHOOL_BULLETS = [
   'Filter 320+ NCAA, NAIA, NJCAA, and 3C2A flag programs by region, division, and GPA fit.',
@@ -336,9 +337,11 @@ export const CodedUiPreviewCards = () => (
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-14 h-14 rounded-full bg-[#0A192F] text-[#00E5FF] border-2 border-[#00E5FF] flex items-center justify-center font-display font-bold text-xl tracking-wide shrink-0">
-                  JA
-                </div>
+                <AthleteAvatar
+                  surface="dark"
+                  sizeClass="w-14 h-14"
+                  className="border-2 border-[#00E5FF]"
+                />
                 <div className="min-w-0">
                   <p className="text-xl font-bold text-[#0A192F] font-display uppercase tracking-tight truncate">
                     Jordan Alvarez

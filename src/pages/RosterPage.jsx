@@ -4,9 +4,10 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ChevronLeft, FileText } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { RushLineWordmark } from '../components/BrandMark';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { getPlayerProfileUrl } from '../config/site';
 
-const displayFont = { fontFamily: "'Barlow Condensed', 'Chakra Petch', 'Inter', sans-serif" };
+const displayFont = { fontFamily: "'Inter', sans-serif" };
 
 export const RosterPage = ({ onSelect, onBack }) => {
   // Grab players directly from Context!
@@ -33,7 +34,7 @@ export const RosterPage = ({ onSelect, onBack }) => {
              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 print:grid-cols-4 print:gap-4">
                 {rosteredPlayers.filter(p => p.dnaTeam === team).sort((a,b) => a.name.localeCompare(b.name)).map(p => (
                    <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col items-center text-center cursor-pointer shadow-xs hover:shadow-md hover:border-[#007A99]/50 transition-all group" onClick={() => onSelect(p)}>
-                      <img src={p.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.name}`} className="w-20 h-20 rounded-full object-cover mb-4 border border-slate-200" alt={p.name} />
+                      <AthleteAvatar src={p.avatar || p.photo || p.photoUrl} alt={p.name} sizeClass="w-20 h-20" paddingClass="p-2" className="mb-4" />
                       <h4 className="font-extrabold text-sm uppercase truncate w-full group-hover:text-[#007A99] transition-colors" style={displayFont}>{p.name}</h4>
                       <p className="text-[10px] font-bold text-slate-400 uppercase mt-1 tracking-widest">{p.primaryPos} • {p.gradYear}</p>
                       <div className="my-5 p-2 bg-white rounded-xl border border-slate-200 shadow-2xs"><QRCodeSVG value={getPlayerProfileUrl(p.id)} size={96} /></div>
