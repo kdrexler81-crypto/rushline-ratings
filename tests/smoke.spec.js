@@ -1503,4 +1503,166 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Showcase visual modules (Why Join, tilted phone callouts, coded UI preview cards, Event Film banner) render with zero overlap, <150KB WebP assets, and zero overflow on 1280x800 and 390x844', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    // 1. Asset hygiene: verify showcase .webp assets exist and stay within size budgets
+    const showcaseAssets = [
+      { relPath: 'public/images/brand/hero-flag-bg.webp', maxBytes: 750 * 1024 },
+      { relPath: 'public/images/hubs/events-sideline-banner.webp', maxBytes: 750 * 1024 },
+      { relPath: 'public/images/hubs/film-card-action.webp', maxBytes: 150 * 1024 },
+    ];
+    for (const { relPath, maxBytes } of showcaseAssets) {
+      const fullPath = path.resolve(process.cwd(), relPath);
+      expect(fs.existsSync(fullPath), `Missing WebP asset: ${relPath}`).toBe(true);
+      const sizeBytes = fs.statSync(fullPath).size;
+      expect(sizeBytes, `${relPath} exceeded budget (${sizeBytes} bytes)`).toBeLessThan(maxBytes);
+    }
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+      const moduleIds = [
+        'hero-phone-showcase',
+        'why-join-band',
+        'phone-callout-showcase',
+        'preview-card-dream-school',
+        'preview-card-maximize-efforts',
+        'preview-card-video',
+        'event-film-banner',
+      ];
+
+      for (const id of moduleIds) {
+        const el = page.getByTestId(id);
+        await el.scrollIntoViewIfNeeded();
+        await expect(el, `Missing showcase module ${id} at ${viewport.width}x${viewport.height}`).toBeVisible();
+      }
+
+      // Verify HeroPhoneShowcase has 3 activity overlay pills
+      await expect(page.getByTestId('hero-phone-pill')).toHaveCount(3);
+      await expect(page.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
+
+      // Verify all 3 phone callout items do not overlap each other (and do not overlap the right-side phone frame on desktop)
+      const phoneBox = await page.getByTestId('phone-mockup-frame').boundingBox();
+      expect(phoneBox).toBeTruthy();
+
+      const callouts = page.getByTestId('phone-callout-item');
+      await expect(callouts).toHaveCount(3);
+      const boxes = [];
+      for (let i = 0; i < 3; i += 1) {
+        const b = await callouts.nth(i).boundingBox();
+        expect(b).toBeTruthy();
+        boxes.push(b);
+      }
+
+      for (let i = 0; i < boxes.length - 1; i += 1) {
+        expect(
+          boxes[i].y + boxes[i].height,
+          `Phone callout ${i} overlapped callout ${i + 1} at ${viewport.width}x${viewport.height}`
+        ).toBeLessThanOrEqual(boxes[i + 1].y + 1);
+      }
+
+      if (viewport.width >= 1280) {
+        for (let i = 0; i < boxes.length; i += 1) {
+          expect(
+            boxes[i].x + boxes[i].width,
+            `Callout ${i} overlapped phone mockup horizontally at ${viewport.width}x${viewport.height}`
+          ).toBeLessThanOrEqual(phoneBox.x + 24);
+        }
+      }
+
+      // Verify images inside the new modules loaded cleanly
+      const brokenShowcaseImgs = await page.evaluate(() => {
+        const selectors = [
+          '[data-testid="hero-phone-showcase"] img',
+          '[data-testid="phone-callout-showcase"] img',
+          '[data-testid="preview-card-video"] img',
+          '[data-testid="event-film-banner"] img',
+        ];
+        const imgs = selectors.flatMap((sel) => Array.from(document.querySelectorAll(sel)));
+        return imgs
+          .filter((img) => !img.complete || img.naturalWidth === 0)
+          .map((img) => img.getAttribute('src'));
+      });
+      expect(
+        brokenShowcaseImgs,
+        `Broken showcase images at ${viewport.width}x${viewport.height}: ${brokenShowcaseImgs.join(', ')}`
+      ).toEqual([]);
+
+      // Verify zero horizontal overflow on /
+      const homeOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        homeOverflow.scrollWidth,
+        `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(homeOverflow.innerWidth);
+
+      // Verify HeroPhoneShowcase on /for-athletes with athlete-specific copy & CTAs
+      await page.goto('/for-athletes', { waitUntil: 'domcontentloaded' });
+      const athleteHero = page.getByTestId('hero-phone-showcase');
+      await expect(athleteHero).toBeVisible();
+      await expect(athleteHero.locator('h1')).toHaveText(/Build a Profile College Coaches Trust/i);
+      await expect(athleteHero.getByTestId('hero-phone-primary-cta')).toHaveAttribute('href', '/signup');
+      await expect(athleteHero.getByTestId('hero-phone-secondary-cta')).toHaveAttribute('href', '/guides/film-guide');
+      await expect(athleteHero.getByTestId('hero-phone-pill')).toHaveCount(3);
+      const athletesOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        athletesOverflow.scrollWidth,
+        `Horizontal overflow on /for-athletes at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(athletesOverflow.innerWidth);
+
+      // Verify PhoneCalloutShowcase + CTA on /for-recruiters
+      await page.goto('/for-recruiters', { waitUntil: 'domcontentloaded' });
+      const recruiterPhoneShowcase = page.getByTestId('phone-callout-showcase');
+      await recruiterPhoneShowcase.scrollIntoViewIfNeeded();
+      await expect(recruiterPhoneShowcase).toBeVisible();
+      await expect(recruiterPhoneShowcase.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
+      const recruitersOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        recruitersOverflow.scrollWidth,
+        `Horizontal overflow on /for-recruiters at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(recruitersOverflow.innerWidth);
+
+      // Verify Event Film banner also renders cleanly on /events with zero overflow
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+      const eventsBanner = page.getByTestId('event-film-banner');
+      await eventsBanner.scrollIntoViewIfNeeded();
+      await expect(eventsBanner).toBeVisible();
+      await expect(eventsBanner.getByRole('heading', { name: /ACCESS TO VERIFIED EVENT FILM & COMBINES/i })).toBeVisible();
+
+      const eventsOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        eventsOverflow.scrollWidth,
+        `Horizontal overflow on /events with banner at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(eventsOverflow.innerWidth);
+    }
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  });
 });

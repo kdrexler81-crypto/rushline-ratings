@@ -21,6 +21,7 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { safeHttpUrl } from '../utils/safeUrl';
 import { EventCard } from '../components/EventCard';
+import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
 import {
   EVENT_CATEGORY_PILLS,
   EVENT_REGIONS,
@@ -471,7 +472,7 @@ export const CampCalendar = () => {
       </section>
 
       {/* UNIFIED FILTER BAR & EVENTS GRID */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 -mt-8 relative z-10">
+      <div id="events-directory" className="max-w-[1600px] mx-auto px-4 sm:px-6 -mt-8 relative z-10">
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm space-y-5">
           {/* Row 1: Category Pills + RushLine Verified Toggle */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -668,6 +669,17 @@ export const CampCalendar = () => {
             ))}
           </div>
         )}
+
+        {/* ATMOSPHERIC VERIFIED EVENT FILM & COMBINES PROMO BAND */}
+        <div className="mt-16 md:mt-20">
+          <EventFilmBanner
+            onSeeEvents={() => {
+              setSelectedCategory('combine_showcase');
+              const el = document.getElementById('events-directory');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+        </div>
       </div>
 
       {/* SUBMIT OR ADMIN-EDIT EVENT MODAL */}

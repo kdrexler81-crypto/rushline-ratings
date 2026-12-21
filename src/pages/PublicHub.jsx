@@ -13,6 +13,11 @@ import { FeaturedAthleteBanner } from '../components/FeaturedAthleteBanner';
 import { LandingInfoSections } from '../components/LandingInfoSections';
 import { HomepageShowcase } from '../components/HomepageShowcase';
 import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
+import { HeroPhoneShowcase } from '../components/showcase/HeroPhoneShowcase';
+import { WhyJoinRushLineBand } from '../components/showcase/WhyJoinRushLineBand';
+import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
+import { CodedUiPreviewCards } from '../components/showcase/CodedUiPreviewCards';
+import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
@@ -707,11 +712,26 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
           </div>
 
         </div>
+      </div>
+
+      {/* FULL-BLEED HERO PHONE SHOWCASE WITH 3 ACTIVITY OVERLAY PILLS */}
+      <HeroPhoneShowcase />
+
+      {/* 3-COLUMN "WHY JOIN RUSHLINE RATINGS?" ICON BAND */}
+      <WhyJoinRushLineBand />
+
+      {/* TILTED MOBILE PHONE SHOWCASE WITH SVG HAIRLINE CALLOUTS */}
+      <PhoneCalloutShowcase />
+
+      {/* CODED UI-PREVIEW CARDS, ATMOSPHERIC EVENT FILM BANNER, LANDSCAPE & ADVISORY COUNCIL */}
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-16 md:space-y-20 box-border">
+        <CodedUiPreviewCards />
+
+        <EventFilmBanner />
+
         <HomepageShowcase collegeCount={colleges.length} />
 
-        <div className="mt-16 md:mt-20">
-          <AdvisoryCouncilSection variant="homepage" />
-        </div>
+        <AdvisoryCouncilSection variant="homepage" />
       </div>
 
       {/* 4. NEWEST COLLEGE PROGRAMS, VERIFIED DATA, ROADMAP & INSTAGRAM */}

@@ -2,8 +2,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Zap, Shield, Video, Sparkles, Compass, Link2,
-  ArrowRight, Trophy, GraduationCap, Globe, Flame
+  Sparkles, ArrowRight, Trophy, GraduationCap, Globe, Flame
 } from 'lucide-react';
 
 const LANDSCAPE_STATS = [
@@ -41,45 +40,6 @@ const LANDSCAPE_STATS = [
   },
 ];
 
-const FEATURE_CARDS = [
-  {
-    icon: Zap,
-    title: 'Laser-Verified RushLine Score',
-    desc: 'Electronic 40-yard dash, shuttle, and skill ratings scaled by age—never self-reported.',
-    color: 'text-[#007A99] bg-cyan-50 border-cyan-200',
-  },
-  {
-    icon: Shield,
-    title: '100% Parent-Safe Inbox',
-    desc: 'Verified .edu coaches message your daughter only after a parent approves every thread.',
-    color: 'text-emerald-600 bg-emerald-50 border-emerald-100',
-  },
-  {
-    icon: Video,
-    title: 'Playable Instagram Reels',
-    desc: 'Pin up to 3 public highlight Reels directly on her profile right alongside her Hudl tape.',
-    color: 'text-[#007A99] bg-slate-100 border-pink-100',
-  },
-  {
-    icon: Sparkles,
-    title: '8-Step Pro Graphic Studio',
-    desc: 'Create commitment, offer, and profile cards with AI cutouts and a scannable QR code.',
-    color: 'text-[#007A99] bg-slate-100 border-[#B8C4D0]',
-  },
-  {
-    icon: Compass,
-    title: 'College Match & 1-Click Email',
-    desc: 'Match her RushLine Score and GPA to 320+ programs and pitch coaches in one click.',
-    color: 'text-amber-600 bg-amber-50 border-amber-100',
-  },
-  {
-    icon: Link2,
-    title: 'One Profile. Every Link.',
-    desc: 'Hudl, MaxPreps, Instagram, X, and verified clinic metrics—all in one shareable link.',
-    color: 'text-slate-800 bg-slate-100 border-slate-200',
-  },
-];
-
 const GRAPHIC_STEPS = [
   '1. Add your details',
   '2. Add your photo',
@@ -101,7 +61,7 @@ export const HomepageShowcase = ({ collegeCount }) => {
   );
 
   return (
-    <div className="space-y-16 md:space-y-20 mt-16 md:mt-20 mb-8">
+    <div className="space-y-16 md:space-y-20">
       {/* BAND 1: THE SPORT IS EXPLODING */}
       <section className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
@@ -150,50 +110,7 @@ export const HomepageShowcase = ({ collegeCount }) => {
         </div>
       </section>
 
-      {/* BAND 2: BUILT DIFFERENT FOR FLAG (6-CARD PUNCHY GRID) */}
-      <section className="py-4">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
-              Why RushLine Ratings
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display mt-1.5">
-              Built Different for Flag Recruiting
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/about')}
-            className="self-start md:self-auto inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#475569] hover:text-[#0A192F] transition-colors"
-          >
-            See All Features <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
-          {FEATURE_CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.title}
-                className="bg-white border border-slate-200/80 hover:border-[#007A99]/50 rounded-2xl p-6 md:p-8 transition-all shadow-2xs"
-              >
-                <div className={`w-11 h-11 rounded-xl border flex items-center justify-center mb-5 ${card.color}`}>
-                  <Icon size={20} />
-                </div>
-                <h3 className="text-xl font-bold uppercase tracking-tight text-[#0A192F] font-display">
-                  {card.title}
-                </h3>
-                <p className="text-sm sm:text-[15px] text-[#475569] font-normal mt-2 leading-relaxed">
-                  {card.desc}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* BAND 3: 8-STEP PRO GRAPHIC STUDIO TEASER */}
+      {/* BAND 2: 8-STEP PRO GRAPHIC STUDIO TEASER */}
       <section className="bg-[#0A192F] text-white rounded-2xl p-6 md:p-10 border border-slate-700/60 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-[#00E5FF] via-[#007A99] to-[#00E5FF]" />
 

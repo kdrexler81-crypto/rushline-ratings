@@ -6,6 +6,7 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 import { ScoringWeightVisual } from '../components/hubs/ScoringWeightVisual';
+import { HeroPhoneShowcase } from '../components/showcase/HeroPhoneShowcase';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { VERIFIED_BADGE_LABEL, UNVERIFIED_BADGE_LABEL } from '../config/verification';
 
@@ -130,43 +131,17 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
-      {/* FULL-BLEED MIDNIGHT NAVY HERO */}
-      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
-          <div className="max-w-3xl">
-            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
-              For Athletes • Powered by DNA Athletics
-            </span>
-            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white font-display mt-3 leading-[1.04]">
-              Verified Numbers College Flag Coaches Actually Trust
-            </h1>
-            <p className="text-[15px] sm:text-lg text-[#B8C4D0] mt-4 leading-relaxed max-w-2xl">
-              Every athlete says she is fast—laser-timed combine marks and clean game film prove it. Put your verified times, RushLine Score, academics, and highlights in one link built for college flag recruiting.
-            </p>
-            <div className="flex flex-wrap items-center gap-4 mt-8">
-              <button
-                type="button"
-                onClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
-                className="min-h-[48px] px-7 py-3.5 rounded-xl text-sm font-bold uppercase tracking-wider text-[#0A192F] bg-[#00E5FF] hover:bg-[#33ECFF] shadow-md transition-colors inline-flex items-center gap-2"
-              >
-                Claim Your Athlete Profile <ArrowRight size={16} />
-              </button>
-              <Link
-                to="/events"
-                className="min-h-[48px] px-6 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors"
-              >
-                Find a Verification Event
-              </Link>
-              <Link
-                to="/"
-                className="min-h-[48px] px-4 py-3 text-sm font-bold uppercase tracking-wider text-[#00E5FF] hover:underline inline-flex items-center gap-1.5"
-              >
-                View National Leaderboard <ArrowRight size={15} />
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* FULL-BLEED MIDNIGHT NAVY HERO WITH PHONE MOCKUP & ACTIVITY PILLS */}
+      <HeroPhoneShowcase
+        headingTag="h1"
+        eyebrow="For Student-Athletes"
+        headline="Build a Profile College Coaches Trust"
+        subcopy="Every athlete says she is fast—laser-timed combine marks and clean game film prove it. Put your verified times, RushLine Score, academics, and highlights in one link built for college flag recruiting."
+        primaryCtaLabel="Create Free Profile"
+        primaryCtaTo="/signup"
+        secondaryCtaLabel="Read Film Guide"
+        secondaryCtaTo="/guides/film-guide"
+      />
 
       {/* MAIN CONTENT */}
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">
