@@ -6,9 +6,10 @@ import {
   Clock, Send, Eye, MessageSquare
 } from 'lucide-react';
 import { AthleteAvatar } from '../AthleteAvatar';
+import { useCollegeCount } from '../../hooks/useCollegeCount';
 
-const DREAM_SCHOOL_BULLETS = [
-  'Filter 320+ NCAA, NAIA, NJCAA, and 3C2A flag programs by region, division, and GPA fit.',
+const buildDreamSchoolBullets = (collegeCountLabel) => [
+  `Filter ${collegeCountLabel} NCAA, NAIA, NJCAA, and 3C2A flag programs by region, division, and GPA fit.`,
   'Compare your verified RushLine Score against roster benchmarks before emailing coaches.',
   'Save target schools to your shortlist and launch coach emails in one click.',
   'Track every outreach touchpoint and profile view without messy spreadsheets.',
@@ -102,7 +103,11 @@ const StylizedMapBackdrop = () => (
   </svg>
 );
 
-export const CodedUiPreviewCards = () => (
+export const CodedUiPreviewCards = () => {
+  const { collegeCountLabel } = useCollegeCount();
+  const dreamSchoolBullets = buildDreamSchoolBullets(collegeCountLabel);
+
+  return (
   <div className="space-y-12 md:space-y-16">
     {/* CARD A — 01. STUDENT-ATHLETES: FIND YOUR DREAM SCHOOL */}
     <section
@@ -124,7 +129,7 @@ export const CodedUiPreviewCards = () => (
             Find Your Dream School
           </h2>
           <ul className="space-y-3.5">
-            {DREAM_SCHOOL_BULLETS.map((item) => (
+            {dreamSchoolBullets.map((item) => (
               <li
                 key={item}
                 className="border-l-2 border-[#00E5FF] pl-3.5 text-sm sm:text-[15px] text-[#475569] leading-relaxed"
@@ -138,7 +143,7 @@ export const CodedUiPreviewCards = () => (
               to="/colleges"
               className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
             >
-              Explore 320+ College Programs <ArrowRight size={15} aria-hidden="true" />
+              Explore {collegeCountLabel} College Programs <ArrowRight size={15} aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -447,4 +452,5 @@ export const CodedUiPreviewCards = () => (
       </div>
     </section>
   </div>
-);
+  );
+};

@@ -3,11 +3,12 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getSeoForPath } from '../config/seo';
 import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 
-const RECRUITER_CAPABILITIES = [
+const buildRecruiterCapabilities = (collegeCountLabel) => [
   {
     code: '01',
     title: 'Laser-Timed Verified Measurables',
@@ -15,7 +16,7 @@ const RECRUITER_CAPABILITIES = [
   },
   {
     code: '02',
-    title: 'National Context Across 320+ Programs',
+    title: `National Context Across ${collegeCountLabel} Programs`,
     body: 'Evaluate high school (Grades 9–12) and middle school (Grades 6–8) talent pools side-by-side with position-weighted RushLine Scores, graduation class, state, and GPA filters.',
   },
   {
@@ -30,11 +31,11 @@ const RECRUITER_CAPABILITIES = [
   },
 ];
 
-const EDU_FLOW = [
+const buildEduFlow = (collegeCountLabel) => [
   {
     step: 'Step 1',
     title: 'Register With Your .edu Email',
-    detail: 'Create a scout account using your official university .edu address and claim your exact college program from our 320+ school directory.',
+    detail: `Create a scout account using your official university .edu address and claim your exact college program from our ${collegeCountLabel} school directory.`,
   },
   {
     step: 'Step 2',
@@ -103,7 +104,10 @@ const ComplianceInboxFallback = () => (
 );
 
 export const ForRecruitersPage = ({ onOpenLogin }) => {
-  usePageMeta(getSeoForPath('/for-recruiters'));
+  const { collegeCount, collegeCountLabel } = useCollegeCount();
+  usePageMeta(getSeoForPath('/for-recruiters', collegeCount));
+  const recruiterCapabilities = buildRecruiterCapabilities(collegeCountLabel);
+  const eduFlow = buildEduFlow(collegeCountLabel);
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
@@ -165,7 +169,7 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
                 Sort the national pool by position, graduation year, state, minimum RushLine Score, GPA, and exact laser-timed thresholds. Export your filtered shortlist to CSV or drag prospects straight onto your Priority, Interested, and Pass boards.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {RECRUITER_CAPABILITIES.slice(0, 2).map((item) => (
+                {recruiterCapabilities.slice(0, 2).map((item) => (
                   <div key={item.code} className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                     <span className="font-metric text-[11px] font-bold text-[#007A99]">{item.code}</span>
                     <h3 className="text-sm font-extrabold text-slate-900 mt-1">{item.title}</h3>
@@ -213,7 +217,7 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
                 Keep recruiting communication clean, transparent, and compliant. When your staff messages a prospect, her parent or guardian reviews and approves the conversation before delivery—eliminating unmonitored direct messages.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {RECRUITER_CAPABILITIES.slice(2, 4).map((item) => (
+                {recruiterCapabilities.slice(2, 4).map((item) => (
                   <div key={item.code} className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                     <span className="font-metric text-[11px] font-bold text-[#007A99]">{item.code}</span>
                     <h3 className="text-sm font-extrabold text-slate-900 mt-1">{item.title}</h3>
@@ -240,7 +244,7 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-            {EDU_FLOW.map((item) => (
+            {eduFlow.map((item) => (
               <div
                 key={item.step}
                 className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8"
@@ -318,7 +322,7 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
               className="group bg-white border border-slate-200 hover:border-[#007A99] rounded-2xl p-6 transition-colors"
             >
               <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-md mb-3">
-                320+ Schools
+                {collegeCountLabel} Schools
               </span>
               <h3 className="text-lg font-extrabold text-slate-900 group-hover:text-[#007A99] transition-colors">
                 Verify Your Program Listing

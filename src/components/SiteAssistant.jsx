@@ -334,24 +334,25 @@ export const SiteAssistant = ({ userRole }) => {
         </div>
       )}
 
-      {/* Compact Floating Toggle Button */}
+      {/* Compact Floating Toggle Button (compact 48x48 icon FAB on mobile < md; pill with label on md+) */}
       <button
         type="button"
+        data-testid="floating-ai-fab"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label={isOpen ? 'Close RushLine AI Assistant' : 'Open RushLine AI Assistant'}
-        className="px-4 py-3 rounded-full bg-[#0A192F] hover:bg-[#132F4C] text-white shadow-2xl border border-[#00E5FF]/60 flex items-center gap-2 transition-all hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+        className="w-12 h-12 md:w-auto md:h-auto md:px-4 md:py-3 rounded-full bg-[#0A192F] hover:bg-[#132F4C] text-white shadow-xl border border-[#00E5FF]/60 flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] cursor-pointer"
       >
         {isOpen ? (
           <>
-            <X size={16} className="text-[#00E5FF]" />
-            <span className="text-xs font-extrabold uppercase tracking-wider" style={displayFont}>
+            <X size={18} className="text-[#00E5FF]" />
+            <span className="hidden md:inline text-xs font-extrabold uppercase tracking-wider" style={displayFont}>
               Close
             </span>
           </>
         ) : (
           <>
-            <MessageCircle size={16} className="text-[#00E5FF]" />
-            <span className="text-xs font-extrabold uppercase tracking-wider" style={displayFont}>
+            <MessageCircle size={18} className="text-[#00E5FF]" />
+            <span className="hidden md:inline text-xs font-extrabold uppercase tracking-wider" style={displayFont}>
               Ask RushLine AI
             </span>
           </>

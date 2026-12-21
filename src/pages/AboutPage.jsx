@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getSeoForPath } from '../config/seo';
 import {
   Shield, Lock, Edit3, TrendingUp, Compass, HeartHandshake,
@@ -9,7 +10,7 @@ import {
   ZoomIn, X, Sparkles, Video
 } from 'lucide-react';
 
-const STEPS = [
+const buildSteps = (collegeCountLabel) => [
   {
     num: '01',
     icon: Trophy,
@@ -26,12 +27,12 @@ const STEPS = [
     num: '03',
     icon: GraduationCap,
     title: 'Connect Safely',
-    desc: 'Track verified .edu coach views, email 320+ programs in one click, and approve every message.',
+    desc: `Track verified .edu coach views, email ${collegeCountLabel} programs in one click, and approve every message.`,
   },
 ];
 
 // Make sure these filenames match your exact files in public/features/ (case-sensitive on Vercel)
-const SHOWCASE_ITEMS = [
+const buildShowcaseItems = (collegeCountLabel) => [
   {
     badge: 'Live Recruiting Radar',
     title: 'See Exactly Which Colleges Are Viewing Her',
@@ -46,7 +47,7 @@ const SHOWCASE_ITEMS = [
     icon: TrendingUp,
   },
   {
-    badge: '320+ College Programs',
+    badge: `${collegeCountLabel} College Programs`,
     title: 'Smart College Match & 1-Click Outreach',
     desc: 'Instantly find NCAA, NAIA, and JuCo programs that fit her RushLine Score, GPA, and region—and contact head coaches in seconds.',
     bullets: [
@@ -95,9 +96,12 @@ const EXTRA_FEATURES = [
 ];
 
 export const AboutPage = () => {
-  usePageMeta(getSeoForPath('/about'));
+  const { collegeCount, collegeCountLabel } = useCollegeCount();
+  usePageMeta(getSeoForPath('/about', collegeCount));
   const navigate = useNavigate();
   const [lightboxImage, setLightboxImage] = useState(null);
+  const steps = buildSteps(collegeCountLabel);
+  const showcaseItems = buildShowcaseItems(collegeCountLabel);
 
   return (
     <div className="min-h-screen bg-white text-[#0A192F] pb-24 animate-in fade-in">
@@ -130,7 +134,7 @@ export const AboutPage = () => {
               onClick={() => navigate('/colleges')}
               className="min-h-[48px] px-7 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-white text-sm font-bold uppercase tracking-wider flex items-center gap-2 transition-colors"
             >
-              <GraduationCap size={16} className="text-[#00E5FF]" /> Browse 320+ Colleges
+              <GraduationCap size={16} className="text-[#00E5FF]" /> Browse {collegeCountLabel} Colleges
             </button>
           </div>
         </div>
@@ -148,7 +152,7 @@ export const AboutPage = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-          {STEPS.map((step) => {
+          {steps.map((step) => {
             const Icon = step.icon;
             return (
               <div
@@ -186,7 +190,7 @@ export const AboutPage = () => {
           </h2>
         </div>
 
-        {SHOWCASE_ITEMS.map((item, idx) => {
+        {showcaseItems.map((item, idx) => {
           const Icon = item.icon;
           const isReversed = idx % 2 === 1;
           return (

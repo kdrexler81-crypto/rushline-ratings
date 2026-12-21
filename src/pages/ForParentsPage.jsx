@@ -3,6 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getSeoForPath } from '../config/seo';
 import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
@@ -10,16 +11,16 @@ import { FourYearTimelineGraphic } from '../components/hubs/FourYearTimelineGrap
 import { VerificationBadge } from '../components/VerificationBadge';
 import { VERIFIED_BADGE_LABEL, UNVERIFIED_BADGE_LABEL } from '../config/verification';
 
-const REALITY_POINTS = [
+const buildRealityPoints = (collegeCountLabel) => [
   {
-    stat: '320+',
+    stat: collegeCountLabel,
     label: 'College Programs Tracked',
     detail: 'NCAA D1–D3, NAIA, NJCAA, and 3C2A schools sponsoring or adding women’s flag football.',
   },
   {
     stat: '$0',
     label: 'To Claim a Profile & Browse',
-    detail: 'Athlete profiles, the national leaderboard, and the 320+ school directory are free for families.',
+    detail: `Athlete profiles, the national leaderboard, and the ${collegeCountLabel} school directory are free for families.`,
   },
   {
     stat: '100%',
@@ -78,10 +79,10 @@ const PARENT_GUIDES = [
   },
 ];
 
-const PARENT_FAQS = [
+const buildParentFaqs = (collegeCountLabel) => [
   {
     q: 'How much does RushLine Ratings cost for families?',
-    a: 'Claiming your daughter’s profile, updating her GPA and highlight links, browsing all 320+ college programs, and using the parent-moderated inbox are free. Families only pay if they choose to register for an in-person clinic or showcase event.',
+    a: `Claiming your daughter’s profile, updating her GPA and highlight links, browsing all ${collegeCountLabel} college programs, and using the parent-moderated inbox are free. Families only pay if they choose to register for an in-person clinic or showcase event.`,
   },
   {
     q: 'How does the platform protect my daughter’s privacy?',
@@ -144,7 +145,10 @@ const CoachUnlockedFallback = () => (
 );
 
 export const ForParentsPage = ({ onOpenLogin }) => {
-  usePageMeta(getSeoForPath('/for-parents'));
+  const { collegeCount, collegeCountLabel } = useCollegeCount();
+  usePageMeta(getSeoForPath('/for-parents', collegeCount));
+  const realityPoints = buildRealityPoints(collegeCountLabel);
+  const parentFaqs = buildParentFaqs(collegeCountLabel);
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
@@ -173,14 +177,14 @@ export const ForParentsPage = ({ onOpenLogin }) => {
                 to="/colleges"
                 className="min-h-[48px] px-6 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-sm font-bold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors"
               >
-                Browse 320+ College Programs
+                Browse {collegeCountLabel} College Programs
               </Link>
             </div>
           </div>
 
           {/* KEY FACTS BAR */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8 mt-12">
-            {REALITY_POINTS.map((item) => (
+            {realityPoints.map((item) => (
               <div
                 key={item.label}
                 className="bg-[#132F4C]/90 border border-slate-700/60 rounded-2xl p-6 min-w-0"
@@ -348,13 +352,13 @@ export const ForParentsPage = ({ onOpenLogin }) => {
                   Separate Varsity Programs From Club Teams Up Front
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Filter all 320+ programs by NCAA D1–D3, NAIA, NJCAA, 3C2A, or Club status so your family knows whether a school offers varsity support and scholarships before scheduling visits.
+                  Filter all {collegeCountLabel} programs by NCAA D1–D3, NAIA, NJCAA, 3C2A, or Club status so your family knows whether a school offers varsity support and scholarships before scheduling visits.
                 </p>
               </div>
               <HubScreenshotFrame
                 testId="hub-visual-parent-college-directory"
                 label="College Directory — Varsity vs. Club Filter"
-                badge="320+ Programs"
+                badge={`${collegeCountLabel} Programs`}
                 src="/images/hubs/feature-college-directory.webp"
                 alt="Demo College Directory showing Varsity and Club program filters across NCAA D1, D2, D3, NAIA, NJCAA, 3C2A, and Club teams"
                 caption="Demo directory view (fictional schools): verify division, varsity vs. club status, and recruiting questionnaires."
@@ -517,7 +521,7 @@ export const ForParentsPage = ({ onOpenLogin }) => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
-            {PARENT_FAQS.map((item) => (
+            {parentFaqs.map((item) => (
               <div
                 key={item.q}
                 className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8"

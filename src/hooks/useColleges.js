@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import COLLEGES_JSON from '../data/colleges.json';
+import { setCachedCollegeCount } from './useCollegeCount';
 
 export const useColleges = (db, appId, isFirebaseActive = true) => {
   const [colleges, setColleges] = useState(COLLEGES_JSON);
@@ -23,6 +24,7 @@ export const useColleges = (db, appId, isFirebaseActive = true) => {
             .map((d) => ({ id: d.id, ...d.data() }))
             .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
           setColleges(liveList);
+          setCachedCollegeCount(liveList.length);
         } else {
           // Keep colleges.json as fallback until you click "Sync from JSON" in AdminPanel
           setColleges(COLLEGES_JSON);

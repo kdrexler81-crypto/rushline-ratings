@@ -20,6 +20,8 @@ import { FilmGuide } from './pages/guides/FilmGuide.jsx';
 import { EligibilityGuide } from './pages/guides/EligibilityGuide.jsx';
 import { VerificationStandardsGuide } from './pages/guides/VerificationStandardsGuide.jsx';
 import { PRERENDER_ROUTES, getSeoForPath } from './config/seo.js';
+import { DEFAULT_COLLEGE_COUNT, normalizeCollegeCount } from './config/constants.js';
+import { setSsrCollegeCount } from './hooks/useCollegeCount.js';
 
 const bodyFont = { fontFamily: "'Inter', sans-serif" };
 const noop = () => {};
@@ -62,7 +64,10 @@ function PublicPrerenderShell() {
   );
 }
 
-export function render(url) {
+export function render(url, options = {}) {
+  const collegeCount = normalizeCollegeCount(options.collegeCount ?? DEFAULT_COLLEGE_COUNT);
+  setSsrCollegeCount(collegeCount);
+
   const html = renderToString(
     <React.StrictMode>
       <ErrorBoundary>
@@ -77,8 +82,9 @@ export function render(url) {
 
   return {
     html,
-    seo: getSeoForPath(url),
+    seo: getSeoForPath(url, collegeCount),
+    collegeCount,
   };
 }
 
-export { PRERENDER_ROUTES };
+export { PRERENDER_ROUTES, DEFAULT_COLLEGE_COUNT };

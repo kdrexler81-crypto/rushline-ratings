@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight, Trophy, GraduationCap, Globe, Flame, X
 } from 'lucide-react';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 
 const LANDSCAPE_STATS = [
   {
@@ -24,7 +25,7 @@ const LANDSCAPE_STATS = [
   },
   {
     icon: Flame,
-    value: '320+',
+    value: '',
     label: 'Tracked College Programs',
     sub: 'NCAA DI–DIII, NAIA, NJCAA & 3C2A directory',
     accent: 'text-emerald-600',
@@ -53,6 +54,7 @@ const STUDIO_HOW_IT_WORKS_STEPS = [
 
 export const HomepageShowcase = ({ collegeCount, onOpenLogin }) => {
   const navigate = useNavigate();
+  const { collegeCountLabel } = useCollegeCount(collegeCount);
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
 
   useEffect(() => {
@@ -65,8 +67,8 @@ export const HomepageShowcase = ({ collegeCount, onOpenLogin }) => {
   }, [howItWorksOpen]);
 
   const stats = LANDSCAPE_STATS.map((item) =>
-    item.label === 'Tracked College Programs' && Number(collegeCount) > 0
-      ? { ...item, value: `${collegeCount}+` }
+    item.label === 'Tracked College Programs'
+      ? { ...item, value: collegeCountLabel }
       : item
   );
 

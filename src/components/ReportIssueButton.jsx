@@ -1,5 +1,5 @@
 // src/components/ReportIssueButton.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { addDoc, collection } from 'firebase/firestore';
 import { Flag, X, Send, CheckCircle2, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -12,6 +12,12 @@ export const ReportIssueButton = () => {
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    const handleOpen = () => setOpen(true);
+    window.addEventListener('rushline:open-report-issue', handleOpen);
+    return () => window.removeEventListener('rushline:open-report-issue', handleOpen);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -54,13 +60,14 @@ export const ReportIssueButton = () => {
 
   return (
     <>
-      {/* Floating Lower-Left Button (leaves lower-right clear for SiteAssistant) */}
+      {/* Floating Lower-Left Button (desktop md+ only; mobile uses Footer link to avoid overlapping body copy) */}
       <button
         type="button"
+        data-testid="floating-report-issue-btn"
         onClick={() => setOpen(true)}
-        className="fixed bottom-4 left-4 z-40 print:hidden bg-slate-900 hover:bg-[#132F4C] text-white text-[11px] font-extrabold uppercase tracking-wider px-4 py-3 rounded-full shadow-2xl border border-white/15 flex items-center gap-2 transition-all hover:-translate-y-0.5"
+        className="hidden md:flex fixed bottom-4 left-4 z-40 print:hidden bg-slate-900 hover:bg-[#132F4C] text-white text-[11px] font-extrabold uppercase tracking-wider px-4 py-3 rounded-full shadow-2xl border border-white/15 items-center gap-2 transition-all hover:-translate-y-0.5 cursor-pointer"
       >
-        <Flag size={13} className="text-[#007A99] group-hover:text-white" />
+        <Flag size={13} className="text-[#00E5FF]" />
         Report Issue
       </button>
 

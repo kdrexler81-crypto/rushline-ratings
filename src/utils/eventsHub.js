@@ -311,7 +311,7 @@ export function getSchoolPrimaryColor(college = {}, fallbackColor = '') {
 }
 
 /**
- * Matches a college from the 320+ school directory by explicit collegeId (or exact normalized host name).
+ * Matches a college from the national school directory by explicit collegeId (or exact normalized host name).
  */
 export function resolveMatchedCollege(event = {}, colleges = []) {
   if (!event || !Array.isArray(colleges) || colleges.length === 0) return null;

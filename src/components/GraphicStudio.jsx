@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../context/AppContext';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getPlayerProfileUrl, SITE_DISPLAY_DOMAIN } from '../config/site';
 import { VERIFIED_BADGE_LABEL } from '../config/verification';
 
@@ -52,6 +53,7 @@ export const GraphicStudio = ({ player = {}, colleges = [] }) => {
   const canvasRef = useRef(null);
   const [step, setStep] = useState(1);
   const { app } = useApp();
+  const { collegeCountLabel } = useCollegeCount(colleges.length);
   // Step 1: Athlete Details
   const [athleteName, setAthleteName] = useState(player?.name || '');
   const [positionText, setPositionText] = useState(
@@ -668,7 +670,7 @@ useEffect(() => {
                 <input
                   type="text"
                   list="dna-studio-colleges"
-                  placeholder="Search 320+ colleges or type team..."
+                  placeholder={`Search ${collegeCountLabel} colleges or type team...`}
                   value={schoolName}
                   onChange={(e) => setSchoolName(e.target.value)}
                   className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold"

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { GraduationCap, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useCollegeActions } from '../hooks/useCollegeActions';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { CollegeTradingCard } from './CollegeTradingCard';
 import { CoachEmailModal } from './CoachEmailModal';
 
@@ -17,6 +18,7 @@ const getTimestampMs = (school = {}) => {
 export const LandingInfoSections = ({ colleges = [] }) => {
   const navigate = useNavigate();
   const { db, appId, authUser, authRole, players, playerPiiById, familyData, user } = useApp();
+  const { collegeCountExact, collegeCountLabel } = useCollegeCount(colleges.length);
   const [emailModalSchool, setEmailModalSchool] = useState(null);
 
   const hasValidRole = ['admin', 'recruiter', 'scout', 'parent', 'athlete'].includes(authRole);
@@ -81,7 +83,7 @@ export const LandingInfoSections = ({ colleges = [] }) => {
             onClick={() => navigate('/colleges')}
             className="min-h-[46px] w-full sm:w-auto justify-center inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] px-6 py-3 rounded-xl transition-colors shadow-xs self-stretch sm:self-auto"
           >
-            Browse All <span className="font-metric tabular-nums">{colleges.length > 0 ? colleges.length : '320+'}</span> Schools <ArrowRight size={15} />
+            Browse All <span className="font-metric tabular-nums">{colleges.length > 0 ? collegeCountExact : collegeCountLabel}</span> Schools <ArrowRight size={15} />
           </button>
         </div>
 

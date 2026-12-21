@@ -3,6 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getSeoForPath } from '../config/seo';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 import { ScoringWeightVisual } from '../components/hubs/ScoringWeightVisual';
@@ -38,7 +39,7 @@ const VERIFIED_METRICS = [
   },
 ];
 
-const THREE_STEPS = [
+const buildThreeSteps = (collegeCountLabel) => [
   {
     num: '01',
     title: 'Record Verified Numbers',
@@ -52,7 +53,7 @@ const THREE_STEPS = [
   {
     num: '03',
     title: 'Get Seen by College Staffs',
-    body: 'Share one clean recruiting link with coaches across 320+ NCAA, NAIA, and NJCAA programs. Track verified .edu coach views and reply through your parent-moderated inbox.',
+    body: `Share one clean recruiting link with coaches across ${collegeCountLabel} NCAA, NAIA, and NJCAA programs. Track verified .edu coach views and reply through your parent-moderated inbox.`,
   },
 ];
 
@@ -127,7 +128,9 @@ const AthleteProfileFallback = () => (
 );
 
 export const ForAthletesPage = ({ onOpenLogin }) => {
-  usePageMeta(getSeoForPath('/for-athletes'));
+  const { collegeCount, collegeCountLabel } = useCollegeCount();
+  usePageMeta(getSeoForPath('/for-athletes', collegeCount));
+  const threeSteps = buildThreeSteps(collegeCountLabel);
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
@@ -194,7 +197,7 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
 
           {/* 3-STEP WORKFLOW ROW */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-            {THREE_STEPS.map((step) => (
+            {threeSteps.map((step) => (
               <div
                 key={step.num}
                 className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-6 md:p-8 flex flex-col justify-between"
@@ -276,7 +279,7 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
                 Every Tool You Need From First Combine to College Commitment
               </h2>
               <p className="text-[15px] sm:text-base text-[#475569] mt-3 leading-relaxed">
-                Your athlete account connects verified testing directly to 320+ college programs, pre-written coach outreach, live .edu coach view analytics, shareable social graphics, and the national Events calendar.
+                Your athlete account connects verified testing directly to {collegeCountLabel} college programs, pre-written coach outreach, live .edu coach view analytics, shareable social graphics, and the national Events calendar.
               </p>
               <div className="mt-5 inline-flex flex-wrap items-center gap-2.5 bg-white border border-slate-200/80 rounded-xl px-4 py-2.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#0A192F]">
@@ -299,10 +302,10 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
               <div data-testid="athlete-alt-row-1-text" className="order-1 lg:order-1 space-y-5 min-w-0">
                 <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
-                  320+ Programs
+                  {collegeCountLabel} Programs
                 </span>
                 <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
-                  Filter 320+ College Flag Programs by Division &amp; State
+                  Filter {collegeCountLabel} College Flag Programs by Division &amp; State
                 </h3>
                 <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
                   Narrow NCAA D1–D3, NAIA, NJCAA, 3C2A, and Club programs by state, active recruiting status, and live recruiting questionnaires—then save your target schools in one shortlist.
@@ -329,7 +332,7 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
                 <HubScreenshotFrame
                   testId="hub-visual-athlete-college-directory"
                   label="College Directory Filters"
-                  badge="320+ Programs"
+                  badge={`${collegeCountLabel} Programs`}
                   src="/images/hubs/feature-college-directory.webp"
                   alt="Demo RushLine Ratings College Directory showing division filter pills for NCAA D1, D2, D3, NAIA, NJCAA, 3C2A, and Club alongside Varsity and Club program cards"
                   caption="Demo directory cards (fictional schools): filter Varsity vs. Club programs, check roster needs, and open questionnaires."

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useColleges } from '../hooks/useColleges';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { useCollegeActions } from '../hooks/useCollegeActions';
 import { CollegeLogo } from '../components/CollegeLogo';
 import { CollegeTradingCard, getQuestionnaireUrl } from '../components/CollegeTradingCard';
@@ -35,10 +36,11 @@ const ensureHttps = (url = '') => {
 };
 
 export const CollegeDirectory = ({ onBack }) => {
-  usePageMeta(getSeoForPath('/colleges'));
   const navigate = useNavigate();
   const { db, appId, isFirebaseActive, authUser, authRole, players, playerPiiById, familyData, user } = useApp();
   const { colleges: COLLEGES_DB } = useColleges(db, appId, isFirebaseActive);
+  const { collegeCount, collegeCountExact, collegeCountLabel } = useCollegeCount(COLLEGES_DB.length);
+  usePageMeta(getSeoForPath('/colleges', collegeCount));
 
   // Find the logged-in family/athlete's linked player profile (for Target Schools & Email Template)
   const activeEmail = (familyData?.email || authUser?.email || user?.email || '').toLowerCase();
@@ -214,7 +216,7 @@ export const CollegeDirectory = ({ onBack }) => {
               College Women&apos;s Flag Football Database
             </h1>
             <p className="text-[15px] sm:text-base text-[#B8C4D0] leading-relaxed max-w-2xl">
-              Browse all <span className="font-metric font-bold text-white tabular-nums">{COLLEGES_DB.length > 0 ? COLLEGES_DB.length : '320+'}</span> active and emerging collegiate women&apos;s flag football programs across NCAA, NAIA, and JuCo divisions. Direct coaching staff contact info unlocks for signed-in families and athletes.
+              Browse all <span className="font-metric font-bold text-white tabular-nums">{COLLEGES_DB.length > 0 ? collegeCountExact : collegeCountLabel}</span> active and emerging collegiate women&apos;s flag football programs across NCAA, NAIA, and JuCo divisions. Direct coaching staff contact info unlocks for signed-in families and athletes.
             </p>
           </div>
         </div>

@@ -1,6 +1,7 @@
 // src/components/showcase/WhyJoinRushLineBand.jsx
 import React from 'react';
 import { ArrowDown } from 'lucide-react';
+import { useCollegeCount } from '../../hooks/useCollegeCount';
 
 const VerifiedMetricsIcon = () => (
   <svg
@@ -55,7 +56,7 @@ const ParentSafetyIcon = () => (
   </svg>
 );
 
-const PILLARS = [
+const buildPillars = (collegeCountLabel) => [
   {
     id: 'verified-metrics',
     title: 'Verified Metrics',
@@ -65,7 +66,7 @@ const PILLARS = [
   },
   {
     id: 'college-programs',
-    title: '320+ College Programs',
+    title: `${collegeCountLabel} College Programs`,
     icon: CollegeProgramsIcon,
     copy: 'Filter NCAA D1–D3, NAIA, NJCAA, and 3C2A women’s flag programs by region, division, and GPA fit so your family reaches the right staffs faster.',
     href: '#dream-school-card',
@@ -79,7 +80,11 @@ const PILLARS = [
   },
 ];
 
-export const WhyJoinRushLineBand = () => (
+export const WhyJoinRushLineBand = () => {
+  const { collegeCountLabel } = useCollegeCount();
+  const pillars = buildPillars(collegeCountLabel);
+
+  return (
   <section
     data-testid="why-join-band"
     aria-labelledby="why-join-heading"
@@ -99,7 +104,7 @@ export const WhyJoinRushLineBand = () => (
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-12">
-        {PILLARS.map((item) => {
+        {pillars.map((item) => {
           const IconComponent = item.icon;
           return (
             <div
@@ -133,4 +138,5 @@ export const WhyJoinRushLineBand = () => (
       </div>
     </div>
   </section>
-);
+  );
+};

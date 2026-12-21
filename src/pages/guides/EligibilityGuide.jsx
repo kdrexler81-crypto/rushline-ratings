@@ -3,6 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { GuideLayout } from '../../components/GuideLayout';
+import { useCollegeCount } from '../../hooks/useCollegeCount';
 import { EligibilityAccountPicker } from '../../components/guides/EligibilityAccountPicker';
 import { DivisionComparisonMatrix } from '../../components/guides/DivisionComparisonMatrix';
 import { RegistrationChecklistCard } from '../../components/guides/RegistrationChecklistCard';
@@ -77,6 +78,8 @@ const OFFICIAL_LINKS = [
 ];
 
 export const EligibilityGuide = () => {
+  const { collegeCountLabel } = useCollegeCount();
+
   return (
     <GuideLayout
       currentSlug="eligibility"
@@ -92,10 +95,10 @@ export const EligibilityGuide = () => {
         kicker: 'For Parents',
         breadcrumbLabel: 'For Parents',
         title: 'Get the Full Parent Recruiting Breakdown',
-        body: 'Review cost clarity, minor privacy protections, and our College Directory of 320+ women’s flag football programs.',
+        body: `Review cost clarity, minor privacy protections, and our College Directory of ${collegeCountLabel} women’s flag football programs.`,
         buttonLabel: 'Explore For Parents',
         to: '/for-parents',
-        secondaryLabel: 'Browse 320+ Colleges',
+        secondaryLabel: `Browse ${collegeCountLabel} Colleges`,
         secondaryTo: '/colleges',
       }}
     >
@@ -158,7 +161,7 @@ export const EligibilityGuide = () => {
               How RushLine Ratings Helps • College Directory
             </span>
             <h3 className="text-lg font-extrabold text-slate-900">
-              Filter 320+ Programs by NCAA D1–D3, NAIA, NJCAA &amp; Club Status
+              Filter {collegeCountLabel} Programs by NCAA D1–D3, NAIA, NJCAA &amp; Club Status
             </h3>
             <p className="text-sm text-slate-600 leading-relaxed">
               Before paying clearinghouse fees, filter the College Directory by division and varsity vs. club status to see exactly which governing bodies cover your target school list.

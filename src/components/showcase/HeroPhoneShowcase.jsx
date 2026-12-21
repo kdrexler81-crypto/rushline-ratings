@@ -3,6 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play, CheckCircle2, Eye, ShieldCheck, MessageSquare } from 'lucide-react';
 import { AthleteAvatar } from '../AthleteAvatar';
+import { useCollegeCount } from '../../hooks/useCollegeCount';
 
 const OVERLAY_PILLS = [
   {
@@ -31,13 +32,18 @@ const OVERLAY_PILLS = [
 export const HeroPhoneShowcase = ({
   eyebrow = 'Verified Flag Football Recruiting',
   headline = 'Get Discovered With Verified Speed & Film',
-  subcopy = 'Put laser-timed combine marks, academics, and game film into one parent-safe recruiting profile built for 320+ college women’s flag programs.',
+  subcopy,
   primaryCtaLabel = 'Create Free Profile',
   primaryCtaTo = '/signup',
-  secondaryCtaLabel = 'Browse 320+ Colleges',
+  secondaryCtaLabel,
   secondaryCtaTo = '/colleges',
   headingTag = 'h2',
 }) => {
+  const { collegeCountLabel } = useCollegeCount();
+  const resolvedSubcopy =
+    subcopy ||
+    `Put laser-timed combine marks, academics, and game film into one parent-safe recruiting profile built for ${collegeCountLabel} college women’s flag programs.`;
+  const resolvedSecondaryLabel = secondaryCtaLabel || `Browse ${collegeCountLabel} Colleges`;
   const HeadingTag = headingTag === 'h1' ? 'h1' : 'h2';
 
   return (
@@ -71,7 +77,7 @@ export const HeroPhoneShowcase = ({
               {headline}
             </HeadingTag>
             <p className="text-[15px] sm:text-lg text-[#B8C4D0] leading-relaxed max-w-xl">
-              {subcopy}
+              {resolvedSubcopy}
             </p>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3.5 pt-3">
@@ -87,7 +93,7 @@ export const HeroPhoneShowcase = ({
                 data-testid="hero-phone-secondary-cta"
                 className="min-h-[48px] justify-center px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/25 text-sm font-bold uppercase tracking-wider text-white inline-flex items-center gap-2 transition-colors backdrop-blur-xs"
               >
-                {secondaryCtaLabel}
+                {resolvedSecondaryLabel}
               </Link>
             </div>
           </div>

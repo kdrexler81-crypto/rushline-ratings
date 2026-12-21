@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useColleges } from '../hooks/useColleges';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { HeroSlideshow } from '../components/HeroSlideshow';
 import { FeaturedAthleteBanner } from '../components/FeaturedAthleteBanner';
 import { LandingInfoSections } from '../components/LandingInfoSections';
@@ -84,6 +85,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     authUser,
   } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
+  const { collegeCountLabel } = useCollegeCount(colleges.length);
   const leaderboardRef = useRef(null);
 
   const [newsFeed, setNewsFeed] = useState([]);
@@ -229,13 +231,17 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     if (onOpenLogin) onOpenLogin('athlete_login', { returnTo: returnToPath });
   };
 
-  // HOMEPAGE (/) — PITCH-FIRST LANDING PAGE WITH COMPACT "LIVE ON RUSHLINE" BAND ABOVE FOOTER
+  // HOMEPAGE (/) — PITCH-FIRST LANDING PAGE WITH SINGLE HERO & COMPACT "LIVE ON RUSHLINE" BAND ABOVE FOOTER
   if (!isLeaderboardPath) {
     return (
       <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 animate-in fade-in">
-        {/* 1. BRAND HERO + FULL-BLEED MIDNIGHT NAVY PHONE HERO */}
-        <HeroSlideshow />
-        <HeroPhoneShowcase />
+        {/* 1. SINGLE MIDNIGHT NAVY HERO (PHONE MOCKUP + FLOATING ACTIVITY PILLS + PRIMARY CTAS) */}
+        <HeroPhoneShowcase
+          headingTag="h1"
+          primaryCtaLabel="Create Free Profile"
+          primaryCtaTo="/signup?role=athlete"
+          secondaryCtaTo="/colleges"
+        />
 
         {/* 2. WHY JOIN RUSHLINE RATINGS? (3-COLUMN ICON BAND) */}
         <WhyJoinRushLineBand />
@@ -350,7 +356,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         <span className="font-bold text-[#007A99]">RushLine Verified</span>
                       </span>
                       <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569] font-metric tabular-nums">
-                        320+ College Programs
+                        {collegeCountLabel} College Programs
                       </span>
                     </>
                   )}

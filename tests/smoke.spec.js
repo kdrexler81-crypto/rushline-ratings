@@ -836,6 +836,58 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await page.setViewportSize(viewport);
       await page.goto('/', { waitUntil: 'domcontentloaded' });
 
+      // Homepage (/) renders ONE single hero (HeroPhoneShowcase) immediately beneath sticky navbar — no duplicate upper HeroSlideshow
+      await expect(page.getByTestId('homepage-hero')).toHaveCount(0);
+      const singleHero = page.getByTestId('hero-phone-showcase');
+      await expect(singleHero).toBeVisible();
+      await expect(page.locator('h1')).toHaveCount(1);
+      await expect(singleHero.locator('h1')).toHaveText(/Get Discovered With Verified Speed & Film/i);
+      await expect(singleHero.getByRole('link', { name: /Create Free Profile/i })).toHaveCount(1);
+
+      // Verify floating buttons on mobile (390x844): Report Issue hidden from floating overlay, Ask AI collapsed to compact icon FAB
+      if (viewport.width < 768) {
+        await expect(page.getByTestId('floating-report-issue-btn')).toBeHidden();
+        const aiFabBox = await page.getByTestId('floating-ai-fab').boundingBox();
+        expect(aiFabBox && aiFabBox.width <= 54 && aiFabBox.height <= 54).toBe(true);
+        await expect(page.getByTestId('footer-report-issue-btn')).toBeVisible();
+      }
+
+      const homeMetaAndLayout = await page.evaluate(() => ({
+        title: document.title,
+        description: document.querySelector('meta[name="description"]')?.getAttribute('content') || '',
+        ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '',
+        ogDescription: document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '',
+        twitterTitle: document.querySelector('meta[name="twitter:title"]')?.getAttribute('content') || '',
+        twitterDescription:
+          document.querySelector('meta[name="twitter:description"]')?.getAttribute('content') || '',
+        canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+        ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '',
+        ogImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(homeMetaAndLayout.title).toBe('RushLine Ratings | Verified Flag Football Rankings & Recruiting');
+      expect(homeMetaAndLayout.description).toBe(
+        'The Standard for Verified Flag Football Rankings & Recruiting. Powered by DNA Athletics.'
+      );
+      expect(homeMetaAndLayout.ogTitle).toBe('RushLine Ratings — Powered by DNA Athletics');
+      expect(homeMetaAndLayout.ogDescription).toBe(
+        'The Standard for Verified Flag Football Rankings & Recruiting.'
+      );
+      expect(homeMetaAndLayout.twitterTitle).toBe('RushLine Ratings — Powered by DNA Athletics');
+      expect(homeMetaAndLayout.twitterDescription).toBe(
+        'The Standard for Verified Flag Football Rankings & Recruiting.'
+      );
+      expect(homeMetaAndLayout.canonical).toBe('https://www.rushlineratings.com/');
+      expect(homeMetaAndLayout.ogUrl).toBe('https://www.rushlineratings.com/');
+      expect(homeMetaAndLayout.ogImage).toBe('https://www.rushlineratings.com/images/brand/og-image.webp');
+      expect(
+        homeMetaAndLayout.scrollWidth,
+        `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(homeMetaAndLayout.innerWidth);
+
+      // Verify /leaderboard retains static RushLine hero banner, subscript lockup & tagline
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
       const hero = page.getByTestId('homepage-hero');
       await expect(hero).toBeVisible();
       await expect(page.locator('h1')).toHaveCount(1);
@@ -952,40 +1004,14 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await expect(hero.locator('img[src^="/hero/"]')).toHaveCount(0);
       await expect(hero.locator('img')).toHaveCount(2);
 
-      const metaAndLayout = await page.evaluate(() => ({
-        title: document.title,
-        description: document.querySelector('meta[name="description"]')?.getAttribute('content') || '',
-        ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '',
-        ogDescription: document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '',
-        twitterTitle: document.querySelector('meta[name="twitter:title"]')?.getAttribute('content') || '',
-        twitterDescription:
-          document.querySelector('meta[name="twitter:description"]')?.getAttribute('content') || '',
-        canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
-        ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '',
-        ogImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
+      const leaderboardLayout = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
       }));
-
-      expect(metaAndLayout.title).toBe('RushLine Ratings | Verified Flag Football Rankings & Recruiting');
-      expect(metaAndLayout.description).toBe(
-        'The Standard for Verified Flag Football Rankings & Recruiting. Powered by DNA Athletics.'
-      );
-      expect(metaAndLayout.ogTitle).toBe('RushLine Ratings — Powered by DNA Athletics');
-      expect(metaAndLayout.ogDescription).toBe(
-        'The Standard for Verified Flag Football Rankings & Recruiting.'
-      );
-      expect(metaAndLayout.twitterTitle).toBe('RushLine Ratings — Powered by DNA Athletics');
-      expect(metaAndLayout.twitterDescription).toBe(
-        'The Standard for Verified Flag Football Rankings & Recruiting.'
-      );
-      expect(metaAndLayout.canonical).toBe('https://www.rushlineratings.com/');
-      expect(metaAndLayout.ogUrl).toBe('https://www.rushlineratings.com/');
-      expect(metaAndLayout.ogImage).toBe('https://www.rushlineratings.com/images/brand/og-image.webp');
       expect(
-        metaAndLayout.scrollWidth,
-        `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
-      ).toBeLessThanOrEqual(metaAndLayout.innerWidth);
+        leaderboardLayout.scrollWidth,
+        `Horizontal overflow on /leaderboard at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(leaderboardLayout.innerWidth);
     }
 
     expect(heroBgStatuses.length, 'Expected hero-bg.webp to be requested').toBeGreaterThan(0);
@@ -1324,7 +1350,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(sitemapText).toContain('<lastmod>');
     expect(sitemapText).not.toContain('dnaflagratings.com');
 
-    // 2. Desktop (1280x800) & Mobile (390x844) hero CTAs, semantic H1, microcopy, and leaderboard peeking above the fold
+    // 2. Desktop (1280x800) & Mobile (390x844) single hero CTAs, semantic H1, zero duplicate upper hero, and zero overflow
     for (const viewport of [
       { width: 1280, height: 800 },
       { width: 390, height: 844 },
@@ -1332,29 +1358,28 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await page.setViewportSize(viewport);
       await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-      const hero = page.getByTestId('homepage-hero');
-      await expect(hero.locator('h1')).toContainText(/Girls Flag Football Rankings & College Recruiting/i);
+      await expect(page.getByTestId('homepage-hero')).toHaveCount(0);
+      const hero = page.getByTestId('hero-phone-showcase');
+      await expect(hero).toBeVisible();
+      await expect(hero.locator('h1')).toContainText(/Get Discovered With Verified Speed & Film/i);
 
-      const signupCta = hero.getByTestId('hero-cta-signup');
+      const signupCta = hero.getByTestId('hero-phone-primary-cta');
       await expect(signupCta).toBeVisible();
       await expect(signupCta).toHaveText(/Create Free Profile/i);
       await expect(signupCta).toHaveAttribute('href', '/signup?role=athlete');
 
-      const collegesCta = hero.getByTestId('hero-cta-colleges');
+      const collegesCta = hero.getByTestId('hero-phone-secondary-cta');
       await expect(collegesCta).toBeVisible();
-      await expect(collegesCta).toHaveText(/Browse 320\+ Colleges/i);
+      await expect(collegesCta).toHaveText(/Browse [3-9]\d{2}\+ Colleges/i);
+      await expect(collegesCta).not.toHaveText(/320\+/i);
       await expect(collegesCta).toHaveAttribute('href', '/colleges');
 
-      await expect(hero.getByTestId('hero-cta-subcopy')).toContainText(
-        /Free Athlete Submitted profiles live today/i
-      );
-
-      // Confirm pitch-first HeroPhoneShowcase sits immediately below the brand hero on / (no full leaderboard table on /)
+      // Confirm zero full leaderboard table on / and single hero sits directly under navbar
       await expect(page.getByTestId('leaderboard-preview-row')).toHaveCount(0);
-      const phoneHeroBox = await page.getByTestId('hero-phone-showcase').boundingBox();
+      const heroBox = await hero.boundingBox();
       expect(
-        phoneHeroBox && phoneHeroBox.y < viewport.height,
-        `Expected pitch-first HeroPhoneShowcase to peek above the fold at ${viewport.width}x${viewport.height}, got y=${phoneHeroBox?.y}`
+        heroBox && heroBox.y <= 100,
+        `Expected single hero immediately below sticky navbar at ${viewport.width}x${viewport.height}, got y=${heroBox?.y}`
       ).toBe(true);
 
       const overflow = await page.evaluate(() => ({
@@ -1367,12 +1392,12 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     // 3. Click hero CTAs to verify navigation
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.getByTestId('hero-cta-signup').click();
+    await page.getByTestId('hero-phone-primary-cta').click();
     await expect(page).toHaveURL(/\/signup\?role=athlete$/);
     await expect(page.getByTestId('signup-role-athlete')).toHaveAttribute('aria-selected', 'true');
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.getByTestId('hero-cta-colleges').click();
+    await page.getByTestId('hero-phone-secondary-cta').click();
     await expect(page).toHaveURL(/\/colleges$/);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       'href',
@@ -1668,6 +1693,10 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
       ).toBeLessThanOrEqual(homeOverflow.innerWidth);
 
+      // Verify zero stale "320+" copy rendered on live pages
+      const homeBodyText = await page.evaluate(() => document.body.innerText || '');
+      expect(homeBodyText, 'Stale 320+ text found on /').not.toMatch(/\b320\s*\+/);
+
       // Verify View Full Leaderboard CTA routes cleanly from / to /leaderboard, with zero dicebear fallbacks and clean Flag-R monograms
       await page.getByTestId('live-pulse-leaderboard-cta').scrollIntoViewIfNeeded();
       await page.getByTestId('live-pulse-leaderboard-cta').click();
@@ -1737,7 +1766,9 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       const athletesOverflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
+        hasStale320: /\b320\s*\+/.test(document.body.innerText || ''),
       }));
+      expect(athletesOverflow.hasStale320, 'Stale 320+ text found on /for-athletes').toBe(false);
       expect(
         athletesOverflow.scrollWidth,
         `Horizontal overflow on /for-athletes at ${viewport.width}x${viewport.height}`
@@ -1750,7 +1781,9 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       const recruitersOverflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
+        hasStale320: /\b320\s*\+/.test(document.body.innerText || ''),
       }));
+      expect(recruitersOverflow.hasStale320, 'Stale 320+ text found on /for-recruiters').toBe(false);
       expect(
         recruitersOverflow.scrollWidth,
         `Horizontal overflow on /for-recruiters at ${viewport.width}x${viewport.height}`

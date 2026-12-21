@@ -2,8 +2,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 
 export const HeroSlideshow = () => {
+  const { collegeCountLabel } = useCollegeCount();
   return (
     <section
       data-testid="homepage-hero"
@@ -78,7 +80,7 @@ export const HeroSlideshow = () => {
             data-testid="hero-cta-colleges"
             className="min-h-[44px] w-full sm:w-auto justify-center px-6 py-2.5 sm:py-3 rounded-xl bg-[#132F4C]/90 hover:bg-[#132F4C] backdrop-blur-md border border-slate-700/60 hover:border-[#00E5FF]/60 text-white text-sm font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
           >
-            Browse 320+ Colleges
+            Browse {collegeCountLabel} Colleges
           </Link>
         </div>
 

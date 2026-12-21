@@ -89,7 +89,7 @@ export const Footer = () => {
 
   return (
     <>
-      <footer className="w-full max-w-full overflow-x-clip bg-[#0A192F] text-[#B8C4D0] border-t border-slate-700/60 mt-16 print:hidden">
+      <footer className="w-full max-w-full overflow-x-clip bg-[#0A192F] text-[#B8C4D0] border-t border-slate-700/60 mt-16 pb-20 md:pb-0 print:hidden">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Column 1: Brand */}
           <div className="space-y-3">
@@ -180,6 +180,16 @@ export const Footer = () => {
               <li>
                 <button onClick={() => setActiveLegal('refund')} className="hover:text-white transition-colors">
                   Refund Policy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  data-testid="footer-report-issue-btn"
+                  onClick={() => window.dispatchEvent(new CustomEvent('rushline:open-report-issue'))}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
+                  Report an Issue
                 </button>
               </li>
               <li>
