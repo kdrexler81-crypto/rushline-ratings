@@ -1544,6 +1544,8 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         'preview-card-maximize-efforts',
         'preview-card-video',
         'event-film-banner',
+        'homepage-landscape-band',
+        'homepage-studio-band',
       ];
 
       for (const id of moduleIds) {
@@ -1551,6 +1553,28 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         await el.scrollIntoViewIfNeeded();
         await expect(el, `Missing showcase module ${id} at ${viewport.width}x${viewport.height}`).toBeVisible();
       }
+
+      // Verify Landscape 4-card proof band & 50/50 Graphics Studio split (no leftover 8-box grid on /)
+      await expect(page.getByTestId('landscape-stat-card')).toHaveCount(4);
+      await expect(page.getByTestId('studio-finished-card-preview')).toBeVisible();
+      await expect(page.getByText('1. Add your details')).toHaveCount(0);
+
+      const studioTextBox = await page.getByTestId('homepage-studio-text').boundingBox();
+      const studioVisualBox = await page.getByTestId('homepage-studio-visual').boundingBox();
+      expect(studioTextBox && studioVisualBox).toBeTruthy();
+      if (viewport.width >= 1280) {
+        expect(studioTextBox.x).toBeLessThan(studioVisualBox.x);
+      } else {
+        expect(studioTextBox.y + studioTextBox.height).toBeLessThanOrEqual(studioVisualBox.y + 2);
+      }
+
+      // Verify How It Works modal exposes the 8-step walkthrough on demand and dismisses cleanly
+      await page.getByTestId('studio-how-it-works-btn').click();
+      const studioModal = page.getByTestId('studio-how-it-works-modal');
+      await expect(studioModal).toBeVisible();
+      await expect(studioModal.getByText(/8-Step Pro Graphic Studio/i)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(studioModal).toBeHidden();
 
       // Verify HeroPhoneShowcase has 3 activity overlay pills
       await expect(page.getByTestId('hero-phone-pill')).toHaveCount(3);
@@ -1613,7 +1637,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         `Horizontal overflow on / at ${viewport.width}x${viewport.height}`
       ).toBeLessThanOrEqual(homeOverflow.innerWidth);
 
-      // Verify HeroPhoneShowcase on /for-athletes with athlete-specific copy & CTAs
+      // Verify HeroPhoneShowcase, relocated PhoneCalloutShowcase, and 4 alternating 50/50 rows on /for-athletes
       await page.goto('/for-athletes', { waitUntil: 'domcontentloaded' });
       const athleteHero = page.getByTestId('hero-phone-showcase');
       await expect(athleteHero).toBeVisible();
@@ -1621,6 +1645,33 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await expect(athleteHero.getByTestId('hero-phone-primary-cta')).toHaveAttribute('href', '/signup');
       await expect(athleteHero.getByTestId('hero-phone-secondary-cta')).toHaveAttribute('href', '/guides/film-guide');
       await expect(athleteHero.getByTestId('hero-phone-pill')).toHaveCount(3);
+
+      const athletePhoneShowcase = page.getByTestId('phone-callout-showcase');
+      await athletePhoneShowcase.scrollIntoViewIfNeeded();
+      await expect(athletePhoneShowcase).toBeVisible();
+      await expect(athletePhoneShowcase.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
+
+      for (const rowNum of [1, 2, 3, 4]) {
+        const textEl = page.getByTestId(`athlete-alt-row-${rowNum}-text`);
+        const visualEl = page.getByTestId(`athlete-alt-row-${rowNum}-visual`);
+        await textEl.scrollIntoViewIfNeeded();
+        const tBox = await textEl.boundingBox();
+        const vBox = await visualEl.boundingBox();
+        expect(tBox && vBox, `Missing row ${rowNum} boxes on /for-athletes`).toBeTruthy();
+        if (viewport.width >= 1280) {
+          if (rowNum % 2 === 1) {
+            expect(tBox.x, `Row ${rowNum} text should be left of visual on desktop`).toBeLessThan(vBox.x);
+          } else {
+            expect(vBox.x, `Row ${rowNum} visual should be left of text on desktop`).toBeLessThan(tBox.x);
+          }
+        } else {
+          expect(
+            tBox.y + tBox.height,
+            `Row ${rowNum} text should stack above visual on mobile 390x844`
+          ).toBeLessThanOrEqual(vBox.y + 2);
+        }
+      }
+
       const athletesOverflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
@@ -1630,12 +1681,10 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         `Horizontal overflow on /for-athletes at ${viewport.width}x${viewport.height}`
       ).toBeLessThanOrEqual(athletesOverflow.innerWidth);
 
-      // Verify PhoneCalloutShowcase + CTA on /for-recruiters
+      // Verify single dark hero on /for-recruiters (no stacked PhoneCalloutShowcase below hero)
       await page.goto('/for-recruiters', { waitUntil: 'domcontentloaded' });
-      const recruiterPhoneShowcase = page.getByTestId('phone-callout-showcase');
-      await recruiterPhoneShowcase.scrollIntoViewIfNeeded();
-      await expect(recruiterPhoneShowcase).toBeVisible();
-      await expect(recruiterPhoneShowcase.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
+      await expect(page.locator('h1').first()).toHaveText(/Verified Speed, Agility, and Film/i);
+      await expect(page.getByTestId('phone-callout-showcase')).toHaveCount(0);
       const recruitersOverflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,

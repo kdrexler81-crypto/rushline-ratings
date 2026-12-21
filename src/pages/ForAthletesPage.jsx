@@ -7,6 +7,7 @@ import { getSeoForPath } from '../config/seo';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 import { ScoringWeightVisual } from '../components/hubs/ScoringWeightVisual';
 import { HeroPhoneShowcase } from '../components/showcase/HeroPhoneShowcase';
+import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { VERIFIED_BADGE_LABEL, UNVERIFIED_BADGE_LABEL } from '../config/verification';
 
@@ -143,6 +144,9 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
         secondaryCtaTo="/guides/film-guide"
       />
 
+      {/* RELOCATED TILTED MOBILE RECRUITING CARD SHOWCASE */}
+      <PhoneCalloutShowcase />
+
       {/* MAIN CONTENT */}
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">
         {/* SECTION 1: ALTERNATING SPLIT — TEXT LEFT, PROFILE SCREENSHOT RIGHT */}
@@ -257,188 +261,295 @@ export const ForAthletesPage = ({ onOpenLogin }) => {
           </div>
         </section>
 
-        {/* SECTION 2B: PLATFORM WORKSPACE SHOWCASE FOR ATHLETES */}
-        <section aria-labelledby="athlete-platform-tools-heading" className="space-y-12">
-          <div className="max-w-3xl">
-            <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
-              How RushLine Ratings Helps
-            </span>
-            <h2
-              id="athlete-platform-tools-heading"
-              className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1.5"
-            >
-              Every Tool You Need From First Combine to College Commitment
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 mt-2 leading-relaxed">
-              Your athlete account connects verified testing directly to 320+ college programs, pre-written coach outreach, live .edu coach view analytics, shareable social graphics, and the national Events calendar.
-            </p>
-            <div className="mt-4 inline-flex flex-wrap items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
-                Profile Badges:
+        {/* SECTION 2: END OF TOP WHITE CONTAINER */}
+      </div>
+
+      {/* SECTION 2B: FULL-WIDTH ALTERNATING 50/50 PLATFORM WORKSPACE SHOWCASE */}
+      <section aria-labelledby="athlete-platform-tools-heading" className="w-full border-t border-slate-200/80">
+        {/* INTRO HEADER BAND */}
+        <div className="bg-[#F8FAFC] border-b border-slate-200/80 py-14 md:py-16">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="max-w-3xl">
+              <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                How RushLine Ratings Helps
               </span>
-              <VerificationBadge isVerified={true} />
-              <span className="text-xs text-slate-500">vs.</span>
-              <VerificationBadge isVerified={false} />
-              <span className="text-xs text-slate-600">
-                ({VERIFIED_BADGE_LABEL} marks are laser-timed by staff; {UNVERIFIED_BADGE_LABEL} fields are updated by your family.)
-              </span>
+              <h2
+                id="athlete-platform-tools-heading"
+                className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display mt-2 leading-tight"
+              >
+                Every Tool You Need From First Combine to College Commitment
+              </h2>
+              <p className="text-[15px] sm:text-base text-[#475569] mt-3 leading-relaxed">
+                Your athlete account connects verified testing directly to 320+ college programs, pre-written coach outreach, live .edu coach view analytics, shareable social graphics, and the national Events calendar.
+              </p>
+              <div className="mt-5 inline-flex flex-wrap items-center gap-2.5 bg-white border border-slate-200/80 rounded-xl px-4 py-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#0A192F]">
+                  Profile Badges:
+                </span>
+                <VerificationBadge isVerified={true} />
+                <span className="text-xs text-[#475569]">vs.</span>
+                <VerificationBadge isVerified={false} />
+                <span className="text-xs text-[#475569]">
+                  ({VERIFIED_BADGE_LABEL} marks are laser-timed by staff; {UNVERIFIED_BADGE_LABEL} fields are updated by your family.)
+                </span>
+              </div>
             </div>
           </div>
+        </div>
 
-          {/* 1. EMAIL COACHES MODAL + COLLEGE DIRECTORY */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  How RushLine Ratings Helps • Coach Outreach
+        {/* ROW 1 (#FFFFFF): COLLEGE DIRECTORY FILTERS — TEXT LEFT | VISUAL RIGHT */}
+        <div data-testid="athlete-alt-row-1" className="bg-white py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div data-testid="athlete-alt-row-1-text" className="order-1 lg:order-1 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                  320+ Programs
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
-                  Email Coaches With Verified Times &amp; Film Pre-Filled
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Click any school in the directory to launch the Email Coaches modal. It pulls your laser-timed 40-yard dash, 5-10-5 shuttle, GPA, RushLine Score, Hudl link, and verified profile URL directly into Gmail, Outlook, Yahoo, or Apple Mail.
-                </p>
-              </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-email-coaches"
-                label="Email Coaches Modal"
-                badge="1-Click Outreach"
-                src="/images/hubs/feature-email-coaches.webp"
-                alt="Demo RushLine Ratings Email Coaches modal showing an auto-filled recruiting email with Maya Brooks verified laser times, GPA, Hudl film link, and verified profile URL"
-                caption="Demo outreach preview (fictional athlete and college): send from your own email address with zero paid blast services."
-                ctaLabel="Open College Directory"
-                ctaTo="/colleges"
-              />
-            </div>
-
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  How RushLine Ratings Helps • School Research
-                </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
                   Filter 320+ College Flag Programs by Division &amp; State
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Narrow NCAA D1–D3, NAIA, NJCAA, 3C2A, and Club programs by state, active recruiting status, and live recruiting questionnaires—then save your top 20–30 target schools in one place.
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
+                  Narrow NCAA D1–D3, NAIA, NJCAA, 3C2A, and Club programs by state, active recruiting status, and live recruiting questionnaires—then save your target schools in one shortlist.
                 </p>
+                <ul className="space-y-3 pt-1">
+                  <li className="border-l-2 border-[#00E5FF] pl-3.5 text-sm sm:text-[15px] text-[#475569] leading-relaxed">
+                    Compare Varsity vs. Club sponsorship, scholarship tiers, and coaching staff updates at a glance.
+                  </li>
+                  <li className="border-l-2 border-[#00E5FF] pl-3.5 text-sm sm:text-[15px] text-[#475569] leading-relaxed">
+                    Open official college recruiting questionnaires and save your top 20–30 fits in seconds.
+                  </li>
+                </ul>
+                <div className="pt-2">
+                  <Link
+                    to="/colleges"
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
+                  >
+                    Browse College Directory <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-college-directory"
-                label="College Directory Filters"
-                badge="320+ Programs"
-                src="/images/hubs/feature-college-directory.webp"
-                alt="Demo RushLine Ratings College Directory showing division filter pills for NCAA D1, D2, D3, NAIA, NJCAA, 3C2A, and Club alongside Varsity and Club program cards"
-                caption="Demo directory cards (fictional schools): filter Varsity vs. Club programs, check roster needs, and open questionnaires."
-                ctaLabel="Browse College Directory"
-                ctaTo="/colleges"
-              />
+
+              <div data-testid="athlete-alt-row-1-visual" className="order-2 lg:order-2 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-college-directory"
+                  label="College Directory Filters"
+                  badge="320+ Programs"
+                  src="/images/hubs/feature-college-directory.webp"
+                  alt="Demo RushLine Ratings College Directory showing division filter pills for NCAA D1, D2, D3, NAIA, NJCAA, 3C2A, and Club alongside Varsity and Club program cards"
+                  caption="Demo directory cards (fictional schools): filter Varsity vs. Club programs, check roster needs, and open questionnaires."
+                  ctaLabel="Browse College Directory"
+                  ctaTo="/colleges"
+                />
+              </div>
             </div>
           </div>
+        </div>
 
-          {/* 2. ANALYTICS & 4-YEAR ROADMAP */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  How RushLine Ratings Helps • Recruiting Analytics
+        {/* ROW 2 (#F8FAFC): EMAIL COACHES MODAL — VISUAL LEFT | TEXT RIGHT (TEXT FIRST ON MOBILE) */}
+        <div data-testid="athlete-alt-row-2" className="bg-[#F8FAFC] py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div data-testid="athlete-alt-row-2-text" className="order-1 lg:order-2 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                  1-Click Outreach
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
+                  Email Coaches With Verified Times &amp; Film Pre-Filled
+                </h3>
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
+                  Click any school in the directory to launch the Email Coaches modal with your laser-timed splits, GPA, RushLine Score, Hudl link, and verified profile URL pre-filled in Gmail, Outlook, Yahoo, or Apple Mail.
+                </p>
+                <div className="pt-2">
+                  <Link
+                    to="/colleges"
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
+                  >
+                    Open College Directory <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+
+              <div data-testid="athlete-alt-row-2-visual" className="order-2 lg:order-1 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-email-coaches"
+                  label="Email Coaches Modal"
+                  badge="1-Click Outreach"
+                  src="/images/hubs/feature-email-coaches.webp"
+                  alt="Demo RushLine Ratings Email Coaches modal showing an auto-filled recruiting email with Maya Brooks verified laser times, GPA, Hudl film link, and verified profile URL"
+                  caption="Demo outreach preview (fictional athlete and college): send from your own email address with zero paid blast services."
+                  ctaLabel="Open College Directory"
+                  ctaTo="/colleges"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ROW 3 (#FFFFFF): PROFILE ANALYTICS TAB — TEXT LEFT | VISUAL RIGHT */}
+        <div data-testid="athlete-alt-row-3" className="bg-white py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div data-testid="athlete-alt-row-3-text" className="order-1 lg:order-1 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                  .EDU Radar
+                </span>
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
                   See Which Verified .edu Coaches Viewed Your Profile
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Stop guessing whether coaches opened your link. The Analytics tab tracks 14-day .edu recruiter activity, distinct college programs visiting your profile, and lets you follow up directly.
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
+                  Stop guessing whether college staffs opened your link. Track 14-day .edu recruiter traffic, see which programs evaluated your profile, and follow up with interested coaches directly.
                 </p>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors cursor-pointer"
+                  >
+                    Create Athlete Profile <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-analytics"
-                label="Profile Analytics Tab"
-                badge=".EDU Radar"
-                src="/images/hubs/feature-analytics-tab.webp"
-                alt="Demo RushLine Ratings Analytics tab showing 14-day verified .edu college coach activity chart, total profile views, and list of visiting college staffs"
-                caption="Demo analytics view (fictional schools): monitor real .edu recruiter traffic and pitch interested staffs back."
-                ctaLabel="Create Athlete Profile"
-                onCtaClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
-              />
-            </div>
 
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#059669]">
-                  How RushLine Ratings Helps • 4-Year Roadmap
+              <div data-testid="athlete-alt-row-3-visual" className="order-2 lg:order-2 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-analytics"
+                  label="Profile Analytics Tab"
+                  badge=".EDU Radar"
+                  src="/images/hubs/feature-analytics-tab.webp"
+                  alt="Demo RushLine Ratings Analytics tab showing 14-day verified .edu college coach activity chart, total profile views, and list of visiting college staffs"
+                  caption="Demo analytics view (fictional schools): monitor real .edu recruiter traffic and pitch interested staffs back."
+                  ctaLabel="Create Athlete Profile"
+                  onCtaClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ROW 4 (#F8FAFC): 4-YEAR RECRUITING ROADMAP — VISUAL LEFT | TEXT RIGHT (TEXT FIRST ON MOBILE) */}
+        <div data-testid="athlete-alt-row-4" className="bg-[#F8FAFC] py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div data-testid="athlete-alt-row-4-text" className="order-1 lg:order-2 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#059669]">
+                  Grades 9–12
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
                   Follow a Grade-by-Grade Recruiting Checklist
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Keep 9th through 12th grade simple. Your Roadmap tab tracks profile setup, laser combine benchmarks, highlight film, target school lists, and NCAA/NAIA registration in order.
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
+                  Keep 9th through 12th grade simple. Your Class of 2028 roadmap tracks profile setup, laser combine benchmarks, highlight film, target school lists, and NCAA/NAIA registration in order.
                 </p>
+                <div className="pt-2">
+                  <Link
+                    to="/guides/recruiting-timeline"
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
+                  >
+                    Read 4-Year Timeline <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-roadmap"
-                label="4-Year Recruiting Roadmap Tab"
-                badge="Grades 9–12"
-                src="/images/hubs/feature-roadmap-tab.webp"
-                alt="Demo RushLine Ratings 4-Year Recruiting Roadmap tab showing completion progress bar and grade-by-grade recruiting milestones from 9th through 12th grade"
-                caption="Demo roadmap checklist: stay on schedule for testing, film, eligibility registration, and prospect days."
-                ctaLabel="Read 4-Year Timeline"
-                ctaTo="/guides/recruiting-timeline"
-              />
+
+              <div data-testid="athlete-alt-row-4-visual" className="order-2 lg:order-1 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-roadmap"
+                  label="4-Year Recruiting Roadmap Tab"
+                  badge="Grades 9–12"
+                  src="/images/hubs/feature-roadmap-tab.webp"
+                  alt="Demo RushLine Ratings 4-Year Recruiting Roadmap tab showing completion progress bar and grade-by-grade recruiting milestones from 9th through 12th grade"
+                  caption="Demo roadmap checklist: stay on schedule for testing, film, eligibility registration, and prospect days."
+                  ctaLabel="Read 4-Year Timeline"
+                  ctaTo="/guides/recruiting-timeline"
+                />
+              </div>
             </div>
           </div>
+        </div>
 
-          {/* 3. SOCIAL BIO TOOLKIT + EVENTS TAB */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  How RushLine Ratings Helps • Social Bio Toolkit
+        {/* ROW 5 (#FFFFFF): SOCIAL BIO TOOLKIT — TEXT LEFT | VISUAL RIGHT */}
+        <div className="bg-white py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div className="order-1 lg:order-1 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                  Social Bio Toolkit
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
                   Turn Instagram &amp; X Into a Clean Coach Landing Strip
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
                   Copy a ready-to-paste Instagram and X bio linking straight to your verified profile, and export verified combine stat graphics for Stories and posts without hiring a designer.
                 </p>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors cursor-pointer"
+                  >
+                    Claim Profile for Toolkit <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-social-toolkit"
-                label="Social Bio Toolkit & Shareable Graphics"
-                badge="IG & X Ready"
-                src="/images/hubs/feature-social-bio-toolkit.webp"
-                alt="Demo RushLine Ratings Social Bio Toolkit showing a copy-paste Instagram recruiting bio with verified profile link beside a shareable verified stat graphic card"
-                caption="Demo toolkit preview (fictional athlete): put your class year, position, GPA, verified metrics, and film link in one tap."
-                ctaLabel="Claim Profile for Toolkit"
-                onCtaClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
-              />
-            </div>
 
-            <div className="space-y-3 min-w-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
-                <span className="block text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#007A99]">
-                  How RushLine Ratings Helps • Events Calendar
-                </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
-                  Find Verification Clinics &amp; College Prospect Days
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Filter upcoming RushLine laser verification clinics and college-hosted ID camps by state and division. Expired dates drop off automatically so every listing is current.
-                </p>
+              <div className="order-2 lg:order-2 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-social-toolkit"
+                  label="Social Bio Toolkit & Shareable Graphics"
+                  badge="IG & X Ready"
+                  src="/images/hubs/feature-social-bio-toolkit.webp"
+                  alt="Demo RushLine Ratings Social Bio Toolkit showing a copy-paste Instagram recruiting bio with verified profile link beside a shareable verified stat graphic card"
+                  caption="Demo toolkit preview (fictional athlete): put your class year, position, GPA, verified metrics, and film link in one tap."
+                  ctaLabel="Claim Profile for Toolkit"
+                  onCtaClick={() => onOpenLogin && onOpenLogin('athlete_signup')}
+                />
               </div>
-              <HubScreenshotFrame
-                testId="hub-visual-athlete-events"
-                label="Events & Prospect Days Calendar"
-                badge="Updated Weekly"
-                src="/images/hubs/feature-events-calendar.webp"
-                alt="Demo RushLine Ratings Events calendar showing upcoming RushLine Verification Clinics and NCAA/NAIA campus prospect days with state and division filters"
-                caption="Demo events calendar (fictional upcoming dates): compare clinic costs, grade ranges, and direct registration links."
-                ctaLabel="View Verification Clinics"
-                ctaTo="/events"
-              />
             </div>
           </div>
-        </section>
+        </div>
 
+        {/* ROW 6 (#F8FAFC): EVENTS CALENDAR — VISUAL LEFT | TEXT RIGHT (TEXT FIRST ON MOBILE) */}
+        <div className="bg-[#F8FAFC] py-16 md:py-24 border-b border-slate-200/80">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              <div className="order-1 lg:order-2 space-y-5 min-w-0">
+                <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[#007A99]">
+                  Events Calendar
+                </span>
+                <h3 className="text-3xl sm:text-4xl font-bold uppercase tracking-tight text-[#0A192F] font-display leading-tight">
+                  Find Verification Clinics &amp; College Prospect Days
+                </h3>
+                <p className="text-[15px] sm:text-base text-[#475569] leading-relaxed">
+                  Filter upcoming RushLine laser verification clinics and college-hosted ID camps by state and division. Expired dates drop off automatically so every listing stays current.
+                </p>
+                <div className="pt-2">
+                  <Link
+                    to="/events"
+                    className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors"
+                  >
+                    View Verification Clinics <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="order-2 lg:order-1 min-w-0">
+                <HubScreenshotFrame
+                  testId="hub-visual-athlete-events"
+                  label="Events & Prospect Days Calendar"
+                  badge="Updated Weekly"
+                  src="/images/hubs/feature-events-calendar.webp"
+                  alt="Demo RushLine Ratings Events calendar showing upcoming RushLine Verification Clinics and NCAA/NAIA campus prospect days with state and division filters"
+                  caption="Demo events calendar (fictional upcoming dates): compare clinic costs, grade ranges, and direct registration links."
+                  ctaLabel="View Verification Clinics"
+                  ctaTo="/events"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* LOWER CONTENT CONTAINER: GUIDES, FAQ & BOTTOM CTA */}
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-16 md:pt-24 space-y-20">
         {/* SECTION 3: GUIDES FOR ATHLETES */}
         <section aria-labelledby="athlete-guides-heading">
           <div className="max-w-2xl mb-6">

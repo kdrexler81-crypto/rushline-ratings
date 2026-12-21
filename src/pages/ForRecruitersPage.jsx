@@ -6,7 +6,6 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
-import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
 
 const RECRUITER_CAPABILITIES = [
   {
@@ -146,9 +145,6 @@ export const ForRecruitersPage = ({ onOpenLogin }) => {
           </div>
         </div>
       </section>
-
-      {/* TILTED MOBILE PHONE SHOWCASE WITH CALLOUT POINTERS & CTA */}
-      <PhoneCalloutShowcase />
 
       {/* MAIN CONTENT */}
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">

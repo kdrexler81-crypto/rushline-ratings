@@ -723,14 +723,18 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
       {/* TILTED MOBILE PHONE SHOWCASE WITH SVG HAIRLINE CALLOUTS */}
       <PhoneCalloutShowcase />
 
-      {/* CODED UI-PREVIEW CARDS, ATMOSPHERIC EVENT FILM BANNER, LANDSCAPE & ADVISORY COUNCIL */}
+      {/* CODED UI-PREVIEW CARDS & ATMOSPHERIC EVENT FILM BANNER */}
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-16 md:space-y-20 box-border">
         <CodedUiPreviewCards />
 
         <EventFilmBanner />
+      </div>
 
-        <HomepageShowcase collegeCount={colleges.length} />
+      {/* FULL-WIDTH OPEN LANDSCAPE PROOF BAND + 50/50 PRO GRAPHIC STUDIO BAND */}
+      <HomepageShowcase collegeCount={colleges.length} onOpenLogin={onOpenLogin} />
 
+      {/* FOUNDING ADVISORY COUNCIL */}
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-16 md:pt-24 box-border">
         <AdvisoryCouncilSection variant="homepage" />
       </div>
 
