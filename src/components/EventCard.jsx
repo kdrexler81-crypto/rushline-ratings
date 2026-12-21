@@ -1,0 +1,318 @@
+// src/components/EventCard.jsx
+// 3-Tier Visual EventCard for the unified /events Hub:
+// - Tier 1: College directory logo & primary color via collegeId, or director-uploaded logo/16:9 banner
+// - Tier 2: Validated ogImageUrl (gracefully falls back to Tier 3 on image error)
+// - Tier 3: Programmatic midnight-navy / electric-cyan CSS header color-coded by categorySlug
+//           with crisp Date Block, State Badge, and Format Tag (5v5 / 7v7).
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Calendar,
+  MapPin,
+  ExternalLink,
+  GraduationCap,
+  DollarSign,
+  Users,
+  Flag,
+  Check,
+  AlertTriangle,
+} from 'lucide-react';
+import { CollegeLogo } from './CollegeLogo';
+import { safeHttpUrl } from '../utils/safeUrl';
+import {
+  resolveEventVisualTier,
+  parseEventDateParts,
+  isEventRegistrationHealthy,
+  isEventRushLineVerified,
+  normalizeEventFormat,
+} from '../utils/eventsHub';
+
+export const EventCard = ({
+  event,
+  colleges = [],
+  onReportBrokenLink,
+  reported = false,
+  reporting = false,
+}) => {
+  const visual = useMemo(() => resolveEventVisualTier(event, colleges), [event, colleges]);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [event?.id, visual.bannerUrl, visual.ogImageUrl, visual.logoUrl]);
+
+  const dateParts = useMemo(() => parseEventDateParts(event?.date), [event?.date]);
+  const formatTag = useMemo(() => normalizeEventFormat(event), [event]);
+  const verified = isEventRushLineVerified(event);
+  const registrationHealthy = isEventRegistrationHealthy(event);
+  const safeRegUrl = registrationHealthy ? safeHttpUrl(event?.registrationUrl) : null;
+  const stateCode = String(event?.state || '').trim().toUpperCase() || 'US';
+
+  // Automatic degradation: if a Tier 1 banner or Tier 2 ogImage fails to load, fall back cleanly to Tier 3
+  const effectiveTier =
+    (visual.tier === 'tier1' && visual.mode === 'uploaded_banner' && imageFailed) ||
+    (visual.tier === 'tier2' && imageFailed)
+      ? 'tier3'
+      : visual.tier;
+
+  const effectiveMode =
+    effectiveTier === 'tier3'
+      ? 'programmatic'
+      : visual.mode === 'uploaded_logo' && imageFailed
+      ? 'programmatic'
+      : visual.mode;
+
+  const renderDateAndTagsOverlay = () => (
+    <>
+      {/* Top-left crisp Date Block */}
+      <div className="absolute top-3 left-3 bg-white/95 text-[#0A192F] rounded-xl px-2.5 py-1.5 text-center shadow-sm border border-slate-200/80 min-w-[50px] leading-none">
+        <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#007A99]">
+          {dateParts.monthShort}
+        </span>
+        <span className="block text-lg font-extrabold font-metric text-[#0A192F] mt-0.5">
+          {dateParts.day}
+        </span>
+      </div>
+
+      {/* Top-right State Badge & Format Tag (5v5 / 7v7) */}
+      <div className="absolute top-3 right-3 flex items-center gap-1.5">
+        <span
+          data-testid="event-format-tag"
+          className="px-2 py-1 rounded-lg bg-[#0A192F]/90 text-[#00E5FF] border border-[#00E5FF]/40 text-[10px] font-extrabold uppercase tracking-wider font-metric"
+        >
+          {formatTag}
+        </span>
+        <span
+          data-testid="event-state-badge"
+          className="px-2 py-1 rounded-lg bg-white/95 text-[#0A192F] border border-slate-200/80 text-[10px] font-extrabold uppercase tracking-wider font-metric"
+        >
+          {stateCode}
+        </span>
+      </div>
+    </>
+  );
+
+  return (
+    <article
+      data-testid="event-card"
+      data-visual-tier={effectiveTier}
+      data-category-slug={visual.categorySlug}
+      className="w-full max-w-full rounded-2xl bg-white text-slate-900 border border-slate-200 hover:border-[#007A99]/60 hover:shadow-md shadow-xs overflow-hidden flex flex-col justify-between transition-all"
+    >
+      <div>
+        {/* 3-TIER VISUAL HEADER (16:9 proportion) */}
+        <div className="relative w-full aspect-[16/9] overflow-hidden bg-[#0A192F]">
+          {effectiveTier === 'tier1' && effectiveMode === 'uploaded_banner' && visual.bannerUrl ? (
+            <>
+              <img
+                src={visual.bannerUrl}
+                alt={`${event.title || 'Event'} banner`}
+                loading="lazy"
+                onError={() => setImageFailed(true)}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A192F]/75 via-[#0A192F]/15 to-[#0A192F]/30" />
+              {renderDateAndTagsOverlay()}
+            </>
+          ) : effectiveTier === 'tier1' &&
+            (effectiveMode === 'college_brand' || effectiveMode === 'uploaded_logo') ? (
+            <div
+              className="w-full h-full relative flex flex-col items-center justify-center px-5 pt-7 pb-4 text-center"
+              style={{
+                background: `linear-gradient(135deg, ${visual.primaryColor} 0%, #0A192F 100%)`,
+              }}
+            >
+              <div
+                className="absolute inset-x-0 top-0 h-1"
+                style={{ backgroundColor: visual.categoryMeta.tier3Accent }}
+              />
+              {renderDateAndTagsOverlay()}
+              <div className="mt-4 flex flex-col items-center gap-2 max-w-full">
+                {visual.logoUrl && !imageFailed ? (
+                  <div className="w-14 h-14 rounded-2xl bg-white border border-white/20 p-1.5 shadow-md flex items-center justify-center overflow-hidden">
+                    <img
+                      src={visual.logoUrl}
+                      alt={`${event.host || event.title} logo`}
+                      loading="lazy"
+                      onError={() => setImageFailed(true)}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : visual.matchedCollege ? (
+                  <CollegeLogo school={visual.matchedCollege} size="lg" />
+                ) : null}
+                <p className="text-xs font-extrabold uppercase tracking-wider text-white/95 truncate max-w-full px-2">
+                  {visual.matchedCollege?.name || event.host}
+                </p>
+                {visual.matchedCollege?.division && (
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#00E5FF]">
+                    {visual.matchedCollege.division}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : effectiveTier === 'tier2' && visual.ogImageUrl ? (
+            <>
+              <img
+                src={visual.ogImageUrl}
+                alt={`${event.title || 'Event'} preview`}
+                loading="lazy"
+                onError={() => setImageFailed(true)}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A192F]/80 via-[#0A192F]/20 to-[#0A192F]/35" />
+              {renderDateAndTagsOverlay()}
+            </>
+          ) : (
+            /* TIER 3: Programmatic Midnight-Navy / Electric-Cyan CSS Header color-coded by categorySlug */
+            <div
+              className="w-full h-full relative flex flex-col justify-end p-4"
+              style={{ background: visual.categoryMeta.tier3Gradient }}
+            >
+              {/* Subtle architectural yard-line accent */}
+              <div
+                className="absolute inset-0 opacity-15 pointer-events-none"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(90deg, rgba(0,229,255,0.28) 0px, rgba(0,229,255,0.28) 1px, transparent 1px, transparent 44px)',
+                }}
+              />
+              <div
+                className="absolute inset-x-0 top-0 h-1"
+                style={{ backgroundColor: visual.categoryMeta.tier3Accent }}
+              />
+              {renderDateAndTagsOverlay()}
+
+              <div className="relative z-10 mt-auto pt-10 min-w-0">
+                <span
+                  className="inline-block text-[10px] font-extrabold uppercase tracking-[0.16em]"
+                  style={{ color: visual.categoryMeta.tier3Accent }}
+                >
+                  {visual.categoryMeta.tier3Badge}
+                </span>
+                <p className="text-sm font-extrabold uppercase tracking-tight text-white truncate mt-0.5 font-display">
+                  {event.host || 'Girls Flag Football Event'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom-left RushLine Verified ribbon on header if verified */}
+          {verified && (
+            <span
+              data-testid="event-verified-badge"
+              className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
+            >
+              RushLine Verified
+            </span>
+          )}
+        </div>
+
+        {/* LIGHT-MODE CARD BODY */}
+        <div className="p-5">
+          {/* Category & Division Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <span
+              className={`px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${visual.categoryMeta.pillClasses}`}
+            >
+              {visual.categoryMeta.label}
+            </span>
+
+            {event.division && (
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {event.division}
+              </span>
+            )}
+          </div>
+
+          {/* Title & Host */}
+          <h3 className="text-base sm:text-lg font-extrabold leading-snug tracking-tight text-[#0A192F] break-words">
+            {event.title}
+          </h3>
+          <p className="text-xs font-semibold text-slate-600 mt-1 flex items-center gap-1.5 min-w-0">
+            <GraduationCap size={13} className="text-[#007A99] shrink-0" />
+            <span className="truncate">{event.host || 'Host TBA'}</span>
+          </p>
+
+          {/* Meta Grid */}
+          <div className="mt-3.5 pt-3.5 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs text-slate-600">
+            <div className="col-span-2 flex items-center gap-1.5 font-bold text-slate-800">
+              <Calendar size={13} className="text-[#007A99] shrink-0" />
+              <span className="font-metric truncate">
+                {dateParts.full}
+                {event.endDate && event.endDate !== event.date ? ` – ${event.endDate}` : ''}
+              </span>
+            </div>
+            <div className="col-span-2 flex items-center gap-1.5 min-w-0">
+              <MapPin size={13} className="text-slate-400 shrink-0" />
+              <span className="truncate">
+                {event.city ? `${event.city}, ` : ''}
+                {stateCode}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Users size={13} className="text-slate-400 shrink-0" />
+              <span className="truncate">{event.grades || 'Grades 9-12'}</span>
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <DollarSign size={13} className="text-slate-400 shrink-0" />
+              <span className="truncate">{event.cost || 'See Link'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* FOOTER ACTIONS */}
+      <div className="px-5 pb-5 pt-1 space-y-2">
+        {safeRegUrl ? (
+          <a
+            href={safeRegUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="event-register-link"
+            className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+          >
+            Register / Event Details <ExternalLink size={13} />
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            data-testid="event-registration-updating"
+            className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-not-allowed"
+          >
+            <AlertTriangle size={13} className="text-amber-600 shrink-0" />
+            Registration Link Updating
+          </button>
+        )}
+
+        {onReportBrokenLink && safeRegUrl && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={reported || reporting}
+              onClick={() => onReportBrokenLink(event)}
+              data-testid="report-broken-link-btn"
+              className={`text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                reported
+                  ? 'text-emerald-700 cursor-default'
+                  : 'text-slate-400 hover:text-rose-600'
+              }`}
+            >
+              {reported ? (
+                <>
+                  <Check size={12} /> Link Reported for Review
+                </>
+              ) : (
+                <>
+                  <Flag size={11} /> {reporting ? 'Reporting...' : 'Report Broken Link'}
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+};

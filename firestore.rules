@@ -66,7 +66,7 @@ rules_version = '2';
 //   - threadId, athleteId, scoutId, athleteName, guardianEmail, athleteEmail,
 //     senderName, senderSchool, senderId, senderRole, content, status, timestamp, readAt
 //
-// Collection: camps, pendingCamps, pendingCollegeUpdates, news
+// Collection: camps, pendingCamps, pendingEvents, eventLinkReports, pendingCollegeUpdates, news
 // Collection: families/{uid}, parents/{uid}, athletes/{uid}, admins/{uid}
 // ===============================================================
 
@@ -554,6 +554,65 @@ service cloud.firestore {
                       isValidOptionalString(request.resource.data, 'source', 50) &&
                       isValidOptionalString(request.resource.data, 'status', 30) &&
                       (!('isDnaFeatured' in request.resource.data) || request.resource.data.isDnaFeatured == false) &&
+                      (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int || request.resource.data.createdAt is timestamp);
+      }
+
+      match /pendingEvents/{eventId} {
+        allow read, update, delete: if isAdmin();
+        allow create: if request.resource.data.keys().hasAll(['title', 'host', 'date', 'categorySlug']) &&
+                      request.resource.data.keys().hasOnly([
+                        'title', 'categorySlug', 'host', 'collegeId', 'date', 'endDate',
+                        'city', 'state', 'format', 'division', 'grades', 'cost',
+                        'registrationUrl', 'bannerUrl', 'logoUrl', 'ogImageUrl',
+                        'contactEmail', 'source', 'status', 'isDnaFeatured',
+                        'isRushLineVerified', 'createdAt'
+                      ]) &&
+                      request.resource.data.title is string &&
+                      request.resource.data.title.size() > 0 &&
+                      request.resource.data.title.size() <= 200 &&
+                      request.resource.data.categorySlug in ['college_id_camp', 'combine_showcase', 'tournament'] &&
+                      request.resource.data.host is string &&
+                      request.resource.data.host.size() > 0 &&
+                      request.resource.data.host.size() <= 200 &&
+                      request.resource.data.date is string &&
+                      request.resource.data.date.size() > 0 &&
+                      request.resource.data.date.size() <= 30 &&
+                      isValidOptionalString(request.resource.data, 'endDate', 30) &&
+                      isValidOptionalString(request.resource.data, 'collegeId', 128) &&
+                      isValidOptionalString(request.resource.data, 'city', 100) &&
+                      isValidOptionalString(request.resource.data, 'state', 20) &&
+                      isValidOptionalString(request.resource.data, 'format', 20) &&
+                      isValidOptionalString(request.resource.data, 'division', 50) &&
+                      isValidOptionalString(request.resource.data, 'grades', 100) &&
+                      isValidOptionalString(request.resource.data, 'cost', 100) &&
+                      isValidOptionalHttpUrl(request.resource.data, 'registrationUrl', 500) &&
+                      isValidOptionalHttpUrl(request.resource.data, 'bannerUrl', 1000) &&
+                      isValidOptionalHttpUrl(request.resource.data, 'logoUrl', 1000) &&
+                      isValidOptionalHttpUrl(request.resource.data, 'ogImageUrl', 1000) &&
+                      isValidOptionalString(request.resource.data, 'contactEmail', 254) &&
+                      isValidOptionalString(request.resource.data, 'source', 50) &&
+                      (!('status' in request.resource.data) || request.resource.data.status == 'pending') &&
+                      (!('isDnaFeatured' in request.resource.data) || request.resource.data.isDnaFeatured == false) &&
+                      (!('isRushLineVerified' in request.resource.data) || request.resource.data.isRushLineVerified == false) &&
+                      (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int || request.resource.data.createdAt is timestamp);
+      }
+
+      match /eventLinkReports/{reportId} {
+        allow read, update, delete: if isAdmin();
+        allow create: if request.resource.data.keys().hasAll(['eventId', 'reportedUrl']) &&
+                      request.resource.data.keys().hasOnly([
+                        'eventId', 'eventTitle', 'reportedUrl', 'reason', 'status', 'createdAt'
+                      ]) &&
+                      request.resource.data.eventId is string &&
+                      request.resource.data.eventId.size() > 0 &&
+                      request.resource.data.eventId.size() <= 128 &&
+                      isValidOptionalString(request.resource.data, 'eventTitle', 200) &&
+                      request.resource.data.reportedUrl is string &&
+                      request.resource.data.reportedUrl.size() > 0 &&
+                      request.resource.data.reportedUrl.size() <= 500 &&
+                      request.resource.data.reportedUrl.matches('^https?://.*') &&
+                      isValidOptionalString(request.resource.data, 'reason', 200) &&
+                      (!('status' in request.resource.data) || request.resource.data.status == 'open') &&
                       (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int || request.resource.data.createdAt is timestamp);
       }
 

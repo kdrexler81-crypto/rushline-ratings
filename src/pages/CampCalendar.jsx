@@ -1,51 +1,98 @@
 // src/pages/CampCalendar.jsx
+// Unified /events Hub — merges College ID Camps, Combines & Showcases, and Tournaments
+// with 3-Tier EventCard visuals, broken-link reporting, and free event/tournament intake.
+
 import React, { useState, useEffect, useMemo } from 'react';
+import { collection, query, orderBy, onSnapshot, addDoc } from 'firebase/firestore';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
-  collection, query, orderBy, onSnapshot, addDoc
-} from 'firebase/firestore';
-import {
-  Calendar, MapPin, Search, ExternalLink, Plus, X,
-  Zap, CheckCircle2, GraduationCap, Filter, DollarSign, Users
+  Calendar,
+  Search,
+  Plus,
+  X,
+  CheckCircle2,
+  Upload,
+  ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useColleges } from '../hooks/useColleges';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { safeHttpUrl } from '../utils/safeUrl';
+import { EventCard } from '../components/EventCard';
+import {
+  EVENT_CATEGORY_PILLS,
+  EVENT_REGIONS,
+  DATE_RANGE_OPTIONS,
+  FORMAT_FILTER_OPTIONS,
+  getRegionForState,
+  matchesDateRange,
+  normalizeEventRecord,
+} from '../utils/eventsHub';
 
-const DIVISIONS = ['All', 'DNA Clinic', 'NCAA D1', 'NCAA D2', 'NCAA D3', 'NAIA', 'NJCAA', 'Showcase'];
+const ALLOWED_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_MEDIA_BYTES = 2 * 1024 * 1024; // 2MB hard cap matching storage.rules
+
+const DIVISION_OPTIONS = [
+  'NCAA DI',
+  'NCAA DII',
+  'NCAA DIII',
+  'NAIA',
+  'NJCAA',
+  'Open / Club',
+  'Showcase',
+];
 
 const EMPTY_FORM = {
   title: '',
+  categorySlug: 'college_id_camp',
   host: '',
+  collegeId: '',
   date: '',
+  endDate: '',
   city: '',
   state: '',
-  division: 'NCAA D1',
+  format: '7v7',
+  division: 'NCAA DI',
   grades: 'Grades 9-12',
   cost: '',
   registrationUrl: '',
   contactEmail: '',
+  mediaKind: 'banner', // 'banner' | 'logo'
 };
 
 export const CampCalendar = () => {
   usePageMeta(getSeoForPath('/events'));
 
-  const { db, appId, isFirebaseActive } = useApp();
+  const { db, storage, appId, isFirebaseActive } = useApp();
+  const { colleges } = useColleges(db, appId, isFirebaseActive);
 
-  const [camps, setCamps] = useState([]);
+  const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedState, setSelectedState] = useState('All');
-  const [selectedDivision, setSelectedDivision] = useState('All');
 
-  // Post a Camp Modal
+  // Unified filters
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState('All'); // 'All' | 'region:Northeast' | 'NJ'
+  const [selectedDateRange, setSelectedDateRange] = useState('all');
+  const [selectedFormat, setSelectedFormat] = useState('All');
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+
+  // One-click Broken Link Report state
+  const [reportingIds, setReportingIds] = useState({});
+  const [reportedIds, setReportedIds] = useState({});
+  const [reportBanner, setReportBanner] = useState('');
+
+  // Submit Event / Tournament Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaError, setMediaError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedOk, setSubmittedOk] = useState(false);
   const [formError, setFormError] = useState('');
 
-  // 1. Subscribe to live camps collection
+  // 1. Subscribe to live unified events collection (`camps`)
   useEffect(() => {
     if (!isFirebaseActive || !db) {
       setLoading(false);
@@ -55,309 +102,498 @@ export const CampCalendar = () => {
       collection(db, 'artifacts', appId, 'public', 'data', 'camps'),
       orderBy('date', 'asc')
     );
-    const unsub = onSnapshot(q, (snap) => {
-      const list = [];
-      snap.forEach((doc) => list.push({ id: doc.id, ...doc.data() }));
-      setCamps(list);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = [];
+        snap.forEach((docSnap) =>
+          list.push(normalizeEventRecord({ id: docSnap.id, ...docSnap.data() }))
+        );
+        setEvents(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('Events read error:', err);
+        setLoading(false);
+      }
+    );
     return () => unsub();
   }, [db, appId, isFirebaseActive]);
 
-  // 2. Auto-hide past events & sort (DNA Featured pinned first, then soonest date)
+  // Escape key closes submit modal
+  useEffect(() => {
+    if (!isModalOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isModalOpen]);
+
+  // 2. Auto-hide past events & sort (RushLine Verified pinned first, then soonest date)
   const todayStr = new Date().toISOString().split('T')[0];
 
-  const upcomingCamps = useMemo(() => {
-    return camps
-      .filter((c) => !c.date || c.date >= todayStr)
+  const upcomingEvents = useMemo(() => {
+    return events
+      .filter((ev) => {
+        const cutoff = ev.endDate || ev.date;
+        return !cutoff || cutoff >= todayStr;
+      })
       .sort((a, b) => {
-        if (Boolean(a.isDnaFeatured) !== Boolean(b.isDnaFeatured)) {
-          return a.isDnaFeatured ? -1 : 1;
+        if (Boolean(a.isRushLineVerified) !== Boolean(b.isRushLineVerified)) {
+          return a.isRushLineVerified ? -1 : 1;
         }
         return (a.date || '').localeCompare(b.date || '');
       });
-  }, [camps, todayStr]);
+  }, [events, todayStr]);
 
   const availableStates = useMemo(() => {
-    const set = new Set(upcomingCamps.map((c) => (c.state || '').toUpperCase()).filter(Boolean));
-    return ['All', ...Array.from(set).sort()];
-  }, [upcomingCamps]);
+    const set = new Set(upcomingEvents.map((e) => e.state).filter(Boolean));
+    return Array.from(set).sort();
+  }, [upcomingEvents]);
 
-  const filteredCamps = useMemo(() => {
-    return upcomingCamps.filter((c) => {
-      if (selectedState !== 'All' && (c.state || '').toUpperCase() !== selectedState) {
+  const filteredEvents = useMemo(() => {
+    return upcomingEvents.filter((ev) => {
+      if (selectedCategory !== 'all' && ev.categorySlug !== selectedCategory) {
         return false;
       }
-      if (selectedDivision !== 'All') {
-        if (selectedDivision === 'DNA Clinic') {
-          if (!c.isDnaFeatured) return false;
-        } else if ((c.division || '').toLowerCase() !== selectedDivision.toLowerCase()) {
+      if (verifiedOnly && !ev.isRushLineVerified) {
+        return false;
+      }
+      if (selectedFormat !== 'All') {
+        const fmt = String(ev.format || '').toLowerCase();
+        if (!fmt.includes(selectedFormat.toLowerCase())) {
           return false;
         }
       }
+      if (selectedLocation !== 'All') {
+        if (selectedLocation.startsWith('region:')) {
+          const targetRegion = selectedLocation.slice('region:'.length);
+          if (getRegionForState(ev.state) !== targetRegion) return false;
+        } else if (ev.state !== selectedLocation) {
+          return false;
+        }
+      }
+      if (!matchesDateRange(ev.date, selectedDateRange, todayStr)) {
+        return false;
+      }
       if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase();
-        const hay = `${c.title} ${c.host} ${c.city} ${c.state} ${c.division}`.toLowerCase();
+        const q = searchTerm.trim().toLowerCase();
+        const hay = `${ev.title || ''} ${ev.host || ''} ${ev.city || ''} ${ev.state || ''} ${
+          ev.division || ''
+        } ${ev.categorySlug || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [upcomingCamps, selectedState, selectedDivision, searchTerm]);
+  }, [
+    upcomingEvents,
+    selectedCategory,
+    verifiedOnly,
+    selectedFormat,
+    selectedLocation,
+    selectedDateRange,
+    todayStr,
+    searchTerm,
+  ]);
 
-  // 3. Submit new camp to pendingCamps queue
-  const handlePostCamp = async (e) => {
-    e.preventDefault();
-    setFormError('');
-    if (!form.title.trim() || !form.host.trim() || !form.date || !form.registrationUrl.trim()) {
-      setFormError('Please fill in Event Title, School/Host, Date, and Registration URL.');
+  const sortedColleges = useMemo(() => {
+    return [...colleges].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [colleges]);
+
+  // 3. One-click "Report Broken Link" -> writes to artifacts/{appId}/public/data/eventLinkReports
+  const handleReportBrokenLink = async (event) => {
+    if (!event?.id || reportingIds[event.id] || reportedIds[event.id]) return;
+    if (!db || !isFirebaseActive) {
+      setReportBanner('Unable to submit link report while offline.');
       return;
     }
-    setSubmitting(true);
+
+    setReportingIds((prev) => ({ ...prev, [event.id]: true }));
+    setReportBanner('');
     try {
-      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'pendingCamps'), {
-        title: form.title.trim(),
-        host: form.host.trim(),
-        date: form.date,
-        city: form.city.trim(),
-        state: form.state.trim().toUpperCase().slice(0, 2),
-        division: form.division,
-        grades: form.grades.trim() || 'Grades 9-12',
-        cost: form.cost.trim() || 'See Link',
-        registrationUrl: form.registrationUrl.trim(),
-        contactEmail: form.contactEmail.trim(),
-        source: 'coach_submission',
-        isDnaFeatured: false,
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'eventLinkReports'), {
+        eventId: String(event.id).slice(0, 128),
+        eventTitle: String(event.title || 'Untitled Event').trim().slice(0, 200),
+        reportedUrl: String(event.registrationUrl || '').trim().slice(0, 500),
+        reason: 'broken_registration_link',
+        status: 'open',
         createdAt: Date.now(),
       });
+      setReportedIds((prev) => ({ ...prev, [event.id]: true }));
+    } catch (err) {
+      console.error('Broken link report failed:', err);
+      setReportBanner('Could not submit broken link report right now. Please try again.');
+    } finally {
+      setReportingIds((prev) => ({ ...prev, [event.id]: false }));
+    }
+  };
+
+  // 4. Optional media file selection (PNG/JPEG/WEBP, <= 2MB)
+  const handleMediaFileChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    setMediaError('');
+    if (!file) {
+      setMediaFile(null);
+      return;
+    }
+    if (!ALLOWED_MEDIA_TYPES.has(file.type)) {
+      setMediaError('Please upload a PNG, JPEG, or WebP image.');
+      setMediaFile(null);
+      return;
+    }
+    if (file.size > MAX_MEDIA_BYTES) {
+      setMediaError('Image must be 2 MB or smaller.');
+      setMediaFile(null);
+      return;
+    }
+    setMediaFile(file);
+  };
+
+  // 5. Submit new Event / Tournament to pendingEvents queue (with optional event-media/ Storage upload)
+  const handleSubmitEvent = async (e) => {
+    e.preventDefault();
+    setFormError('');
+
+    const cleanRegUrl = safeHttpUrl(form.registrationUrl.trim());
+    if (!form.title.trim() || !form.host.trim() || !form.date || !cleanRegUrl) {
+      setFormError(
+        'Please enter Event Title, Host/Organization, Date, and a valid https:// Registration URL.'
+      );
+      return;
+    }
+    if (mediaError) {
+      setFormError(mediaError);
+      return;
+    }
+    if (!db || !isFirebaseActive) {
+      setFormError('Submission is temporarily unavailable offline.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      let uploadedMediaUrl = '';
+      if (mediaFile && storage) {
+        const ext =
+          mediaFile.type === 'image/png'
+            ? 'png'
+            : mediaFile.type === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+        const safeSlug = form.title
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 32) || 'event';
+        const fileName = `${Date.now()}_${safeSlug}.${ext}`;
+        const fileRef = storageRef(storage, `event-media/${fileName}`);
+        await uploadBytes(fileRef, mediaFile, { contentType: mediaFile.type });
+        uploadedMediaUrl = await getDownloadURL(fileRef);
+      }
+
+      const payload = {
+        title: form.title.trim().slice(0, 200),
+        categorySlug: form.categorySlug,
+        host: form.host.trim().slice(0, 200),
+        date: form.date,
+        city: form.city.trim().slice(0, 100),
+        state: form.state.trim().toUpperCase().slice(0, 2),
+        format: form.format,
+        division: form.division,
+        grades: (form.grades.trim() || 'Grades 9-12').slice(0, 100),
+        cost: (form.cost.trim() || 'See Link').slice(0, 100),
+        registrationUrl: cleanRegUrl.slice(0, 500),
+        contactEmail: form.contactEmail.trim().slice(0, 254),
+        source: 'director_submission',
+        status: 'pending',
+        isDnaFeatured: false,
+        isRushLineVerified: false,
+        createdAt: Date.now(),
+      };
+
+      if (form.endDate) payload.endDate = form.endDate;
+      if (form.collegeId) payload.collegeId = form.collegeId.slice(0, 128);
+      if (uploadedMediaUrl) {
+        if (form.mediaKind === 'logo') {
+          payload.logoUrl = uploadedMediaUrl;
+        } else {
+          payload.bannerUrl = uploadedMediaUrl;
+        }
+      }
+
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'pendingEvents'), payload);
       setSubmittedOk(true);
       setForm(EMPTY_FORM);
+      setMediaFile(null);
     } catch (err) {
-      console.error('Submit camp error:', err);
-      setFormError('Could not submit camp right now. Please try again.');
+      console.error('Submit event error:', err);
+      setFormError('Could not submit event right now. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'TBA';
-    const [y, m, d] = dateStr.split('-').map(Number);
-    if (!y || !m || !d) return dateStr;
-    return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+  const resetAllFilters = () => {
+    setSelectedCategory('all');
+    setSearchTerm('');
+    setSelectedLocation('All');
+    setSelectedDateRange('all');
+    setSelectedFormat('All');
+    setVerifiedOnly(false);
   };
 
+  const hasActiveFilters =
+    selectedCategory !== 'all' ||
+    Boolean(searchTerm.trim()) ||
+    selectedLocation !== 'All' ||
+    selectedDateRange !== 'all' ||
+    selectedFormat !== 'All' ||
+    verifiedOnly;
+
   return (
-    <div className="min-h-screen bg-white text-slate-900 pb-20 animate-in fade-in">
-      {/* HEADER */}
-      <div className="bg-slate-50 border-b border-slate-200 py-10 sm:py-14">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99]">
-              <Calendar size={13} /> National Recruiting Calendar
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-slate-900 pb-20 animate-in fade-in">
+      {/* LIGHT-MODE HEADER */}
+      <div className="bg-slate-50 border-b border-slate-200 py-8 sm:py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="max-w-2xl min-w-0">
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#007A99] block">
+              National Girls Flag Football Calendar
             </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold uppercase tracking-tight text-slate-900 font-display mt-1.5">
-              College Prospect Days &amp; Flag Camps
+            <h1 className="text-3xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#0A192F] font-display mt-1">
+              Events, Camps &amp; Tournaments
             </h1>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              Verified upcoming NCAA, NAIA, and NJCAA ID camps, national showcases, and RushLine Verification Clinics—updated weekly. Past events expire automatically.
+              Verified college ID camps, national combines, showcases, and 5v5 / 7v7 tournaments in one directory. Past dates clear automatically.
             </p>
           </div>
 
           <button
             type="button"
+            data-testid="submit-event-open-btn"
             onClick={() => {
               setSubmittedOk(false);
               setFormError('');
+              setMediaError('');
+              setMediaFile(null);
               setIsModalOpen(true);
             }}
-            className="self-start lg:self-auto inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white shadow-md hover:opacity-95 transition-opacity"
-            style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}
+            className="self-start lg:self-auto min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm transition-colors"
           >
-            <Plus size={15} /> College Coach? Post Your Camp Free
+            <Plus size={15} /> Submit an Event / Tournament
           </button>
         </div>
       </div>
 
-      {/* FILTER BAR */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 mt-8">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-3">
-          {/* Search */}
-          <div className="relative flex-1">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search school, camp name, or city..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#00E5FF]"
-            />
+      {/* UNIFIED FILTER BAR */}
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 mt-6 sm:mt-8">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3.5">
+          {/* Row 1: Category Pills + RushLine Verified Toggle */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div
+              data-testid="events-category-pills"
+              className="flex flex-wrap items-center gap-1.5"
+              role="tablist"
+              aria-label="Event categories"
+            >
+              {EVENT_CATEGORY_PILLS.map((pill) => {
+                const active = selectedCategory === pill.slug;
+                return (
+                  <button
+                    key={pill.slug}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`category-pill-${pill.slug}`}
+                    onClick={() => setSelectedCategory(pill.slug)}
+                    className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors ${
+                      active
+                        ? 'bg-[#0A192F] text-white border-[#0A192F] shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={verifiedOnly}
+              data-testid="rushline-verified-toggle"
+              onClick={() => setVerifiedOnly((v) => !v)}
+              className={`min-h-[38px] self-start md:self-auto px-3.5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                verifiedOnly
+                  ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]/60 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <ShieldCheck size={14} className={verifiedOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
+              RushLine Verified Only
+            </button>
           </div>
 
-          {/* State Filter */}
-          <div className="flex items-center gap-2">
-            <Filter size={14} className="text-slate-400 shrink-0 hidden sm:block" />
+          {/* Row 2: Search + State/Region + Date Range + Format */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+            <div className="relative sm:col-span-2 lg:col-span-5">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                aria-label="Search events"
+                placeholder="Search school, event, tournament, or city..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-[#007A99]"
+              />
+            </div>
+
             <select
-              value={selectedState}
-              onChange={(e) => setSelectedState(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#00E5FF]"
+              aria-label="Filter by state or region"
+              data-testid="events-location-filter"
+              value={selectedLocation}
+              onChange={(e) => setSelectedLocation(e.target.value)}
+              className="lg:col-span-3 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
-              {availableStates.map((st) => (
-                <option key={st} value={st}>
-                  {st === 'All' ? 'All States' : st}
+              <option value="All">All States &amp; Regions</option>
+              <optgroup label="Regions">
+                {Object.keys(EVENT_REGIONS).map((region) => (
+                  <option key={region} value={`region:${region}`}>
+                    {region} Region
+                  </option>
+                ))}
+              </optgroup>
+              {availableStates.length > 0 && (
+                <optgroup label="States">
+                  {availableStates.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            <select
+              aria-label="Filter by date range"
+              data-testid="events-date-filter"
+              value={selectedDateRange}
+              onChange={(e) => setSelectedDateRange(e.target.value)}
+              className="lg:col-span-2 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
+            >
+              {DATE_RANGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
 
-            {/* Division Filter */}
             <select
-              value={selectedDivision}
-              onChange={(e) => setSelectedDivision(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#00E5FF]"
+              aria-label="Filter by format"
+              data-testid="events-format-filter"
+              value={selectedFormat}
+              onChange={(e) => setSelectedFormat(e.target.value)}
+              className="lg:col-span-2 min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
-              {DIVISIONS.map((div) => (
-                <option key={div} value={div}>
-                  {div === 'All' ? 'All Divisions' : div}
+              {FORMAT_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
           </div>
         </div>
 
-        {/* RESULTS COUNT */}
-        <p className="text-xs font-semibold text-slate-500 mt-4 mb-5">
-          Showing <span className="font-metric font-bold text-slate-900">{filteredCamps.length}</span> upcoming events
-        </p>
+        {/* RESULTS COUNT & CLEAR */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-4 mb-5">
+          <p className="text-xs font-semibold text-slate-500">
+            Showing <span className="font-metric font-bold text-slate-900">{filteredEvents.length}</span>{' '}
+            upcoming {filteredEvents.length === 1 ? 'event' : 'events'}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="text-xs font-bold text-[#007A99] hover:underline"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
 
-        {/* CAMP CARDS GRID */}
+        {reportBanner && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+            {reportBanner}
+          </div>
+        )}
+
+        {/* EVENTS GRID */}
         {loading ? (
           <div className="py-20 text-center">
             <div className="animate-spin w-8 h-8 border-2 border-[#007A99] border-t-transparent rounded-full mx-auto mb-3" />
-            <p className="text-xs font-medium text-slate-500">Loading upcoming prospect days...</p>
+            <p className="text-xs font-medium text-slate-500">Loading upcoming events...</p>
           </div>
-        ) : filteredCamps.length === 0 ? (
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-12 text-center">
+        ) : filteredEvents.length === 0 ? (
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-10 sm:p-12 text-center">
             <Calendar size={32} className="mx-auto text-slate-300 mb-3" />
-            <h3 className="text-base font-bold text-slate-900">No matching upcoming camps</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Try clearing your filters, or post your program&apos;s prospect day using the button above.
+            <h2 className="text-base font-bold text-slate-900">No matching upcoming events</h2>
+            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+              Try broadening your filters, or submit your college ID camp, combine, or tournament free.
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-[#0A192F] text-white text-xs font-extrabold uppercase tracking-wider"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredCamps.map((camp) => (
-              <div
-                key={camp.id}
-                className={`rounded-2xl p-6 border flex flex-col justify-between gap-5 transition-all ${
-                  camp.isDnaFeatured
-                    ? 'bg-slate-950 text-white border-slate-800 shadow-lg ring-1 ring-[#00E5FF]/40'
-                    : 'bg-white text-slate-900 border-slate-200 hover:border-[#007A99]/60 hover:shadow-md shadow-xs'
-                }`}
-              >
-                <div>
-                  {/* Top Badges */}
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    {camp.isDnaFeatured ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#132F4C] text-[#00E5FF] border border-[#007A99]/40 text-[10px] font-extrabold uppercase tracking-wider">
-                        <Zap size={11} /> RushLine Verified Clinic
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-extrabold uppercase tracking-wider">
-                        {camp.division || 'Showcase'}
-                      </span>
-                    )}
-
-                    <span
-                      className={`text-xs font-bold font-metric flex items-center gap-1 ${
-                        camp.isDnaFeatured ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      <MapPin size={12} className="text-[#007A99]" />
-                      {camp.city ? `${camp.city}, ` : ''}
-                      {camp.state || 'US'}
-                    </span>
-                  </div>
-
-                  {/* Title & Host */}
-                  <h3 className="text-lg font-extrabold leading-snug tracking-tight">
-                    {camp.title}
-                  </h3>
-                  <p
-                    className={`text-xs font-semibold mt-1 flex items-center gap-1.5 ${
-                      camp.isDnaFeatured ? 'text-slate-300' : 'text-slate-500'
-                    }`}
-                  >
-                    <GraduationCap size={13} className="text-[#007A99] shrink-0" />
-                    {camp.host}
-                  </p>
-
-                  {/* Meta Details */}
-                  <div
-                    className={`mt-4 pt-4 border-t grid grid-cols-2 gap-2.5 text-xs ${
-                      camp.isDnaFeatured ? 'border-white/10 text-slate-200' : 'border-slate-100 text-slate-600'
-                    }`}
-                  >
-                    <div className="col-span-2 flex items-center gap-2 font-bold">
-                      <Calendar size={13} className="text-[#007A99] shrink-0" />
-                      <span className="font-metric">{formatDate(camp.date)}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Users size={13} className="text-slate-400 shrink-0" />
-                      <span className="truncate">{camp.grades || 'Grades 9-12'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <DollarSign size={13} className="text-slate-400 shrink-0" />
-                      <span className="truncate">{camp.cost || 'See Link'}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* CTA */}
-                {safeHttpUrl(camp.registrationUrl) && (
-                  <a
-                    href={safeHttpUrl(camp.registrationUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`w-full py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
-                      camp.isDnaFeatured
-                        ? 'text-white hover:opacity-95'
-                        : 'bg-slate-900 hover:bg-[#132F4C] text-white'
-                    }`}
-                    style={
-                      camp.isDnaFeatured
-                        ? { background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }
-                        : undefined
-                    }
-                  >
-                    Register / Event Details <ExternalLink size={13} />
-                  </a>
-                )}
-              </div>
+            {filteredEvents.map((ev) => (
+              <EventCard
+                key={ev.id}
+                event={ev}
+                colleges={colleges}
+                onReportBrokenLink={handleReportBrokenLink}
+                reported={Boolean(reportedIds[ev.id])}
+                reporting={Boolean(reportingIds[ev.id])}
+              />
             ))}
           </div>
         )}
       </div>
 
-      {/* POST A CAMP MODAL */}
+      {/* SUBMIT AN EVENT / TOURNAMENT MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submit an Event or Tournament"
+          data-testid="submit-event-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-5">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#007A99]">
-                  Free For College Staffs
+                  Free For College Staffs &amp; Directors
                 </span>
-                <h2 className="text-2xl font-extrabold text-slate-900 font-display uppercase tracking-tight">
-                  Post a Prospect Day or Camp
+                <h2 className="text-2xl font-extrabold text-[#0A192F] font-display uppercase tracking-tight">
+                  Submit an Event / Tournament
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
+                aria-label="Close submission modal"
                 className="p-2 rounded-full hover:bg-slate-100 text-slate-500"
               >
                 <X size={18} />
@@ -369,20 +605,20 @@ export const CampCalendar = () => {
                 <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                   <CheckCircle2 size={26} />
                 </div>
-                <h3 className="text-lg font-extrabold text-slate-900">Camp Submitted!</h3>
+                <h3 className="text-lg font-extrabold text-slate-900">Event Submitted!</h3>
                 <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
-                  Your event is in our review queue and will appear on the National Calendar once approved.
+                  Your submission is in the RushLine review queue and will publish to the National Events Hub once approved.
                 </p>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="mt-2 px-6 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold uppercase tracking-wider"
+                  className="mt-2 px-6 py-2.5 rounded-xl bg-[#0A192F] text-white text-xs font-bold uppercase tracking-wider"
                 >
                   Done
                 </button>
               </div>
             ) : (
-              <form onSubmit={handlePostCamp} className="space-y-4">
+              <form onSubmit={handleSubmitEvent} className="space-y-4">
                 {formError && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
                     {formError}
@@ -396,38 +632,84 @@ export const CampCalendar = () => {
                   <input
                     type="text"
                     required
-                    placeholder="e.g., Spring Women's Flag Football Prospect Day"
+                    maxLength={200}
+                    placeholder="e.g., Spring Women's Flag Football Prospect Day or East Coast 7v7 Classic"
                     value={form.title}
                     onChange={(e) => setForm({ ...form, title: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      College / Organization *
+                      Category *
+                    </label>
+                    <select
+                      value={form.categorySlug}
+                      onChange={(e) => setForm({ ...form, categorySlug: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+                    >
+                      <option value="college_id_camp">College ID Camp</option>
+                      <option value="combine_showcase">Combine &amp; Showcase</option>
+                      <option value="tournament">Tournament</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                      Format *
+                    </label>
+                    <select
+                      value={form.format}
+                      onChange={(e) => setForm({ ...form, format: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+                    >
+                      <option value="7v7">7v7</option>
+                      <option value="5v5">5v5</option>
+                      <option value="5v5 / 7v7">5v5 / 7v7</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                      College / Host Organization *
                     </label>
                     <input
                       type="text"
                       required
+                      maxLength={200}
                       placeholder="e.g., Keiser University"
                       value={form.host}
                       onChange={(e) => setForm({ ...form, host: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      Division *
+                      Link Directory College (Optional)
                     </label>
                     <select
-                      value={form.division}
-                      onChange={(e) => setForm({ ...form, division: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#00E5FF]"
+                      value={form.collegeId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const match = sortedColleges.find((c) => String(c.id) === nextId);
+                        setForm((prev) => ({
+                          ...prev,
+                          collegeId: nextId,
+                          host: match && !prev.host.trim() ? match.name : prev.host,
+                          state: match?.state && !prev.state.trim() ? match.state : prev.state,
+                          division: match?.division || prev.division,
+                        }));
+                      }}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
                     >
-                      {DIVISIONS.filter((d) => d !== 'All' && d !== 'DNA Clinic').map((d) => (
-                        <option key={d} value={d}>{d}</option>
+                      <option value="">None / Non-College Host</option>
+                      {sortedColleges.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.state})
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -436,26 +718,57 @@ export const CampCalendar = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      Event Date *
+                      Start Date *
                     </label>
                     <input
                       type="date"
                       required
                       value={form.date}
                       onChange={(e) => setForm({ ...form, date: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                      End Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={form.endDate}
+                      onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                      Division
+                    </label>
+                    <select
+                      value={form.division}
+                      onChange={(e) => setForm({ ...form, division: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+                    >
+                      {DIVISION_OPTIONS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
                       City
                     </label>
                     <input
                       type="text"
+                      maxLength={100}
                       placeholder="e.g., Tampa"
                       value={form.city}
                       onChange={(e) => setForm({ ...form, city: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
                   <div>
@@ -468,7 +781,20 @@ export const CampCalendar = () => {
                       placeholder="FL"
                       value={form.state}
                       onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold uppercase focus:outline-none focus:border-[#00E5FF]"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold uppercase focus:outline-none focus:border-[#007A99]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                      Cost
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      placeholder="e.g., $75 or Free"
+                      value={form.cost}
+                      onChange={(e) => setForm({ ...form, cost: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
                 </div>
@@ -480,22 +806,24 @@ export const CampCalendar = () => {
                     </label>
                     <input
                       type="text"
+                      maxLength={100}
                       placeholder="e.g., Grades 9-12"
                       value={form.grades}
                       onChange={(e) => setForm({ ...form, grades: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      Cost
+                      Director / Coach Email (Private)
                     </label>
                     <input
-                      type="text"
-                      placeholder="e.g., $75 or Free"
-                      value={form.cost}
-                      onChange={(e) => setForm({ ...form, cost: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                      type="email"
+                      maxLength={254}
+                      placeholder="director@organization.com"
+                      value={form.contactEmail}
+                      onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
                 </div>
@@ -507,33 +835,60 @@ export const CampCalendar = () => {
                   <input
                     type="url"
                     required
+                    maxLength={500}
                     placeholder="https://..."
                     value={form.registrationUrl}
                     onChange={(e) => setForm({ ...form, registrationUrl: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                    Coach .edu Email (Optional, not shown publicly)
+                {/* Optional Media Upload -> event-media/ */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase text-slate-600">
+                      Optional Event Image (PNG, JPEG, WebP — Max 2 MB)
+                    </span>
+                    <div className="inline-flex bg-white p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, mediaKind: 'banner' })}
+                        className={`px-2 py-1 rounded-md ${
+                          form.mediaKind === 'banner' ? 'bg-[#0A192F] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        16:9 Banner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, mediaKind: 'logo' })}
+                        className={`px-2 py-1 rounded-md ${
+                          form.mediaKind === 'logo' ? 'bg-[#0A192F] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Logo
+                      </button>
+                    </div>
+                  </div>
+                  <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-[#0A192F]">
+                    <Upload size={13} className="text-[#007A99]" />
+                    <span>{mediaFile ? mediaFile.name : 'Choose Image File'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleMediaFileChange}
+                      className="hidden"
+                    />
                   </label>
-                  <input
-                    type="email"
-                    placeholder="coach@university.edu"
-                    value={form.contactEmail}
-                    onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
-                  />
+                  {mediaError && <p className="text-[11px] font-semibold text-rose-600">{mediaError}</p>}
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-3.5 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white shadow-md hover:opacity-95 disabled:opacity-50"
-                  style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}
+                  className="w-full min-h-[44px] py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm disabled:opacity-50 transition-colors"
                 >
-                  {submitting ? 'Submitting...' : 'Submit Camp for Review'}
+                  {submitting ? 'Submitting...' : 'Submit Event for Review'}
                 </button>
               </form>
             )}

@@ -2772,3 +2772,61 @@ exports.adminImportClinicCodes = onCall(
     }
   }
 );
+
+// --- 21. ADMIN-ONLY SERVER-SIDE VERCEL DEPLOY HOOK ON EVENT APPROVAL ---
+exports.adminTriggerEventDeployHook = onCall(
+  {
+    enforceAppCheck: true,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      const data = request.data || {};
+      await assertAdmin(request, db, data.appId);
+
+      const hookUrl = String(process.env.VERCEL_DEPLOY_HOOK_URL || "").trim();
+      if (!hookUrl) {
+        logger.info("adminTriggerEventDeployHook skipped: VERCEL_DEPLOY_HOOK_URL not configured");
+        return { success: true, triggered: false, reason: "hook_not_configured" };
+      }
+
+      if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/[a-zA-Z0-9/_-]+$/.test(hookUrl)) {
+        logger.error("adminTriggerEventDeployHook invalid deploy hook URL format");
+        throw new HttpsError("failed-precondition", "Invalid Vercel deploy hook configuration.");
+      }
+
+      const eventId = sanitizeOptionalString(data.eventId, "eventId", 128);
+      const reason = sanitizeOptionalString(data.reason, "reason", 64) || "event_approved";
+
+      const upstream = await fetch(hookUrl, {
+        method: "POST",
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!upstream.ok) {
+        logger.error("adminTriggerEventDeployHook upstream failure", {
+          status: upstream.status,
+          eventId,
+          reason,
+        });
+        throw new HttpsError("unavailable", "Unable to trigger deploy hook right now.");
+      }
+
+      logger.info("adminTriggerEventDeployHook triggered successfully", {
+        status: upstream.status,
+        eventId,
+        reason,
+      });
+
+      return { success: true, triggered: true };
+    } catch (err) {
+      logger.error("adminTriggerEventDeployHook error", {
+        code: err?.code || "internal",
+        message: err?.message || "Unexpected error",
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to trigger event deploy hook right now.");
+    }
+  }
+);

@@ -1586,5 +1586,173 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
         })
       );
     });
+
+    it('enforces schema/size-capped creates and admin-only read/update/delete on pendingEvents and eventLinkReports (unauth, athlete, admin boundaries)', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, ...dataPath('pendingEvents', 'seed-pending-1')), {
+          title: 'Seed Pending Tournament',
+          categorySlug: 'tournament',
+          host: 'Tri-State Flag',
+          date: '2027-07-01',
+          city: 'Newark',
+          state: 'NJ',
+          format: '7v7',
+          registrationUrl: 'https://example.com/register',
+          status: 'pending',
+          isDnaFeatured: false,
+          isRushLineVerified: false,
+          createdAt: Date.now(),
+        });
+        await setDoc(doc(db, ...dataPath('eventLinkReports', 'seed-report-1')), {
+          eventId: 'camp-1',
+          eventTitle: 'DNA Summer Verification Clinic',
+          reportedUrl: 'https://example.com/broken',
+          reason: 'broken_registration_link',
+          status: 'open',
+          createdAt: Date.now(),
+        });
+      });
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+
+      const validPendingEvent = {
+        title: 'East Coast 7v7 Flag Classic',
+        categorySlug: 'tournament',
+        host: 'Northeast Flag Athletics',
+        date: '2027-08-12',
+        city: 'Parsippany',
+        state: 'NJ',
+        format: '7v7',
+        division: 'Open / Club',
+        grades: 'Grades 9-12',
+        cost: '$350 / team',
+        registrationUrl: 'https://example.com/east-coast-classic',
+        source: 'director_submission',
+        status: 'pending',
+        isDnaFeatured: false,
+        isRushLineVerified: false,
+        createdAt: Date.now(),
+      };
+
+      const validLinkReport = {
+        eventId: 'camp-1',
+        eventTitle: 'DNA Summer Verification Clinic',
+        reportedUrl: 'https://example.com/dead-link',
+        reason: 'broken_registration_link',
+        status: 'open',
+        createdAt: Date.now(),
+      };
+
+      // Unauth and Athlete CAN submit schema-valid, size-capped pendingEvents & eventLinkReports
+      await assertSucceeds(
+        setDoc(doc(unauthDb, ...dataPath('pendingEvents', 'unauth-valid-1')), validPendingEvent)
+      );
+      await assertSucceeds(
+        setDoc(doc(athleteDb, ...dataPath('pendingEvents', 'athlete-valid-1')), validPendingEvent)
+      );
+      await assertSucceeds(
+        setDoc(doc(unauthDb, ...dataPath('eventLinkReports', 'unauth-rep-1')), validLinkReport)
+      );
+      await assertSucceeds(
+        setDoc(doc(athleteDb, ...dataPath('eventLinkReports', 'athlete-rep-1')), validLinkReport)
+      );
+
+      // Unauth and Athlete CANNOT forge featured/verified flags, invalid category, javascript: URL, extra keys, or oversized fields
+      for (const db of [unauthDb, athleteDb]) {
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-verified')), {
+            ...validPendingEvent,
+            isRushLineVerified: true,
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-featured')), {
+            ...validPendingEvent,
+            isDnaFeatured: true,
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-category')), {
+            ...validPendingEvent,
+            categorySlug: 'invalid_category',
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-url')), {
+            ...validPendingEvent,
+            registrationUrl: 'javascript:alert(1)',
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-oversized')), {
+            ...validPendingEvent,
+            title: 'A'.repeat(201),
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('pendingEvents', 'bad-extra-key')), {
+            ...validPendingEvent,
+            injectedKey: 'nope',
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('eventLinkReports', 'bad-report-url')), {
+            ...validLinkReport,
+            reportedUrl: 'javascript:alert(1)',
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('eventLinkReports', 'bad-report-status')), {
+            ...validLinkReport,
+            status: 'resolved',
+          })
+        );
+        await assertFails(
+          setDoc(doc(db, ...dataPath('eventLinkReports', 'bad-report-extra')), {
+            ...validLinkReport,
+            extraField: true,
+          })
+        );
+
+        // Unauth & Athlete CANNOT get, list, update, or delete either queue
+        await assertFails(getDoc(doc(db, ...dataPath('pendingEvents', 'seed-pending-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('pendingEvents'))));
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('pendingEvents', 'seed-pending-1')), { status: 'approved' })
+        );
+        await assertFails(deleteDoc(doc(db, ...dataPath('pendingEvents', 'seed-pending-1'))));
+
+        await assertFails(getDoc(doc(db, ...dataPath('eventLinkReports', 'seed-report-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('eventLinkReports'))));
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('eventLinkReports', 'seed-report-1')), { status: 'resolved' })
+        );
+        await assertFails(deleteDoc(doc(db, ...dataPath('eventLinkReports', 'seed-report-1'))));
+      }
+
+      // Admin CAN read, list, update, and delete on BOTH pendingEvents and eventLinkReports
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('pendingEvents', 'seed-pending-1'))));
+      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('pendingEvents'))));
+      await assertSucceeds(
+        updateDoc(doc(adminDb, ...dataPath('pendingEvents', 'seed-pending-1')), { status: 'reviewed' })
+      );
+      await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('pendingEvents', 'seed-pending-1'))));
+
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('eventLinkReports', 'seed-report-1'))));
+      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('eventLinkReports'))));
+      await assertSucceeds(
+        updateDoc(doc(adminDb, ...dataPath('eventLinkReports', 'seed-report-1')), {
+          status: 'flagged_needs_review',
+        })
+      );
+      await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('eventLinkReports', 'seed-report-1'))));
+    });
   });
 });

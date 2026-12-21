@@ -1384,4 +1384,92 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console / hydration errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Unified /events Hub renders category pills, filters, 3-tier EventCard fallback, submit modal, and zero overflow on 1280x800 and 390x844', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+
+      await expect(page.getByRole('heading', { name: /Events, Camps & Tournaments/i })).toBeVisible();
+
+      // Verify all 4 unified category pills render cleanly
+      const pillsBar = page.getByTestId('events-category-pills');
+      await expect(pillsBar).toBeVisible();
+      await expect(page.getByTestId('category-pill-all')).toBeVisible();
+      await expect(page.getByTestId('category-pill-college_id_camp')).toBeVisible();
+      await expect(page.getByTestId('category-pill-combine_showcase')).toBeVisible();
+      await expect(page.getByTestId('category-pill-tournament')).toBeVisible();
+
+      // Verify State/Region, Date Range, Format (5v5 / 7v7), and RushLine Verified toggle
+      const locationFilter = page.getByTestId('events-location-filter');
+      const dateFilter = page.getByTestId('events-date-filter');
+      const formatFilter = page.getByTestId('events-format-filter');
+      const verifiedToggle = page.getByTestId('rushline-verified-toggle');
+
+      await expect(locationFilter).toBeVisible();
+      await expect(dateFilter).toBeVisible();
+      await expect(formatFilter).toBeVisible();
+      await expect(verifiedToggle).toBeVisible();
+
+      // Exercise category pills & filters
+      await page.getByTestId('category-pill-tournament').click();
+      await expect(page.getByTestId('category-pill-tournament')).toHaveAttribute('aria-selected', 'true');
+      await page.getByTestId('category-pill-all').click();
+      await expect(page.getByTestId('category-pill-all')).toHaveAttribute('aria-selected', 'true');
+
+      await formatFilter.selectOption('7v7');
+      await formatFilter.selectOption('5v5');
+      await formatFilter.selectOption('All');
+
+      await verifiedToggle.click();
+      await expect(verifiedToggle).toHaveAttribute('aria-checked', 'true');
+      await verifiedToggle.click();
+      await expect(verifiedToggle).toHaveAttribute('aria-checked', 'false');
+
+      // Wait briefly for Firestore hydration; if event cards render, verify 3-tier attribute & format/state badges
+      await page.waitForTimeout(800);
+      const cards = page.getByTestId('event-card');
+      const cardCount = await cards.count();
+      for (let i = 0; i < Math.min(cardCount, 6); i += 1) {
+        const card = cards.nth(i);
+        const tier = await card.getAttribute('data-visual-tier');
+        expect(['tier1', 'tier2', 'tier3']).toContain(tier);
+        await expect(card.getByTestId('event-format-tag')).toBeVisible();
+        await expect(card.getByTestId('event-state-badge')).toBeVisible();
+      }
+
+      // Open and close "Submit an Event / Tournament" modal
+      await page.getByTestId('submit-event-open-btn').click();
+      const modal = page.getByTestId('submit-event-modal');
+      await expect(modal).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `Horizontal overflow on /events at ${viewport.width}x${viewport.height}: scrollWidth=${overflow.scrollWidth}, innerWidth=${overflow.innerWidth}`
+      ).toBeLessThanOrEqual(overflow.innerWidth);
+    }
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  });
 });

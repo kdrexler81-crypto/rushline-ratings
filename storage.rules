@@ -24,6 +24,14 @@ service firebase.storage {
              request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
     }
 
+    function isValidEventMediaUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= 2 * 1024 * 1024 &&
+             request.resource.contentType != null &&
+             request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
     // Strict Admin check matching firestore.rules (NO email-domain regex shortcuts)
     function hasAdminClaim() {
       return isAuthenticated() &&
@@ -67,6 +75,17 @@ service firebase.storage {
       allow list: if isAuthenticated() && isAdmin(appId);
       allow create, update: if isAuthenticated() && isValidImageUpload() && isAdmin(appId);
       allow delete: if isAuthenticated() && isAdmin(appId);
+    }
+
+    // Event & tournament logo / 16:9 banner uploads from /events submission form
+    match /event-media/{imageId} {
+      // Public direct download for approved event cards; block unauthenticated folder listing
+      allow get: if true;
+      allow list: if isAuthenticated() && isAvatarAdmin();
+      // Allow NEW image uploads (PNG/JPEG/WebP, max 2MB); block non-admin overwrites (resource != null)
+      allow create: if isValidEventMediaUpload() && (resource == null || isAvatarAdmin());
+      allow update: if isAuthenticated() && isValidEventMediaUpload() && isAvatarAdmin();
+      allow delete: if isAuthenticated() && isAvatarAdmin();
     }
   }
 }

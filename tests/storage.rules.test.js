@@ -244,4 +244,71 @@ describe('DNA Flag Ratings - Cloud Storage Security Rules Gate', () => {
       })
     );
   });
+
+  it('allows valid <= 2MB PNG/JPEG/WebP uploads to event-media/ and blocks oversized, SVG/PDF/GIF, non-admin overwrites, list, and delete', async () => {
+    const anonStorage = testEnv.unauthenticatedContext().storage();
+    const athleteStorage = testEnv
+      .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email })
+      .storage();
+    const adminStorage = testEnv
+      .authenticatedContext(USERS.adminClaim.uid, { email: USERS.adminClaim.email, admin: true })
+      .storage();
+
+    const oversizedEventBytes = new Uint8Array(2 * 1024 * 1024 + 16);
+
+    // Valid PNG, JPEG, and WebP <= 2MB succeed on create
+    await assertSucceeds(
+      uploadBytes(ref(anonStorage, 'event-media/camp_banner_1.png'), SMALL_PNG_BYTES, {
+        contentType: 'image/png',
+      })
+    );
+    await assertSucceeds(
+      uploadBytes(ref(athleteStorage, 'event-media/camp_logo_2.jpg'), SMALL_JPEG_BYTES, {
+        contentType: 'image/jpeg',
+      })
+    );
+    await assertSucceeds(
+      uploadBytes(ref(anonStorage, 'event-media/tournament_3.webp'), SMALL_PNG_BYTES, {
+        contentType: 'image/webp',
+      })
+    );
+
+    // Public direct get succeeds; non-admin list, overwrite (update), and delete are DENIED
+    await assertSucceeds(getBytes(ref(anonStorage, 'event-media/camp_banner_1.png')));
+    await assertFails(listAll(ref(anonStorage, 'event-media')));
+    await assertFails(listAll(ref(athleteStorage, 'event-media')));
+    await assertFails(
+      uploadBytes(ref(anonStorage, 'event-media/camp_banner_1.png'), SMALL_JPEG_BYTES, {
+        contentType: 'image/jpeg',
+      })
+    );
+    await assertFails(deleteObject(ref(anonStorage, 'event-media/camp_banner_1.png')));
+    await assertFails(deleteObject(ref(athleteStorage, 'event-media/camp_logo_2.jpg')));
+
+    // Oversized (> 2MB), GIF, SVG, HTML, and PDF rejected
+    await assertFails(
+      uploadBytes(ref(anonStorage, 'event-media/too_big.png'), oversizedEventBytes, {
+        contentType: 'image/png',
+      })
+    );
+    await assertFails(
+      uploadBytes(ref(anonStorage, 'event-media/bad.gif'), SMALL_PNG_BYTES, {
+        contentType: 'image/gif',
+      })
+    );
+    await assertFails(
+      uploadBytes(ref(anonStorage, 'event-media/xss.svg'), SVG_BYTES, {
+        contentType: 'image/svg+xml',
+      })
+    );
+    await assertFails(
+      uploadBytes(ref(anonStorage, 'event-media/bad.pdf'), PDF_BYTES, {
+        contentType: 'application/pdf',
+      })
+    );
+
+    // Admin can list and delete event-media/
+    await assertSucceeds(listAll(ref(adminStorage, 'event-media')));
+    await assertSucceeds(deleteObject(ref(adminStorage, 'event-media/camp_banner_1.png')));
+  });
 });
