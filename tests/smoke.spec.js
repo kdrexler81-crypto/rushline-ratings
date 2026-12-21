@@ -1440,7 +1440,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await verifiedToggle.click();
       await expect(verifiedToggle).toHaveAttribute('aria-checked', 'false');
 
-      // Wait briefly for Firestore hydration; if event cards render, verify 3-tier attribute & format/state badges
+      // Wait briefly for Firestore hydration; if event cards render, verify 3-tier attribute, badges & zero Tier 3 overlap
       await page.waitForTimeout(800);
       const cards = page.getByTestId('event-card');
       const cardCount = await cards.count();
@@ -1450,6 +1450,26 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         expect(['tier1', 'tier2', 'tier3']).toContain(tier);
         await expect(card.getByTestId('event-format-tag')).toBeVisible();
         await expect(card.getByTestId('event-state-badge')).toBeVisible();
+
+        if (tier === 'tier3') {
+          const categoryBox = await card.getByTestId('event-tier3-category').boundingBox();
+          const hostBox = await card.getByTestId('event-tier3-host').boundingBox();
+          expect(categoryBox && hostBox).toBeTruthy();
+          expect(
+            categoryBox.y + categoryBox.height,
+            `Tier 3 category overlapped host text at ${viewport.width}x${viewport.height}`
+          ).toBeLessThanOrEqual(hostBox.y + 1);
+
+          const verifiedBadge = card.getByTestId('event-verified-badge');
+          if ((await verifiedBadge.count()) > 0) {
+            const verifiedBox = await verifiedBadge.boundingBox();
+            expect(verifiedBox).toBeTruthy();
+            expect(
+              hostBox.y + hostBox.height,
+              `Tier 3 host text overlapped RushLine Verified badge at ${viewport.width}x${viewport.height}`
+            ).toBeLessThanOrEqual(verifiedBox.y + 1);
+          }
+        }
       }
 
       // Open and close "Submit an Event / Tournament" modal

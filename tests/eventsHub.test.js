@@ -9,6 +9,9 @@ import {
   normalizeEventFormat,
   matchesDateRange,
   getRegionForState,
+  isDnaOwnedEvent,
+  eventToFormValues,
+  buildAdminEventUpdatePayload,
 } from '../src/utils/eventsHub.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -123,6 +126,103 @@ describe('eventsHub — 3-Tier Visual Resolution & Fallback Rules', () => {
     expect(matchesDateRange('2026-12-30', '30d', '2026-12-20')).toBe(true);
     expect(matchesDateRange('2027-03-15', '30d', '2026-12-20')).toBe(false);
     expect(matchesDateRange('2027-03-15', '90d', '2026-12-20')).toBe(true);
+  });
+
+  it('identifies DNA Clinic / DNA Flag-owned events accurately', () => {
+    expect(
+      isDnaOwnedEvent({
+        title: 'Spring Flag Clinic',
+        host: 'MCYFL Charities & DNA Flag Football',
+        division: 'DNA Clinic',
+        isDnaFeatured: true,
+      })
+    ).toBe(true);
+
+    expect(
+      isDnaOwnedEvent({
+        title: 'Summer Combine',
+        host: 'MCYFL Charities & DNA Flag Football',
+        isDnaFeatured: false,
+        isRushLineVerified: false,
+      })
+    ).toBe(true);
+
+    expect(
+      isDnaOwnedEvent({
+        title: 'Admin Created Showcase',
+        host: 'Northeast Flag',
+        source: 'admin_manual',
+      })
+    ).toBe(true);
+
+    expect(
+      isDnaOwnedEvent({
+        title: 'Keiser University Prospect Camp',
+        host: 'Keiser University',
+        division: 'NAIA',
+        source: 'director_submission',
+        isDnaFeatured: false,
+        isRushLineVerified: false,
+      })
+    ).toBe(false);
+  });
+
+  it('pre-populates form values and builds sanitized in-place update payloads', () => {
+    const existing = {
+      id: 'dna-1',
+      title: 'MCYFL Charities & DNA Flag Football Clinic',
+      host: 'MCYFL Charities & DNA Flag Football',
+      categorySlug: 'combine_showcase',
+      date: '2027-06-15',
+      endDate: '2027-06-16',
+      city: 'Succasunna',
+      state: 'nj',
+      format: '7v7',
+      division: 'DNA Clinic',
+      grades: 'Grades 3-12',
+      cost: '$65',
+      registrationUrl: 'https://www.dnaflagfootball.com/mcyfl',
+      status: 'active',
+      isDnaFeatured: true,
+      isRushLineVerified: true,
+      bannerUrl: 'https://cdn.example.com/banner.webp',
+    };
+
+    const form = eventToFormValues(existing);
+    expect(form.title).toBe(existing.title);
+    expect(form.host).toBe(existing.host);
+    expect(form.state).toBe('NJ');
+    expect(form.endDate).toBe('2027-06-16');
+    expect(form.isVerified).toBe(true);
+    expect(form.status).toBe('active');
+    expect(form.bannerUrl).toBe('https://cdn.example.com/banner.webp');
+
+    // Invalid URL returns inline validation error
+    const invalid = buildAdminEventUpdatePayload({
+      ...form,
+      registrationUrl: 'javascript:alert(1)',
+    });
+    expect(invalid.error).toMatch(/valid https:\/\//i);
+
+    // Clearing optional fields & unchecking isVerified updates cleanly in-place
+    const { payload, error } = buildAdminEventUpdatePayload({
+      ...form,
+      title: 'MCYFL Updated Clinic',
+      endDate: '',
+      bannerUrl: '',
+      format: '5v5',
+      status: 'needs_review',
+      isVerified: false,
+    });
+    expect(error).toBeUndefined();
+    expect(payload.title).toBe('MCYFL Updated Clinic');
+    expect(payload.endDate).toBe('');
+    expect(payload.bannerUrl).toBe('');
+    expect(payload.format).toBe('5v5');
+    expect(payload.status).toBe('needs_review');
+    expect(payload.isDnaFeatured).toBe(false);
+    expect(payload.isRushLineVerified).toBe(false);
+    expect(typeof payload.updatedAt).toBe('number');
   });
 
   it('never exposes VERCEL_DEPLOY_HOOK_URL in client-side source files', () => {

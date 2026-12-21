@@ -203,6 +203,27 @@ async function getFirestoreDoc(collectionName, docId) {
   return { exists: true, data };
 }
 
+async function listPublicFirestoreDocs(collectionName) {
+  const url = `${FIRESTORE_EMULATOR_URL}/v1/projects/${PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${collectionName}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { Authorization: 'Bearer owner' },
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw new Error(`Failed to list ${collectionName}: ${res.status} ${await res.text()}`);
+  }
+  const body = await res.json();
+  return (body.documents || []).map((docObj) => {
+    const data = {};
+    for (const [k, v] of Object.entries(docObj.fields || {})) {
+      data[k] = fromFirestoreValue(v);
+    }
+    const id = docObj.name.split('/').pop();
+    return { id, name: docObj.name, data };
+  });
+}
+
 async function listRootFirestoreDocs(collectionName) {
   const url = `${FIRESTORE_EMULATOR_URL}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionName}`;
   const res = await fetch(url, {
@@ -2802,6 +2823,207 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect((await getFirestoreDoc('players', 'player-disposable')).exists).toBe(false);
 
     expect(nativeDialogs, `Expected zero native browser dialogs, saw: ${nativeDialogs.join(' | ')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('EventCard Tier 3 header has zero overlap on 1280x800 & 390x844 and Admin edits DNA Flag events in-place without duplicating', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // Seed a Tier 3 DNA Flag / MCYFL verified event + a non-DNA college camp
+    await setFirestoreDoc('camps', 'dna-mcyfl-clinic', {
+      title: 'MCYFL Charities & DNA Flag Football Spring Combine & Clinic',
+      host: 'MCYFL Charities & DNA Flag Football',
+      categorySlug: 'combine_showcase',
+      date: '2027-06-15',
+      endDate: '2027-06-16',
+      city: 'Succasunna',
+      state: 'NJ',
+      format: '7v7',
+      division: 'DNA Clinic',
+      grades: 'Grades 3-12',
+      cost: '$65',
+      registrationUrl: 'https://www.dnaflagfootball.com/mcyfl',
+      status: 'active',
+      source: 'admin_manual',
+      isDnaFeatured: true,
+      isRushLineVerified: true,
+      createdAt: Date.now() - 60000,
+    });
+
+    await setFirestoreDoc('camps', 'third-party-college-camp', {
+      title: 'Independent University Prospect Day',
+      host: 'Independent University',
+      categorySlug: 'college_id_camp',
+      date: '2027-07-20',
+      city: 'Tampa',
+      state: 'FL',
+      format: '7v7',
+      division: 'NAIA',
+      grades: 'Grades 9-12',
+      cost: '$75',
+      registrationUrl: 'https://example.edu/camp',
+      status: 'active',
+      source: 'director_submission',
+      isDnaFeatured: false,
+      isRushLineVerified: false,
+      createdAt: Date.now() - 30000,
+    });
+
+    // 1. Verify zero Tier 3 header overlap on both 1280x800 and 390x844 (logged out)
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+
+      const dnaCard = page
+        .getByTestId('event-card')
+        .filter({ hasText: 'MCYFL Charities & DNA Flag Football' })
+        .first();
+      await expect(dnaCard).toBeVisible({ timeout: 15000 });
+      await expect(dnaCard).toHaveAttribute('data-visual-tier', 'tier3');
+
+      // Logged-out visitor must NOT see Edit Event button
+      await expect(dnaCard.getByTestId('event-edit-btn')).toHaveCount(0);
+
+      const categoryEl = dnaCard.getByTestId('event-tier3-category');
+      const hostEl = dnaCard.getByTestId('event-tier3-host');
+      const verifiedEl = dnaCard.getByTestId('event-verified-badge');
+      const dateBlockEl = dnaCard.locator('div.absolute.top-3.left-3').first();
+      const headerEl = dnaCard.locator('div.relative.w-full.overflow-hidden').first();
+
+      await expect(categoryEl).toBeVisible();
+      await expect(hostEl).toBeVisible();
+      await expect(verifiedEl).toBeVisible();
+
+      const [headerBox, dateBox, categoryBox, hostBox, verifiedBox] = await Promise.all([
+        headerEl.boundingBox(),
+        dateBlockEl.boundingBox(),
+        categoryEl.boundingBox(),
+        hostEl.boundingBox(),
+        verifiedEl.boundingBox(),
+      ]);
+
+      expect(headerBox && dateBox && categoryBox && hostBox && verifiedBox).toBeTruthy();
+
+      // Strict vertical stacking with zero collision
+      expect(
+        dateBox.y + dateBox.height,
+        `Date block overlapped category at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(categoryBox.y + 1);
+      expect(
+        categoryBox.y + categoryBox.height,
+        `Category overlapped host text at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(hostBox.y + 1);
+      expect(
+        hostBox.y + hostBox.height,
+        `Host text overlapped RushLine Verified badge at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(verifiedBox.y + 1);
+      expect(
+        verifiedBox.y + verifiedBox.height,
+        `Verified badge overflowed header bottom at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+    }
+
+    // 2. Log in as Admin and edit DNA Flag event in-place from the unified /events view
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Coach / Admin Login',
+      email: CREDENTIALS.admin.email,
+      password: CREDENTIALS.admin.password,
+    });
+    await expect(page).toHaveURL(/\/admin$/, { timeout: 15000 });
+
+    await page.goto('/events', { waitUntil: 'domcontentloaded' });
+    const dnaCardAdmin = page
+      .getByTestId('event-card')
+      .filter({ hasText: 'MCYFL Charities & DNA Flag Football' })
+      .first();
+    await expect(dnaCardAdmin).toBeVisible({ timeout: 15000 });
+    await expect(dnaCardAdmin.getByTestId('event-edit-btn')).toBeVisible();
+
+    const thirdPartyCard = page
+      .getByTestId('event-card')
+      .filter({ hasText: 'Independent University Prospect Day' })
+      .first();
+    await expect(thirdPartyCard).toBeVisible();
+    await expect(thirdPartyCard.getByTestId('event-edit-btn')).toHaveCount(0);
+
+    // Open pre-populated edit modal on /events
+    await dnaCardAdmin.getByTestId('event-edit-btn').click();
+    const modal = page.getByTestId('submit-event-modal');
+    await expect(modal).toBeVisible();
+    await expect(modal.getByTestId('event-modal-title')).toHaveValue(
+      'MCYFL Charities & DNA Flag Football Spring Combine & Clinic'
+    );
+    await expect(modal.getByTestId('event-modal-host')).toHaveValue(
+      'MCYFL Charities & DNA Flag Football'
+    );
+    await expect(modal.getByTestId('event-modal-date')).toHaveValue('2027-06-15');
+    await expect(modal.getByTestId('event-modal-end-date')).toHaveValue('2027-06-16');
+    await expect(modal.getByTestId('event-modal-cost')).toHaveValue('$65');
+    await expect(modal.getByTestId('event-modal-verified')).toBeChecked();
+
+    // Update fields and save in-place
+    await modal.getByTestId('event-modal-title').fill('MCYFL & DNA Flag Updated Summer Clinic');
+    await modal.getByTestId('event-modal-cost').fill('$70');
+    await modal.getByTestId('event-modal-format').selectOption('5v5');
+    await modal.getByTestId('event-edit-save-btn').click();
+
+    await expect(modal).toBeHidden({ timeout: 10000 });
+    await expect(page.getByTestId('admin-event-saved-banner')).toContainText(
+      'MCYFL & DNA Flag Updated Summer Clinic'
+    );
+
+    // Confirm existing Firestore doc was updated in-place and NO duplicate doc was created
+    const campsAfterEventsEdit = await listPublicFirestoreDocs('camps');
+    expect(campsAfterEventsEdit).toHaveLength(2);
+    const updatedFromEvents = await getFirestoreDoc('camps', 'dna-mcyfl-clinic');
+    expect(updatedFromEvents.exists).toBe(true);
+    expect(updatedFromEvents.data.title).toBe('MCYFL & DNA Flag Updated Summer Clinic');
+    expect(updatedFromEvents.data.cost).toBe('$70');
+    expect(updatedFromEvents.data.format).toBe('5v5');
+
+    // 3. Navigate to Admin Events Manager and edit the same DNA Flag event in-place
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Camps & Clinics/i }).click();
+    await page.getByTestId('admin-events-tab-live').click();
+
+    const adminRow = page
+      .locator('[data-testid="admin-live-event-row"][data-event-id="dna-mcyfl-clinic"]')
+      .first();
+    await expect(adminRow).toBeVisible({ timeout: 10000 });
+    await adminRow.getByTestId('admin-event-edit-btn').click();
+
+    const adminForm = page.getByTestId('admin-event-form');
+    await expect(adminForm.getByTestId('admin-event-title')).toHaveValue(
+      'MCYFL & DNA Flag Updated Summer Clinic'
+    );
+    await expect(adminForm.getByTestId('admin-event-host')).toHaveValue(
+      'MCYFL Charities & DNA Flag Football'
+    );
+    await expect(adminForm.getByTestId('admin-event-cost')).toHaveValue('$70');
+    await expect(adminForm.getByTestId('admin-event-format')).toHaveValue('5v5');
+
+    await adminForm.getByTestId('admin-event-title').fill('MCYFL & DNA Flag Final Verified Clinic');
+    await adminForm.getByTestId('admin-event-grades').fill('Grades 4-12');
+    await adminForm.getByTestId('admin-event-submit-btn').click();
+
+    await expect(page.getByText(/Updated "MCYFL & DNA Flag Final Verified Clinic"/i)).toBeVisible({
+      timeout: 10000,
+    });
+
+    // Confirm Firestore doc updated in-place again with zero duplicates
+    const campsAfterAdminEdit = await listPublicFirestoreDocs('camps');
+    expect(campsAfterAdminEdit).toHaveLength(2);
+    const updatedFromAdmin = await getFirestoreDoc('camps', 'dna-mcyfl-clinic');
+    expect(updatedFromAdmin.exists).toBe(true);
+    expect(updatedFromAdmin.data.title).toBe('MCYFL & DNA Flag Final Verified Clinic');
+    expect(updatedFromAdmin.data.grades).toBe('Grades 4-12');
+
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
 });

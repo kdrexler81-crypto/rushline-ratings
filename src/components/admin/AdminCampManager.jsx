@@ -1,19 +1,30 @@
 // src/components/admin/AdminCampManager.jsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, updateDoc
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   Calendar, Sparkles, Check, X, Trash2, Pin, ExternalLink,
-  Plus, Loader2, MapPin, Zap, Flag, AlertTriangle, RefreshCw
+  Plus, Loader2, MapPin, Zap, Flag, AlertTriangle, RefreshCw, Pencil, Upload
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useColleges } from '../../hooks/useColleges';
 import { safeHttpUrl } from '../../utils/safeUrl';
-import { CATEGORY_META, inferCategorySlug, normalizeEventFormat } from '../../utils/eventsHub';
+import {
+  CATEGORY_META,
+  EVENT_DIVISION_OPTIONS,
+  EVENT_STATUS_OPTIONS,
+  inferCategorySlug,
+  normalizeEventFormat,
+  isDnaOwnedEvent,
+  eventToFormValues,
+  buildAdminEventUpdatePayload,
+} from '../../utils/eventsHub';
 
-const DIVISIONS = ['DNA Clinic', 'NCAA DI', 'NCAA DII', 'NCAA DIII', 'NAIA', 'NJCAA', 'Open / Club', 'Showcase'];
+const ALLOWED_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_MEDIA_BYTES = 2 * 1024 * 1024;
 
 const EMPTY_CLINIC = {
   title: '',
@@ -29,13 +40,18 @@ const EMPTY_CLINIC = {
   grades: 'Grades 3-12',
   cost: '',
   registrationUrl: 'https://www.dnaflagfootball.com',
+  status: 'active',
+  isVerified: true,
+  bannerUrl: '',
+  logoUrl: '',
   ogImageUrl: '',
-  isDnaFeatured: true,
+  mediaKind: 'banner',
 };
 
 export const AdminCampManager = () => {
-  const { app, db, appId, isFirebaseActive } = useApp();
+  const { app, db, storage, appId, isFirebaseActive } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
+  const formRef = useRef(null);
 
   const [activeSubTab, setActiveSubTab] = useState('pending'); // 'pending' | 'reports' | 'live'
   const [pendingEvents, setPendingEvents] = useState([]);
@@ -45,6 +61,10 @@ export const AdminCampManager = () => {
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [form, setForm] = useState(EMPTY_CLINIC);
+  const [editingEventId, setEditingEventId] = useState(null);
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaError, setMediaError] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [fixUrlDrafts, setFixUrlDrafts] = useState({});
   const [busyReportId, setBusyReportId] = useState(null);
@@ -276,43 +296,125 @@ export const AdminCampManager = () => {
     }
   };
 
-  // 6. Quick-Add / Pin DNA Clinic or Event directly to live calendar
-  const handleAddClinic = async (e) => {
+  // 6. Media upload validation + Quick-Add / Edit live event
+  const handleMediaFileChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    setMediaError('');
+    if (!file) {
+      setMediaFile(null);
+      return;
+    }
+    if (!ALLOWED_MEDIA_TYPES.has(file.type)) {
+      setMediaError('Please upload a PNG, JPEG, or WebP image.');
+      setMediaFile(null);
+      return;
+    }
+    if (file.size > MAX_MEDIA_BYTES) {
+      setMediaError('Image must be 2 MB or smaller.');
+      setMediaFile(null);
+      return;
+    }
+    setMediaFile(file);
+  };
+
+  const handleStartEdit = (camp) => {
+    if (!camp?.id) return;
+    setEditingEventId(camp.id);
+    setForm(eventToFormValues(camp));
+    setMediaFile(null);
+    setMediaError('');
+    setFormError('');
+    setActiveSubTab('live');
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingEventId(null);
+    setForm(EMPTY_CLINIC);
+    setMediaFile(null);
+    setMediaError('');
+    setFormError('');
+  };
+
+  const handleSaveEvent = async (e) => {
     e.preventDefault();
-    if (!form.title.trim() || !form.date) return;
+    setFormError('');
+    if (!form.title.trim() || !form.date) {
+      setFormError('Please enter Event Title and Start Date.');
+      return;
+    }
+    if (mediaError) {
+      setFormError(mediaError);
+      return;
+    }
+
     setSaving(true);
     try {
-      const safeReg = safeHttpUrl(form.registrationUrl.trim()) || '';
-      const safeOg = safeHttpUrl(form.ogImageUrl.trim()) || '';
-      const payload = {
-        title: form.title.trim(),
-        categorySlug: form.categorySlug,
-        host: form.host.trim() || 'DNA Flag Football',
-        date: form.date,
-        city: form.city.trim(),
-        state: form.state.trim().toUpperCase().slice(0, 2),
-        format: form.format,
-        division: form.division,
-        grades: form.grades.trim() || 'Grades 3-12',
-        cost: form.cost.trim() || 'See Link',
-        registrationUrl: safeReg,
-        status: safeReg ? 'active' : 'needs_review',
-        isDnaFeatured: Boolean(form.isDnaFeatured),
-        isRushLineVerified: Boolean(form.isDnaFeatured),
-        source: 'admin_manual',
-        createdAt: Date.now(),
-      };
-      if (form.endDate) payload.endDate = form.endDate;
-      if (form.collegeId) payload.collegeId = form.collegeId;
-      if (safeOg) payload.ogImageUrl = safeOg;
+      let uploadedMediaUrl = '';
+      if (mediaFile && storage) {
+        const ext =
+          mediaFile.type === 'image/png'
+            ? 'png'
+            : mediaFile.type === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+        const safeSlug =
+          form.title
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 32) || 'event';
+        const fileName = `${Date.now()}_${safeSlug}.${ext}`;
+        const fileRef = storageRef(storage, `event-media/${fileName}`);
+        await uploadBytes(fileRef, mediaFile, { contentType: mediaFile.type });
+        uploadedMediaUrl = await getDownloadURL(fileRef);
+      }
 
-      const createdRef = await addDoc(
-        collection(db, 'artifacts', appId, 'public', 'data', 'camps'),
-        payload
-      );
-      setForm(EMPTY_CLINIC);
-      await triggerServerRebuildHook(createdRef.id, 'admin_manual_publish');
-      setScanMsg(`Published "${payload.title}" to /events.`);
+      const { payload, error: buildError } = buildAdminEventUpdatePayload(form, {
+        uploadedMediaUrl,
+        mediaKind: form.mediaKind,
+      });
+      if (buildError) {
+        setFormError(buildError);
+        return;
+      }
+
+      if (editingEventId) {
+        await updateDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'camps', editingEventId),
+          payload
+        );
+        const savedId = editingEventId;
+        setEditingEventId(null);
+        setForm(EMPTY_CLINIC);
+        setMediaFile(null);
+        await triggerServerRebuildHook(savedId, 'admin_event_updated');
+        setScanMsg(`Updated "${payload.title}" in /events.`);
+      } else {
+        const createPayload = {
+          ...payload,
+          status:
+            payload.registrationUrl || payload.status !== 'active'
+              ? payload.status
+              : 'needs_review',
+          source: 'admin_manual',
+          createdAt: Date.now(),
+        };
+        const createdRef = await addDoc(
+          collection(db, 'artifacts', appId, 'public', 'data', 'camps'),
+          createPayload
+        );
+        setForm(EMPTY_CLINIC);
+        setMediaFile(null);
+        await triggerServerRebuildHook(createdRef.id, 'admin_manual_publish');
+        setScanMsg(`Published "${createPayload.title}" to /events.`);
+      }
+    } catch (err) {
+      console.error('Admin save event error:', err);
+      setFormError(`Could not save event: ${err?.message || 'Please try again.'}`);
     } finally {
       setSaving(false);
     }
@@ -324,6 +426,7 @@ export const AdminCampManager = () => {
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'camps', camp.id), {
       isDnaFeatured: nextVal,
       isRushLineVerified: nextVal,
+      updatedAt: Date.now(),
     });
   };
 
@@ -337,6 +440,9 @@ export const AdminCampManager = () => {
 
   const handleDeleteLive = async (id) => {
     if (!window.confirm('Remove this event from the live calendar?')) return;
+    if (editingEventId === id) {
+      handleCancelEdit();
+    }
     await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'camps', id));
   };
 
@@ -656,38 +762,72 @@ export const AdminCampManager = () => {
         </div>
       )}
 
-      {/* TAB 3: QUICK-ADD + LIVE CALENDAR EVENTS */}
+      {/* TAB 3: QUICK-ADD / EDIT + LIVE CALENDAR EVENTS */}
       {activeSubTab === 'live' && (
         <div className="space-y-6">
           <form
-            onSubmit={handleAddClinic}
-            className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4"
+            ref={formRef}
+            onSubmit={handleSaveEvent}
+            data-testid="admin-event-form"
+            className={`bg-white border rounded-2xl p-6 shadow-xs space-y-4 ${
+              editingEventId ? 'border-[#007A99] ring-2 ring-[#00E5FF]/25' : 'border-slate-200'
+            }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                <Zap size={15} className="text-[#007A99]" /> Quick-Add &amp; Pin Event / Clinic
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                  {editingEventId ? (
+                    <>
+                      <Pencil size={15} className="text-[#007A99]" /> Edit Live Event
+                    </>
+                  ) : (
+                    <>
+                      <Zap size={15} className="text-[#007A99]" /> Quick-Add &amp; Pin Event / Clinic
+                    </>
+                  )}
+                </h3>
+                {editingEventId && (
+                  <button
+                    type="button"
+                    data-testid="admin-event-cancel-edit-btn"
+                    onClick={handleCancelEdit}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1"
+                  >
+                    <X size={12} /> Cancel Edit
+                  </button>
+                )}
+              </div>
+
               <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={form.isDnaFeatured}
-                  onChange={(e) => setForm({ ...form, isDnaFeatured: e.target.checked })}
+                  data-testid="admin-event-verified"
+                  checked={Boolean(form.isVerified)}
+                  onChange={(e) => setForm({ ...form, isVerified: e.target.checked })}
                   className="rounded border-slate-300 text-[#007A99]"
                 />
                 Pin &amp; Mark RushLine Verified
               </label>
             </div>
 
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                {formError}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
                 required
+                data-testid="admin-event-title"
                 placeholder="Event / Clinic Title *"
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
                 className="sm:col-span-2 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
               />
               <select
+                data-testid="admin-event-category"
                 value={form.categorySlug}
                 onChange={(e) => setForm({ ...form, categorySlug: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
@@ -697,6 +837,7 @@ export const AdminCampManager = () => {
                 <option value="tournament">Tournament</option>
               </select>
               <select
+                data-testid="admin-event-format"
                 value={form.format}
                 onChange={(e) => setForm({ ...form, format: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
@@ -709,32 +850,59 @@ export const AdminCampManager = () => {
               <input
                 type="date"
                 required
+                aria-label="Start date"
+                data-testid="admin-event-date"
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
               />
+              <input
+                type="date"
+                aria-label="End date (optional)"
+                data-testid="admin-event-end-date"
+                value={form.endDate}
+                onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+              />
               <select
+                data-testid="admin-event-division"
                 value={form.division}
                 onChange={(e) => setForm({ ...form, division: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
               >
-                {DIVISIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
+                {Array.from(new Set([...EVENT_DIVISION_OPTIONS, form.division].filter(Boolean))).map(
+                  (d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  )
+                )}
+              </select>
+              <select
+                data-testid="admin-event-status"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+              >
+                {EVENT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
+
               <input
                 type="text"
-                placeholder="Host (e.g., DNA Flag Football)"
+                data-testid="admin-event-host"
+                placeholder="Organizer / Host (e.g., DNA Flag Football)"
                 value={form.host}
                 onChange={(e) => setForm({ ...form, host: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                className="sm:col-span-2 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
               />
               <select
                 value={form.collegeId}
                 onChange={(e) => setForm({ ...form, collegeId: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+                className="sm:col-span-2 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
               >
                 <option value="">Link College (Optional)</option>
                 {sortedColleges.map((c) => (
@@ -746,6 +914,7 @@ export const AdminCampManager = () => {
 
               <input
                 type="text"
+                data-testid="admin-event-city"
                 placeholder="City (e.g., Succasunna)"
                 value={form.city}
                 onChange={(e) => setForm({ ...form, city: e.target.value })}
@@ -754,6 +923,7 @@ export const AdminCampManager = () => {
               <input
                 type="text"
                 maxLength={2}
+                data-testid="admin-event-state"
                 placeholder="State (NJ)"
                 value={form.state}
                 onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })}
@@ -761,14 +931,16 @@ export const AdminCampManager = () => {
               />
               <input
                 type="text"
-                placeholder="Cost (e.g., $65)"
+                data-testid="admin-event-cost"
+                placeholder="Price / Cost (e.g., $65)"
                 value={form.cost}
                 onChange={(e) => setForm({ ...form, cost: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
               />
               <input
                 type="text"
-                placeholder="Grades (e.g., Grades 3-12)"
+                data-testid="admin-event-grades"
+                placeholder="Ages / Grades (e.g., Grades 3-12)"
                 value={form.grades}
                 onChange={(e) => setForm({ ...form, grades: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
@@ -776,6 +948,7 @@ export const AdminCampManager = () => {
 
               <input
                 type="url"
+                data-testid="admin-event-registration-url"
                 placeholder="Registration URL (https://...)"
                 value={form.registrationUrl}
                 onChange={(e) => setForm({ ...form, registrationUrl: e.target.value })}
@@ -783,19 +956,80 @@ export const AdminCampManager = () => {
               />
               <input
                 type="url"
+                data-testid="admin-event-banner-url"
+                placeholder="Optional 16:9 Banner URL (https://...)"
+                value={form.bannerUrl}
+                onChange={(e) => setForm({ ...form, bannerUrl: e.target.value })}
+                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+              />
+              <input
+                type="url"
+                data-testid="admin-event-logo-url"
+                placeholder="Optional Logo URL (https://...)"
+                value={form.logoUrl}
+                onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+              />
+
+              <input
+                type="url"
                 placeholder="Optional OG Image URL (https://...)"
                 value={form.ogImageUrl}
                 onChange={(e) => setForm({ ...form, ogImageUrl: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                className="sm:col-span-2 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
               />
+
+              <div className="flex flex-wrap items-center gap-2 border border-slate-200 rounded-xl px-3 py-1.5 bg-slate-50">
+                <div className="inline-flex bg-white p-0.5 rounded-md border border-slate-200 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, mediaKind: 'banner' })}
+                    className={`px-2 py-1 rounded ${
+                      form.mediaKind === 'banner' ? 'bg-[#0A192F] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Banner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, mediaKind: 'logo' })}
+                    className={`px-2 py-1 rounded ${
+                      form.mediaKind === 'logo' ? 'bg-[#0A192F] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Logo
+                  </button>
+                </div>
+                <label className="cursor-pointer inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0A192F] hover:text-[#007A99] truncate">
+                  <Upload size={12} className="text-[#007A99] shrink-0" />
+                  <span className="truncate">{mediaFile ? mediaFile.name : 'Upload Image'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleMediaFileChange}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-slate-900 hover:bg-[#132F4C] text-white rounded-xl px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                data-testid="admin-event-submit-btn"
+                className="bg-[#0A192F] hover:bg-[#132F4C] text-white rounded-xl px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
               >
-                <Plus size={14} /> {saving ? 'Publishing...' : 'Publish Live'}
+                {editingEventId ? (
+                  <>
+                    <Check size={14} /> {saving ? 'Saving...' : 'Save Changes'}
+                  </>
+                ) : (
+                  <>
+                    <Plus size={14} /> {saving ? 'Publishing...' : 'Publish Live'}
+                  </>
+                )}
               </button>
             </div>
+            {mediaError && <p className="text-[11px] font-semibold text-rose-600">{mediaError}</p>}
           </form>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
@@ -809,68 +1043,101 @@ export const AdminCampManager = () => {
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {liveCamps.map((camp) => (
-                  <div
-                    key={camp.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {camp.isDnaFeatured && (
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-[#007A99] text-[10px] font-extrabold uppercase">
-                            RushLine Verified
+                {liveCamps.map((camp) => {
+                  const isEditingThis = editingEventId === camp.id;
+                  const dnaOwned = isDnaOwnedEvent(camp);
+                  return (
+                    <div
+                      key={camp.id}
+                      data-testid="admin-live-event-row"
+                      data-event-id={camp.id}
+                      className={`py-3 px-2 -mx-2 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                        isEditingThis ? 'bg-sky-50/70' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(camp.isDnaFeatured || camp.isRushLineVerified) && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-[#007A99] text-[10px] font-extrabold uppercase">
+                              RushLine Verified
+                            </span>
+                          )}
+                          {dnaOwned && (
+                            <span className="px-2 py-0.5 rounded bg-[#0A192F] text-[#00E5FF] text-[10px] font-extrabold uppercase">
+                              {camp.division === 'DNA Clinic' ? 'DNA Clinic' : 'DNA Flag'}
+                            </span>
+                          )}
+                          {camp.status === 'needs_review' && (
+                            <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold uppercase">
+                              Needs Review
+                            </span>
+                          )}
+                          {camp.status === 'archived' && (
+                            <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-extrabold uppercase">
+                              Archived
+                            </span>
+                          )}
+                          <span className="text-xs font-bold font-metric text-slate-500">{camp.date}</span>
+                          <span className="text-xs text-slate-400">•</span>
+                          <span className="text-xs font-semibold text-slate-600">{camp.state}</span>
+                          <span className="text-xs text-slate-400">•</span>
+                          <span className="text-xs font-metric font-semibold text-slate-500">
+                            {normalizeEventFormat(camp)}
                           </span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900 mt-0.5 break-words">{camp.title}</p>
+                        {camp.host && (
+                          <p className="text-xs text-slate-500 truncate">{camp.host}</p>
                         )}
-                        {camp.status === 'needs_review' && (
-                          <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold uppercase">
-                            Needs Review
-                          </span>
-                        )}
-                        <span className="text-xs font-bold font-metric text-slate-500">{camp.date}</span>
-                        <span className="text-xs text-slate-400">•</span>
-                        <span className="text-xs font-semibold text-slate-600">{camp.state}</span>
-                        <span className="text-xs text-slate-400">•</span>
-                        <span className="text-xs font-metric font-semibold text-slate-500">
-                          {normalizeEventFormat(camp)}
-                        </span>
                       </div>
-                      <p className="text-sm font-bold text-slate-900 mt-0.5 break-words">{camp.title}</p>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleNeedsReview(camp)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border ${
-                          camp.status === 'needs_review'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
-                      >
-                        {camp.status === 'needs_review' ? 'Mark Active' : 'Flag Link'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePin(camp)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 border ${
-                          camp.isDnaFeatured
-                            ? 'bg-slate-100 text-[#007A99] border-[#B8C4D0]'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Pin size={12} /> {camp.isDnaFeatured ? 'Unpin' : 'Pin'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLive(camp.id)}
-                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                        title="Delete event"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="admin-event-edit-btn"
+                          onClick={() => handleStartEdit(camp)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 border transition-colors ${
+                            isEditingThis
+                              ? 'bg-[#0A192F] text-white border-[#0A192F]'
+                              : 'bg-white text-[#0A192F] border-slate-300 hover:bg-[#0A192F] hover:text-white hover:border-[#0A192F]'
+                          }`}
+                        >
+                          <Pencil size={12} /> {isEditingThis ? 'Editing' : 'Edit'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleNeedsReview(camp)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border ${
+                            camp.status === 'needs_review'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {camp.status === 'needs_review' ? 'Mark Active' : 'Flag Link'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePin(camp)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 border ${
+                            camp.isDnaFeatured
+                              ? 'bg-slate-100 text-[#007A99] border-[#B8C4D0]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <Pin size={12} /> {camp.isDnaFeatured ? 'Unpin' : 'Pin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLive(camp.id)}
+                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          title="Delete event"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

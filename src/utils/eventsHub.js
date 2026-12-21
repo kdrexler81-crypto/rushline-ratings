@@ -59,6 +59,23 @@ export const FORMAT_FILTER_OPTIONS = [
   { value: '7v7', label: '7v7' },
 ];
 
+export const EVENT_DIVISION_OPTIONS = [
+  'DNA Clinic',
+  'NCAA DI',
+  'NCAA DII',
+  'NCAA DIII',
+  'NAIA',
+  'NJCAA',
+  'Open / Club',
+  'Showcase',
+];
+
+export const EVENT_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'needs_review', label: 'Needs Review (Link Updating)' },
+  { value: 'archived', label: 'Archived (Hidden)' },
+];
+
 const COLLEGIATE_PALETTE = [
   '#0A192F',
   '#132F4C',
@@ -127,6 +144,123 @@ export function normalizeEventFormat(event = {}) {
 
 export function isEventRushLineVerified(event = {}) {
   return Boolean(event.isRushLineVerified === true || event.isDnaFeatured === true);
+}
+
+/**
+ * Returns true for DNA Clinic / DNA Flag-owned events (featured/verified clinics,
+ * admin-created events, or events hosted/titled by DNA Flag / DNA Athletics / RushLine).
+ */
+export function isDnaOwnedEvent(event = {}) {
+  if (!event || typeof event !== 'object') return false;
+  if (event.isDnaFeatured === true || event.isRushLineVerified === true) return true;
+  if (String(event.source || '').trim().toLowerCase() === 'admin_manual') return true;
+  const hay = `${event.title || ''} ${event.host || ''} ${event.division || ''} ${
+    event.category || ''
+  }`.toLowerCase();
+  return /\b(dna clinic|dna flag|dna athletics|rushline)\b/.test(hay);
+}
+
+/**
+ * Converts a Firestore event record into pre-populated form values for Admin editing.
+ */
+export function eventToFormValues(event = {}) {
+  const statusRaw = String(event.status || '').trim().toLowerCase();
+  const status =
+    statusRaw === 'needs_review' || statusRaw === 'archived' ? statusRaw : 'active';
+  const bannerUrl = String(event.bannerUrl || event.uploadedBannerUrl || '').trim();
+  const logoUrl = String(event.logoUrl || event.uploadedLogoUrl || '').trim();
+  const ogImageUrl = String(event.ogImageUrl || '').trim();
+
+  return {
+    title: String(event.title || '').trim(),
+    categorySlug: inferCategorySlug(event),
+    host: String(event.host || '').trim(),
+    collegeId: String(event.collegeId || '').trim(),
+    date: String(event.date || '').trim(),
+    endDate: String(event.endDate || '').trim(),
+    city: String(event.city || '').trim(),
+    state: String(event.state || '').trim().toUpperCase().slice(0, 2),
+    format: normalizeEventFormat(event),
+    division: String(event.division || 'DNA Clinic').trim() || 'DNA Clinic',
+    grades: String(event.grades || 'Grades 3-12').trim(),
+    cost: String(event.cost || '').trim(),
+    registrationUrl: String(event.registrationUrl || '').trim(),
+    status,
+    isVerified: isEventRushLineVerified(event),
+    bannerUrl,
+    logoUrl,
+    ogImageUrl,
+    mediaKind: logoUrl && !bannerUrl ? 'logo' : 'banner',
+    contactEmail: '',
+  };
+}
+
+/**
+ * Builds the sanitized Firestore update payload for an existing event document.
+ * Explicitly clears emptied optional fields so `updateDoc` updates the doc in-place cleanly.
+ */
+export function buildAdminEventUpdatePayload(
+  form = {},
+  { uploadedMediaUrl = '', mediaKind = 'banner' } = {}
+) {
+  const rawRegUrl = String(form.registrationUrl || '').trim();
+  const safeRegUrl = rawRegUrl ? safeHttpUrl(rawRegUrl) : '';
+  if (rawRegUrl && !safeRegUrl) {
+    return { error: 'Please enter a valid https:// Registration URL.' };
+  }
+
+  const rawBanner = String(form.bannerUrl || '').trim();
+  const rawLogo = String(form.logoUrl || '').trim();
+  const rawOg = String(form.ogImageUrl || '').trim();
+
+  const safeBanner = rawBanner ? safeHttpUrl(rawBanner) : '';
+  const safeLogo = rawLogo ? safeHttpUrl(rawLogo) : '';
+  const safeOg = rawOg ? safeHttpUrl(rawOg) : '';
+
+  if (rawBanner && !safeBanner) {
+    return { error: 'Please enter a valid https:// Banner Image URL.' };
+  }
+  if (rawLogo && !safeLogo) {
+    return { error: 'Please enter a valid https:// Logo Image URL.' };
+  }
+  if (rawOg && !safeOg) {
+    return { error: 'Please enter a valid https:// OG Preview Image URL.' };
+  }
+
+  const finalBannerUrl =
+    uploadedMediaUrl && mediaKind === 'banner' ? uploadedMediaUrl : safeBanner;
+  const finalLogoUrl =
+    uploadedMediaUrl && mediaKind === 'logo' ? uploadedMediaUrl : safeLogo;
+
+  const statusRaw = String(form.status || 'active').trim().toLowerCase();
+  const normalizedStatus =
+    statusRaw === 'needs_review' || statusRaw === 'archived' ? statusRaw : 'active';
+  const verified = Boolean(form.isVerified);
+
+  return {
+    payload: {
+      title: String(form.title || '').trim().slice(0, 200),
+      categorySlug: inferCategorySlug({ categorySlug: form.categorySlug }),
+      host: (String(form.host || '').trim() || 'DNA Flag Football').slice(0, 200),
+      collegeId: String(form.collegeId || '').trim().slice(0, 128),
+      date: String(form.date || '').trim().slice(0, 30),
+      endDate: String(form.endDate || '').trim().slice(0, 30),
+      city: String(form.city || '').trim().slice(0, 100),
+      state: String(form.state || '').trim().toUpperCase().slice(0, 2),
+      format: normalizeEventFormat({ format: form.format }),
+      division: (String(form.division || '').trim() || 'DNA Clinic').slice(0, 50),
+      grades: (String(form.grades || '').trim() || 'Grades 3-12').slice(0, 100),
+      cost: (String(form.cost || '').trim() || 'See Link').slice(0, 100),
+      registrationUrl: (safeRegUrl || '').slice(0, 500),
+      status: normalizedStatus,
+      isDnaFeatured: verified,
+      isRushLineVerified: verified,
+      bannerUrl: (finalBannerUrl || '').slice(0, 1000),
+      logoUrl: (finalLogoUrl || '').slice(0, 1000),
+      ogImageUrl: (safeOg || '').slice(0, 1000),
+      updatedAt: Date.now(),
+    },
+  };
 }
 
 export function isEventRegistrationHealthy(event = {}) {

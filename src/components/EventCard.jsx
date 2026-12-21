@@ -16,6 +16,7 @@ import {
   Flag,
   Check,
   AlertTriangle,
+  Pencil,
 } from 'lucide-react';
 import { CollegeLogo } from './CollegeLogo';
 import { safeHttpUrl } from '../utils/safeUrl';
@@ -33,6 +34,7 @@ export const EventCard = ({
   onReportBrokenLink,
   reported = false,
   reporting = false,
+  onEdit,
 }) => {
   const visual = useMemo(() => resolveEventVisualTier(event, colleges), [event, colleges]);
   const [imageFailed, setImageFailed] = useState(false);
@@ -100,8 +102,8 @@ export const EventCard = ({
       className="w-full max-w-full rounded-2xl bg-white text-slate-900 border border-slate-200 hover:border-[#007A99]/60 hover:shadow-md shadow-xs overflow-hidden flex flex-col justify-between transition-all"
     >
       <div>
-        {/* 3-TIER VISUAL HEADER (16:9 proportion) */}
-        <div className="relative w-full aspect-[16/9] overflow-hidden bg-[#0A192F]">
+        {/* 3-TIER VISUAL HEADER (16:9 proportion with safe minimum height for wrapped titles) */}
+        <div className="relative w-full aspect-[16/9] min-h-[196px] overflow-hidden bg-[#0A192F]">
           {effectiveTier === 'tier1' && effectiveMode === 'uploaded_banner' && visual.bannerUrl ? (
             <>
               <img
@@ -117,7 +119,9 @@ export const EventCard = ({
           ) : effectiveTier === 'tier1' &&
             (effectiveMode === 'college_brand' || effectiveMode === 'uploaded_logo') ? (
             <div
-              className="w-full h-full relative flex flex-col items-center justify-center px-5 pt-7 pb-4 text-center"
+              className={`w-full h-full min-h-[196px] relative flex flex-col items-center justify-center px-5 pt-7 ${
+                verified ? 'pb-10' : 'pb-4'
+              } text-center`}
               style={{
                 background: `linear-gradient(135deg, ${visual.primaryColor} 0%, #0A192F 100%)`,
               }}
@@ -166,7 +170,7 @@ export const EventCard = ({
           ) : (
             /* TIER 3: Programmatic Midnight-Navy / Electric-Cyan CSS Header color-coded by categorySlug */
             <div
-              className="w-full h-full relative flex flex-col justify-end p-4"
+              className="w-full h-full min-h-[196px] relative flex flex-col justify-end px-4 pt-16 pb-3.5"
               style={{ background: visual.categoryMeta.tier3Gradient }}
             >
               {/* Subtle architectural yard-line accent */}
@@ -183,28 +187,45 @@ export const EventCard = ({
               />
               {renderDateAndTagsOverlay()}
 
-              <div className="relative z-10 mt-auto pt-10 min-w-0">
+              <div
+                data-testid="event-tier3-overlay"
+                className="relative z-10 mt-auto flex flex-col items-start gap-1.5 min-w-0 max-w-full"
+              >
                 <span
-                  className="inline-block text-[10px] font-extrabold uppercase tracking-[0.16em]"
+                  data-testid="event-tier3-category"
+                  className="inline-block text-[10px] font-extrabold uppercase tracking-[0.16em] leading-tight"
                   style={{ color: visual.categoryMeta.tier3Accent }}
                 >
                   {visual.categoryMeta.tier3Badge}
                 </span>
-                <p className="text-sm font-extrabold uppercase tracking-tight text-white truncate mt-0.5 font-display">
+                <p
+                  data-testid="event-tier3-host"
+                  className="text-sm font-extrabold uppercase tracking-tight text-white leading-snug line-clamp-2 break-words max-w-full font-display"
+                >
                   {event.host || 'Girls Flag Football Event'}
                 </p>
+                {verified && (
+                  <span
+                    data-testid="event-verified-badge"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
+                  >
+                    RushLine Verified
+                  </span>
+                )}
               </div>
             </div>
           )}
 
-          {/* Bottom-left RushLine Verified ribbon on header if verified */}
-          {verified && (
-            <span
-              data-testid="event-verified-badge"
-              className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
-            >
-              RushLine Verified
-            </span>
+          {/* Bottom-left RushLine Verified ribbon on Tier 1 / Tier 2 headers */}
+          {verified && effectiveTier !== 'tier3' && (
+            <div className="absolute bottom-2.5 left-3 right-3 z-10 flex flex-col items-start gap-1.5 min-w-0 pointer-events-none">
+              <span
+                data-testid="event-verified-badge"
+                className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
+              >
+                RushLine Verified
+              </span>
+            </div>
           )}
         </div>
 
@@ -287,29 +308,44 @@ export const EventCard = ({
           </button>
         )}
 
-        {onReportBrokenLink && safeRegUrl && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              disabled={reported || reporting}
-              onClick={() => onReportBrokenLink(event)}
-              data-testid="report-broken-link-btn"
-              className={`text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
-                reported
-                  ? 'text-emerald-700 cursor-default'
-                  : 'text-slate-400 hover:text-rose-600'
-              }`}
-            >
-              {reported ? (
-                <>
-                  <Check size={12} /> Link Reported for Review
-                </>
-              ) : (
-                <>
-                  <Flag size={11} /> {reporting ? 'Reporting...' : 'Report Broken Link'}
-                </>
-              )}
-            </button>
+        {(onEdit || (onReportBrokenLink && safeRegUrl)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            {onEdit ? (
+              <button
+                type="button"
+                onClick={() => onEdit(event)}
+                data-testid="event-edit-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200 hover:border-[#0A192F] text-[11px] font-extrabold uppercase tracking-wider transition-colors"
+              >
+                <Pencil size={12} /> Edit Event
+              </button>
+            ) : (
+              <span />
+            )}
+
+            {onReportBrokenLink && safeRegUrl && (
+              <button
+                type="button"
+                disabled={reported || reporting}
+                onClick={() => onReportBrokenLink(event)}
+                data-testid="report-broken-link-btn"
+                className={`text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                  reported
+                    ? 'text-emerald-700 cursor-default'
+                    : 'text-slate-400 hover:text-rose-600'
+                }`}
+              >
+                {reported ? (
+                  <>
+                    <Check size={12} /> Link Reported for Review
+                  </>
+                ) : (
+                  <>
+                    <Flag size={11} /> {reporting ? 'Reporting...' : 'Report Broken Link'}
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -3,7 +3,8 @@
 // with 3-Tier EventCard visuals, broken-link reporting, and free event/tournament intake.
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, query, orderBy, onSnapshot, addDoc } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, addDoc, doc, updateDoc } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   Calendar,
@@ -25,15 +26,20 @@ import {
   EVENT_REGIONS,
   DATE_RANGE_OPTIONS,
   FORMAT_FILTER_OPTIONS,
+  EVENT_DIVISION_OPTIONS,
+  EVENT_STATUS_OPTIONS,
   getRegionForState,
   matchesDateRange,
   normalizeEventRecord,
+  isDnaOwnedEvent,
+  eventToFormValues,
+  buildAdminEventUpdatePayload,
 } from '../utils/eventsHub';
 
 const ALLOWED_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_MEDIA_BYTES = 2 * 1024 * 1024; // 2MB hard cap matching storage.rules
 
-const DIVISION_OPTIONS = [
+const PUBLIC_DIVISION_OPTIONS = [
   'NCAA DI',
   'NCAA DII',
   'NCAA DIII',
@@ -57,6 +63,11 @@ const EMPTY_FORM = {
   grades: 'Grades 9-12',
   cost: '',
   registrationUrl: '',
+  status: 'active',
+  isVerified: false,
+  bannerUrl: '',
+  logoUrl: '',
+  ogImageUrl: '',
   contactEmail: '',
   mediaKind: 'banner', // 'banner' | 'logo'
 };
@@ -64,8 +75,9 @@ const EMPTY_FORM = {
 export const CampCalendar = () => {
   usePageMeta(getSeoForPath('/events'));
 
-  const { db, storage, appId, isFirebaseActive } = useApp();
+  const { app, db, storage, appId, isFirebaseActive, authRole } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
+  const isAdmin = authRole === 'admin';
 
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -82,9 +94,11 @@ export const CampCalendar = () => {
   const [reportingIds, setReportingIds] = useState({});
   const [reportedIds, setReportedIds] = useState({});
   const [reportBanner, setReportBanner] = useState('');
+  const [adminEditBanner, setAdminEditBanner] = useState('');
 
-  // Submit Event / Tournament Modal state
+  // Submit / Admin-Edit Event Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaError, setMediaError] = useState('');
@@ -130,12 +144,13 @@ export const CampCalendar = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isModalOpen]);
 
-  // 2. Auto-hide past events & sort (RushLine Verified pinned first, then soonest date)
+  // 2. Auto-hide past & archived events & sort (RushLine Verified pinned first, then soonest date)
   const todayStr = new Date().toISOString().split('T')[0];
 
   const upcomingEvents = useMemo(() => {
     return events
       .filter((ev) => {
+        if (String(ev.status || '').trim().toLowerCase() === 'archived') return false;
         const cutoff = ev.endDate || ev.date;
         return !cutoff || cutoff >= todayStr;
       })
@@ -250,18 +265,40 @@ export const CampCalendar = () => {
     setMediaFile(file);
   };
 
-  // 5. Submit new Event / Tournament to pendingEvents queue (with optional event-media/ Storage upload)
+  // 5. Open Submit or Admin-Edit Modal
+  const openSubmitModal = () => {
+    setEditingEvent(null);
+    setForm(EMPTY_FORM);
+    setSubmittedOk(false);
+    setFormError('');
+    setMediaError('');
+    setMediaFile(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (ev) => {
+    if (!isAdmin || !ev?.id) return;
+    setEditingEvent(ev);
+    setForm(eventToFormValues(ev));
+    setSubmittedOk(false);
+    setFormError('');
+    setMediaError('');
+    setMediaFile(null);
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingEvent(null);
+  };
+
+  // 6. Submit new Event / Tournament (pendingEvents) OR Admin in-place update (camps/{id})
   const handleSubmitEvent = async (e) => {
     e.preventDefault();
     setFormError('');
 
-    const cleanRegUrl = safeHttpUrl(form.registrationUrl.trim());
-    if (!form.title.trim() || !form.host.trim() || !form.date || !cleanRegUrl) {
-      setFormError(
-        'Please enter Event Title, Host/Organization, Date, and a valid https:// Registration URL.'
-      );
-      return;
-    }
+    const isEditMode = Boolean(editingEvent && isAdmin);
+
     if (mediaError) {
       setFormError(mediaError);
       return;
@@ -269,6 +306,21 @@ export const CampCalendar = () => {
     if (!db || !isFirebaseActive) {
       setFormError('Submission is temporarily unavailable offline.');
       return;
+    }
+
+    if (isEditMode) {
+      if (!form.title.trim() || !form.host.trim() || !form.date) {
+        setFormError('Please enter Event Title, Host/Organization, and Start Date.');
+        return;
+      }
+    } else {
+      const cleanRegUrl = safeHttpUrl(form.registrationUrl.trim());
+      if (!form.title.trim() || !form.host.trim() || !form.date || !cleanRegUrl) {
+        setFormError(
+          'Please enter Event Title, Host/Organization, Date, and a valid https:// Registration URL.'
+        );
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -293,6 +345,40 @@ export const CampCalendar = () => {
         uploadedMediaUrl = await getDownloadURL(fileRef);
       }
 
+      if (isEditMode) {
+        const { payload, error: buildError } = buildAdminEventUpdatePayload(form, {
+          uploadedMediaUrl,
+          mediaKind: form.mediaKind,
+        });
+        if (buildError) {
+          setFormError(buildError);
+          setSubmitting(false);
+          return;
+        }
+
+        await updateDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'camps', editingEvent.id),
+          payload
+        );
+
+        if (app) {
+          try {
+            const hookFn = httpsCallable(getFunctions(app), 'adminTriggerEventDeployHook');
+            await hookFn({ appId, eventId: editingEvent.id, reason: 'admin_event_updated' });
+          } catch (hookErr) {
+            console.warn('Deploy hook skipped or unavailable:', hookErr?.message || hookErr);
+          }
+        }
+
+        setAdminEditBanner(`Saved changes to "${payload.title}".`);
+        setEditingEvent(null);
+        setForm(EMPTY_FORM);
+        setMediaFile(null);
+        setIsModalOpen(false);
+        return;
+      }
+
+      const cleanRegUrl = safeHttpUrl(form.registrationUrl.trim());
       const payload = {
         title: form.title.trim().slice(0, 200),
         categorySlug: form.categorySlug,
@@ -328,8 +414,12 @@ export const CampCalendar = () => {
       setForm(EMPTY_FORM);
       setMediaFile(null);
     } catch (err) {
-      console.error('Submit event error:', err);
-      setFormError('Could not submit event right now. Please try again.');
+      console.error(isEditMode ? 'Update event error:' : 'Submit event error:', err);
+      setFormError(
+        isEditMode
+          ? 'Could not save event changes. Please verify your admin session and try again.'
+          : 'Could not submit event right now. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -372,13 +462,7 @@ export const CampCalendar = () => {
           <button
             type="button"
             data-testid="submit-event-open-btn"
-            onClick={() => {
-              setSubmittedOk(false);
-              setFormError('');
-              setMediaError('');
-              setMediaFile(null);
-              setIsModalOpen(true);
-            }}
+            onClick={openSubmitModal}
             className="self-start lg:self-auto min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm transition-colors"
           >
             <Plus size={15} /> Submit an Event / Tournament
@@ -523,6 +607,23 @@ export const CampCalendar = () => {
           )}
         </div>
 
+        {adminEditBanner && (
+          <div
+            data-testid="admin-event-saved-banner"
+            className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2"
+          >
+            <span>{adminEditBanner}</span>
+            <button
+              type="button"
+              onClick={() => setAdminEditBanner('')}
+              className="text-emerald-700 hover:text-emerald-950"
+              aria-label="Dismiss save confirmation"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {reportBanner && (
           <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
             {reportBanner}
@@ -562,21 +663,22 @@ export const CampCalendar = () => {
                 onReportBrokenLink={handleReportBrokenLink}
                 reported={Boolean(reportedIds[ev.id])}
                 reporting={Boolean(reportingIds[ev.id])}
+                onEdit={isAdmin && isDnaOwnedEvent(ev) ? openEditModal : undefined}
               />
             ))}
           </div>
         )}
       </div>
 
-      {/* SUBMIT AN EVENT / TOURNAMENT MODAL */}
+      {/* SUBMIT OR ADMIN-EDIT EVENT MODAL */}
       {isModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Submit an Event or Tournament"
+          aria-label={editingEvent ? 'Edit Event' : 'Submit an Event or Tournament'}
           data-testid="submit-event-modal"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsModalOpen(false);
+            if (e.target === e.currentTarget) closeModal();
           }}
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
@@ -584,16 +686,18 @@ export const CampCalendar = () => {
             <div className="flex items-center justify-between mb-5">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#007A99]">
-                  Free For College Staffs &amp; Directors
+                  {editingEvent
+                    ? 'Admin Event Editor'
+                    : 'Free For College Staffs & Directors'}
                 </span>
                 <h2 className="text-2xl font-extrabold text-[#0A192F] font-display uppercase tracking-tight">
-                  Submit an Event / Tournament
+                  {editingEvent ? 'Edit Event' : 'Submit an Event / Tournament'}
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close submission modal"
+                onClick={closeModal}
+                aria-label="Close event modal"
                 className="p-2 rounded-full hover:bg-slate-100 text-slate-500"
               >
                 <X size={18} />
@@ -611,7 +715,7 @@ export const CampCalendar = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
                   className="mt-2 px-6 py-2.5 rounded-xl bg-[#0A192F] text-white text-xs font-bold uppercase tracking-wider"
                 >
                   Done
@@ -633,6 +737,7 @@ export const CampCalendar = () => {
                     type="text"
                     required
                     maxLength={200}
+                    data-testid="event-modal-title"
                     placeholder="e.g., Spring Women's Flag Football Prospect Day or East Coast 7v7 Classic"
                     value={form.title}
                     onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -646,6 +751,7 @@ export const CampCalendar = () => {
                       Category *
                     </label>
                     <select
+                      data-testid="event-modal-category"
                       value={form.categorySlug}
                       onChange={(e) => setForm({ ...form, categorySlug: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
@@ -660,6 +766,7 @@ export const CampCalendar = () => {
                       Format *
                     </label>
                     <select
+                      data-testid="event-modal-format"
                       value={form.format}
                       onChange={(e) => setForm({ ...form, format: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
@@ -680,6 +787,7 @@ export const CampCalendar = () => {
                       type="text"
                       required
                       maxLength={200}
+                      data-testid="event-modal-host"
                       placeholder="e.g., Keiser University"
                       value={form.host}
                       onChange={(e) => setForm({ ...form, host: e.target.value })}
@@ -723,6 +831,7 @@ export const CampCalendar = () => {
                     <input
                       type="date"
                       required
+                      data-testid="event-modal-date"
                       value={form.date}
                       onChange={(e) => setForm({ ...form, date: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
@@ -734,6 +843,7 @@ export const CampCalendar = () => {
                     </label>
                     <input
                       type="date"
+                      data-testid="event-modal-end-date"
                       value={form.endDate}
                       onChange={(e) => setForm({ ...form, endDate: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
@@ -744,11 +854,15 @@ export const CampCalendar = () => {
                       Division
                     </label>
                     <select
+                      data-testid="event-modal-division"
                       value={form.division}
                       onChange={(e) => setForm({ ...form, division: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
                     >
-                      {DIVISION_OPTIONS.map((d) => (
+                      {(editingEvent
+                        ? Array.from(new Set([...EVENT_DIVISION_OPTIONS, form.division].filter(Boolean)))
+                        : PUBLIC_DIVISION_OPTIONS
+                      ).map((d) => (
                         <option key={d} value={d}>
                           {d}
                         </option>
@@ -765,6 +879,7 @@ export const CampCalendar = () => {
                     <input
                       type="text"
                       maxLength={100}
+                      data-testid="event-modal-city"
                       placeholder="e.g., Tampa"
                       value={form.city}
                       onChange={(e) => setForm({ ...form, city: e.target.value })}
@@ -778,6 +893,7 @@ export const CampCalendar = () => {
                     <input
                       type="text"
                       maxLength={2}
+                      data-testid="event-modal-state"
                       placeholder="FL"
                       value={form.state}
                       onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })}
@@ -786,11 +902,12 @@ export const CampCalendar = () => {
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      Cost
+                      Price / Cost
                     </label>
                     <input
                       type="text"
                       maxLength={100}
+                      data-testid="event-modal-cost"
                       placeholder="e.g., $75 or Free"
                       value={form.cost}
                       onChange={(e) => setForm({ ...form, cost: e.target.value })}
@@ -807,35 +924,58 @@ export const CampCalendar = () => {
                     <input
                       type="text"
                       maxLength={100}
+                      data-testid="event-modal-grades"
                       placeholder="e.g., Grades 9-12"
                       value={form.grades}
                       onChange={(e) => setForm({ ...form, grades: e.target.value })}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                      Director / Coach Email (Private)
-                    </label>
-                    <input
-                      type="email"
-                      maxLength={254}
-                      placeholder="director@organization.com"
-                      value={form.contactEmail}
-                      onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
-                    />
-                  </div>
+
+                  {editingEvent ? (
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                        Status
+                      </label>
+                      <select
+                        data-testid="event-modal-status"
+                        value={form.status}
+                        onChange={(e) => setForm({ ...form, status: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#007A99]"
+                      >
+                        {EVENT_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                        Director / Coach Email (Private)
+                      </label>
+                      <input
+                        type="email"
+                        maxLength={254}
+                        placeholder="director@organization.com"
+                        value={form.contactEmail}
+                        onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                    Registration URL *
+                    {editingEvent ? 'Registration URL' : 'Registration URL *'}
                   </label>
                   <input
                     type="url"
-                    required
+                    required={!editingEvent}
                     maxLength={500}
+                    data-testid="event-modal-registration-url"
                     placeholder="https://..."
                     value={form.registrationUrl}
                     onChange={(e) => setForm({ ...form, registrationUrl: e.target.value })}
@@ -843,11 +983,59 @@ export const CampCalendar = () => {
                   />
                 </div>
 
+                {editingEvent && (
+                  <>
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="event-modal-verified"
+                        checked={Boolean(form.isVerified)}
+                        onChange={(e) => setForm({ ...form, isVerified: e.target.checked })}
+                        className="rounded border-slate-300 text-[#007A99]"
+                      />
+                      RushLine Verified &amp; Featured (Pinned to Top of /events)
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                          16:9 Banner URL (Optional)
+                        </label>
+                        <input
+                          type="url"
+                          maxLength={1000}
+                          data-testid="event-modal-banner-url"
+                          placeholder="https://..."
+                          value={form.bannerUrl}
+                          onChange={(e) => setForm({ ...form, bannerUrl: e.target.value })}
+                          className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                          Logo URL (Optional)
+                        </label>
+                        <input
+                          type="url"
+                          maxLength={1000}
+                          data-testid="event-modal-logo-url"
+                          placeholder="https://..."
+                          value={form.logoUrl}
+                          onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                          className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#007A99]"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 {/* Optional Media Upload -> event-media/ */}
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase text-slate-600">
-                      Optional Event Image (PNG, JPEG, WebP — Max 2 MB)
+                      {editingEvent
+                        ? 'Upload Replacement Logo / Banner (PNG, JPEG, WebP — Max 2 MB)'
+                        : 'Optional Event Image (PNG, JPEG, WebP — Max 2 MB)'}
                     </span>
                     <div className="inline-flex bg-white p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
                       <button
@@ -883,13 +1071,31 @@ export const CampCalendar = () => {
                   {mediaError && <p className="text-[11px] font-semibold text-rose-600">{mediaError}</p>}
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full min-h-[44px] py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm disabled:opacity-50 transition-colors"
-                >
-                  {submitting ? 'Submitting...' : 'Submit Event for Review'}
-                </button>
+                <div className="flex items-center gap-2.5">
+                  {editingEvent && (
+                    <button
+                      type="button"
+                      onClick={closeModal}
+                      className="px-4 min-h-[44px] py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    data-testid={editingEvent ? 'event-edit-save-btn' : 'event-submit-btn'}
+                    className="flex-1 min-h-[44px] py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-[#0A192F] hover:bg-[#132F4C] shadow-sm disabled:opacity-50 transition-colors"
+                  >
+                    {submitting
+                      ? editingEvent
+                        ? 'Saving...'
+                        : 'Submitting...'
+                      : editingEvent
+                      ? 'Save Changes'
+                      : 'Submit Event for Review'}
+                  </button>
+                </div>
               </form>
             )}
           </div>
