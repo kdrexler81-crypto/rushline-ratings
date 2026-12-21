@@ -30,6 +30,7 @@ import {
   formatNewsDate,
   buildNewsUpdatePayload,
   formatScannerTimestamp,
+  newsItemToEditDraft,
 } from '../../utils/newsWire';
 
 const EMPTY_MANUAL_FORM = {
@@ -59,6 +60,7 @@ export const AdminNewsManager = ({ db, appId }) => {
   const [activeSubTab, setActiveSubTab] = useState('pending'); // 'pending' | 'approved' | 'rejected' | 'manual'
   const [allNews, setAllNews] = useState([]);
   const [scannerMeta, setScannerMeta] = useState(null);
+  const [metaReadError, setMetaReadError] = useState('');
   const [scanning, setScanning] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [busyId, setBusyId] = useState(null);
@@ -100,10 +102,12 @@ export const AdminNewsManager = ({ db, appId }) => {
     const unsubMeta = onSnapshot(
       metaRef,
       (snap) => {
+        setMetaReadError('');
         setScannerMeta(snap.exists() ? snap.data() : null);
       },
       (err) => {
         console.error('AdminNewsManager scannerMeta listener error:', err);
+        setMetaReadError(err?.message || 'Unable to read scannerMeta/news');
       }
     );
 
@@ -113,8 +117,9 @@ export const AdminNewsManager = ({ db, appId }) => {
     };
   }, [db, appId]);
 
+  // Include legacy docs missing `status` in Pending Approval so none are hidden from review
   const pendingNews = useMemo(
-    () => allNews.filter((item) => item.status === 'pending'),
+    () => allNews.filter((item) => !item.status || item.status === 'pending'),
     [allNews]
   );
   const approvedNews = useMemo(
@@ -134,8 +139,23 @@ export const AdminNewsManager = ({ db, appId }) => {
     try {
       const scanFn = httpsCallable(getFunctions(app), 'scanNewsNow', { timeout: 120000 });
       const { data } = await scanFn({ appId });
+      if (data?.lastRunAt) {
+        setScannerMeta((prev) => ({
+          ...(prev || {}),
+          lastRunAt: data.lastRunAt,
+          lastRunStatus: data.lastRunStatus || (data.success ? 'success' : 'error'),
+          lastRunError: data.lastRunError || '',
+          newStagedCount: data.newStagedCount ?? 0,
+          warnings: Array.isArray(data.warnings) ? data.warnings : [],
+        }));
+      }
+      const warningNote = data?.lastRunError
+        ? ` Error: ${data.lastRunError}`
+        : Array.isArray(data?.warnings) && data.warnings.length > 0
+        ? ` (${data.warnings.length} feed warning${data.warnings.length > 1 ? 's' : ''})`
+        : '';
       setStatusMsg(
-        `News scan complete: ${data?.newStagedCount ?? 0} new article(s) staged for review (${data?.skippedDuplicates ?? 0} duplicates skipped).`
+        `News scan complete: ${data?.newStagedCount ?? 0} new article(s) staged for review (${data?.skippedDuplicates ?? 0} duplicates skipped).${warningNote}`
       );
       if ((data?.newStagedCount ?? 0) > 0) {
         setActiveSubTab('pending');
@@ -148,22 +168,27 @@ export const AdminNewsManager = ({ db, appId }) => {
     }
   };
 
-  // Approve a pending/rejected article without overwriting original publishedAt
+  // Approve a pending/rejected/legacy article without overwriting original publishedAt
   const handleApprove = async (item) => {
     if (!db || !item?.id) return;
     setBusyId(item.id);
     setStatusMsg('');
     try {
-      const payload = buildNewsUpdatePayload(item, {
+      const patch = {
         status: 'approved',
         approvedAt: Date.now(),
-      });
+      };
+      if (!item.publishedAt) {
+        const preservedMs = getArticlePublishedAtMs(item);
+        if (preservedMs > 0) patch.publishedAt = preservedMs;
+      }
+      const payload = buildNewsUpdatePayload(item, patch);
       await updateDoc(
         doc(db, 'artifacts', appId, 'public', 'data', 'news', item.id),
         payload
       );
       if (editingId === item.id) setEditingId(null);
-      setStatusMsg(`Approved "${item.title}" for the Live News Wire.`);
+      setStatusMsg(`Approved "${item.title || item.headline}" for the Live News Wire.`);
     } catch (err) {
       setStatusMsg(`Approve failed: ${err?.message || 'Unable to update article.'}`);
     } finally {
@@ -186,7 +211,7 @@ export const AdminNewsManager = ({ db, appId }) => {
         payload
       );
       if (editingId === item.id) setEditingId(null);
-      setStatusMsg(`Rejected "${item.title}". It will not be re-staged on future scans.`);
+      setStatusMsg(`Rejected "${item.title || item.headline}". It will not be re-staged on future scans.`);
     } catch (err) {
       setStatusMsg(`Reject failed: ${err?.message || 'Unable to update article.'}`);
     } finally {
@@ -194,16 +219,10 @@ export const AdminNewsManager = ({ db, appId }) => {
     }
   };
 
-  // Start inline editing
+  // Start inline editing with all existing fields mapped cleanly
   const handleStartEdit = (item) => {
     setEditingId(item.id);
-    setEditDraft({
-      title: item.title || '',
-      category: item.category || 'COLLEGE',
-      sourceUrl: item.sourceUrl || item.source_url || item.link || '',
-      sourceName: item.sourceName || '',
-      summary: item.summary || '',
-    });
+    setEditDraft(newsItemToEditDraft(item));
   };
 
   // Save inline edit (optionally approving in the same write; NEVER overwrites publishedAt)
@@ -234,6 +253,10 @@ export const AdminNewsManager = ({ db, appId }) => {
       if (approveAfterSave) {
         patch.status = 'approved';
         patch.approvedAt = Date.now();
+      }
+      if (!item.publishedAt) {
+        const preservedMs = getArticlePublishedAtMs(item);
+        if (preservedMs > 0) patch.publishedAt = preservedMs;
       }
       const payload = buildNewsUpdatePayload(item, patch);
       await updateDoc(
@@ -447,6 +470,11 @@ export const AdminNewsManager = ({ db, appId }) => {
                       >
                         {item.category || 'INDUSTRY'}
                       </span>
+                      {!item.status && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
+                          Legacy
+                        </span>
+                      )}
                       {dateLabel && (
                         <span className="text-[11px] font-bold font-metric text-slate-500 inline-flex items-center gap-1">
                           <Calendar size={11} /> {dateLabel}
@@ -571,6 +599,18 @@ export const AdminNewsManager = ({ db, appId }) => {
               </span>
             )}
           </div>
+          {metaReadError && (
+            <p className="mt-2 text-[11px] font-semibold text-rose-300">
+              Metadata sync error: {metaReadError}
+            </p>
+          )}
+          {(scannerMeta?.lastRunError || (Array.isArray(scannerMeta?.warnings) && scannerMeta.warnings.length > 0)) && (
+            <p className="mt-2 text-[11px] font-semibold text-amber-300 break-words">
+              {scannerMeta?.lastRunError
+                ? `Last error: ${scannerMeta.lastRunError}`
+                : `Feed notices: ${scannerMeta.warnings.join(' | ')}`}
+            </p>
+          )}
         </div>
 
         <button

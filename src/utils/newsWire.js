@@ -54,7 +54,8 @@ export function normalizeNewsUrl(rawUrl) {
 }
 
 /**
- * Convert epoch ms, Date, ISO string, or Firestore Timestamp into epoch ms (or 0).
+ * Convert epoch ms, numeric string, Date, ISO string, or Firestore Timestamp
+ * (including { seconds } / { _seconds }) into epoch ms (or 0).
  */
 export function toEpochMs(value) {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
@@ -69,11 +70,19 @@ export function toEpochMs(value) {
     return Number.isFinite(ms) && ms > 0 ? ms : 0;
   }
   if (typeof value === 'string' && value.trim()) {
-    const ms = Date.parse(value.trim());
+    const trimmed = value.trim();
+    if (/^\d{10,16}$/.test(trimmed)) {
+      const num = Number(trimmed);
+      return Number.isFinite(num) && num > 0 ? num : 0;
+    }
+    const ms = Date.parse(trimmed);
     return Number.isFinite(ms) && ms > 0 ? ms : 0;
   }
   if (value && typeof value.seconds === 'number') {
     return value.seconds * 1000;
+  }
+  if (value && typeof value._seconds === 'number') {
+    return value._seconds * 1000;
   }
   return 0;
 }
@@ -83,9 +92,73 @@ export function toEpochMs(value) {
  */
 export function getArticlePublishedAtMs(article) {
   if (!article || typeof article !== 'object') return 0;
-  const pub = toEpochMs(article.publishedAt);
+  const pub = toEpochMs(article.publishedAt ?? article.pubDate);
   if (pub > 0) return pub;
-  return toEpochMs(article.timestamp);
+  return toEpochMs(article.timestamp ?? article.stagedAt ?? article.createdAt);
+}
+
+/**
+ * Extract pre-filled review form fields from any news queue item (including legacy
+ * documents missing `status` or using alternate field names like headline/description/source_url).
+ */
+export function newsItemToEditDraft(item = {}) {
+  return {
+    title: String(item.title || item.headline || '').trim(),
+    category: String(item.category || 'COLLEGE').trim().toUpperCase(),
+    sourceUrl: String(item.sourceUrl || item.source_url || item.link || '').trim(),
+    sourceName: String(item.sourceName || item.source || '').trim(),
+    summary: String(item.summary || item.description || '').trim(),
+    publishedAt: formatNewsDate(item),
+  };
+}
+
+/**
+ * Parse best-effort school name, head coach, division, and status hints from an RSS
+ * headline so legacy staged queue items arrive pre-filled without manual copy-pasting.
+ */
+export function parseCollegeHintsFromHeadline(headline = '', fallbackType = '') {
+  const cleanTitle = String(headline || '').replace(/\s+[-|]\s+[^-|]+$/, '').trim();
+  const upper = cleanTitle.toUpperCase();
+
+  let division = '';
+  if (/NCAA\s*(D\s*III|D3|DIVISION\s*(III|3))|\bDIII\b|\bD3\b/.test(upper)) division = 'NCAA DIII';
+  else if (/NCAA\s*(D\s*II|D2|DIVISION\s*(II|2))|\bDII\b|\bD2\b/.test(upper)) division = 'NCAA DII';
+  else if (/NCAA\s*(D\s*I|D1|DIVISION\s*(I|1))|\bDI\b|\bD1\b/.test(upper)) division = 'NCAA DI';
+  else if (/\bNAIA\b/.test(upper)) division = 'NAIA';
+  else if (/\bNJCAA\b/.test(upper)) division = 'NJCAA';
+  else if (/\b(3C2A|CCCAA)\b/.test(upper)) division = '3C2A';
+  else if (/\bUSCAA\b/.test(upper)) division = 'USCAA';
+  else if (/\bCLUB\b/.test(upper)) division = 'Club';
+
+  let headCoach = '';
+  const coachPatterns = [
+    /\b(?:[Nn]ames|[Hh]ires|[Tt]abs|[Aa]nnounces)\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,2})\s+(?:as\s+|the\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:[Ww]omen['’]?s\s+)?(?:[Ff]lag\s+[Ff]ootball\s+)?(?:[Hh]ead\s+)?[Cc]oach\b/,
+    /\b([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,2})\s+(?:named|hired|tabbed)\s+(?:as\s+|the\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:[Ww]omen['’]?s\s+)?(?:[Ff]lag\s+[Ff]ootball\s+)?(?:[Hh]ead\s+)?[Cc]oach\b/,
+  ];
+  for (const rx of coachPatterns) {
+    const m = cleanTitle.match(rx);
+    if (m && m[1]) {
+      headCoach = m[1].trim();
+      break;
+    }
+  }
+
+  let schoolName = '';
+  const schoolMatch = cleanTitle.match(
+    /\b([A-Z][A-Za-z.&'-]+(?:\s+[A-Z][A-Za-z.&'-]+){0,4}\s+(?:University|College|Institute|State))\b/
+  );
+  if (schoolMatch && schoolMatch[1]) {
+    schoolName = schoolMatch[1].trim();
+  }
+
+  let status = '';
+  if (/\b2027-28\b/.test(cleanTitle)) status = 'Launching 2027-28';
+  else if (/\b2026-27\b/.test(cleanTitle)) status = 'Launching 2026-27';
+  else if (/NEW/i.test(fallbackType) || /\b(adds|launches|announces|new program|inaugural)\b/i.test(cleanTitle)) {
+    status = 'Announced';
+  }
+
+  return { schoolName, headCoach, division, status };
 }
 
 /**

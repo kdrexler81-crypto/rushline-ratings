@@ -58,13 +58,37 @@ const TRACKED_COLLEGE_FIELDS = ["headCoach", "email", "division", "status"];
 const DEFAULT_COLLEGE_RSS_FEEDS = [
   {
     type: "NEW_PROGRAM",
-    url: "https://news.google.com/rss/search?q=%22women%27s+flag+football%22+(%22adds%22+OR+%22launches%22+OR+%22announces%22+OR+%22new+program%22+OR+%22varsity%22)+when:14d&hl=en-US&gl=US&ceid=US:en",
+    name: "Collegiate Flag Football",
+    url: "https://www.collegiateflagfootball.com/feed/",
+  },
+  {
+    type: "NEW_PROGRAM",
+    name: "BreakAway Data",
+    url: "https://www.breakawaydata.com/flag-football-updates/feed.xml",
+  },
+  {
+    type: "NEW_PROGRAM",
+    name: "Bing News - New Programs",
+    url: "https://www.bing.com/news/search?q=%22women%27s+flag+football%22+(%22adds%22+OR+%22launches%22+OR+%22announces%22+OR+%22new+program%22+OR+%22varsity%22)+(college+OR+university+OR+NCAA+OR+NAIA+OR+NJCAA)&format=rss",
   },
   {
     type: "COACH_HIRE",
-    url: "https://news.google.com/rss/search?q=%22flag+football%22+(%22head+coach%22+OR+%22named+head+coach%22+OR+%22hires%22)+(university+OR+college)+when:14d&hl=en-US&gl=US&ceid=US:en",
+    name: "Bing News - Coach Hires",
+    url: "https://www.bing.com/news/search?q=%22flag+football%22+(%22head+coach%22+OR+%22named+head+coach%22+OR+%22hires%22)+(university+OR+college)&format=rss",
+  },
+  {
+    type: "NEW_PROGRAM",
+    name: "Google News - New Programs",
+    url: "https://news.google.com/rss/search?q=%22women%27s+flag+football%22+(%22adds%22+OR+%22launches%22+OR+%22announces%22+OR+%22new+program%22+OR+%22varsity%22)&hl=en-US&gl=US&ceid=US:en",
+  },
+  {
+    type: "COACH_HIRE",
+    name: "Google News - Coach Hires",
+    url: "https://news.google.com/rss/search?q=%22flag+football%22+(%22head+coach%22+OR+%22named+head+coach%22+OR+%22hires%22)+(university+OR+college)&hl=en-US&gl=US&ceid=US:en",
   },
 ];
+
+const COLLEGE_MAX_ITEMS_PER_FEED = 20;
 
 function isAggregatorUrl(rawUrl) {
   const safe = sanitizeExternalHttpUrl(rawUrl || "");
@@ -495,8 +519,8 @@ function extractProposedFieldsFromHeadline(headline = "", feedType = "NEW_PROGRA
 
   let headCoach = "";
   const coachPatterns = [
-    /\b(?:[Nn]ames|[Hh]ires|[Tt]abs|[Aa]nnounces)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z'-]+){1,2})\s+(?:as\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:women'?s\s+)?(?:flag\s+football\s+)?[Hh]ead\s+[Cc]oach\b/,
-    /\b([A-Z][a-z]+(?:\s+[A-Z][a-z'-]+){1,2})\s+(?:named|hired|tabbed)\s+(?:as\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:women'?s\s+)?(?:flag\s+football\s+)?[Hh]ead\s+[Cc]oach\b/,
+    /\b(?:[Nn]ames|[Hh]ires|[Tt]abs|[Aa]nnounces)\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,2})\s+(?:as\s+|the\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:[Ww]omen['’]?s\s+)?(?:[Ff]lag\s+[Ff]ootball\s+)?(?:[Hh]ead\s+)?[Cc]oach\b/,
+    /\b([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,2})\s+(?:named|hired|tabbed)\s+(?:as\s+|the\s+)?(?:inaugural\s+|first\s+|new\s+)?(?:[Ww]omen['’]?s\s+)?(?:[Ff]lag\s+[Ff]ootball\s+)?(?:[Hh]ead\s+)?[Cc]oach\b/,
   ];
   for (const rx of coachPatterns) {
     const m = cleanTitle.match(rx);
@@ -570,173 +594,217 @@ async function runCollegeScan({
   const queueCol = baseDataRef.collection("collegeScanQueue");
   const metaRef = baseDataRef.collection("scannerMeta").doc("colleges");
 
-  const [collegesSnap, queueSnap] = await Promise.all([
-    collegesCol.get(),
-    queueCol.get(),
-  ]);
-
-  const existingColleges = [];
-  collegesSnap.forEach((docSnap) => {
-    existingColleges.push({ id: docSnap.id, ...(docSnap.data() || {}) });
-  });
-
-  // Deduplicate against ALL collegeScanQueue statuses (pending, merged, rejected)
-  const existingQueueUrls = new Set();
-  const existingQueueTitles = new Set();
-  queueSnap.forEach((docSnap) => {
-    const d = docSnap.data() || {};
-    const normUrl = normalizeSourceUrl(d.normalizedSourceUrl || d.sourceUrl || "");
-    if (normUrl) existingQueueUrls.add(normUrl);
-    if (typeof d.sourceTitle === "string" && d.sourceTitle.trim()) {
-      existingQueueTitles.add(d.sourceTitle.trim().toLowerCase());
-    }
-  });
-
   let scannedCount = 0;
   let newStagedCount = 0;
   let skippedDuplicates = 0;
   let skippedIrrelevant = 0;
   let feedsSucceeded = 0;
   const feedErrors = [];
+  let fatalError = null;
 
-  for (const feedConfig of feeds) {
-    try {
-      const feed = await parser.parseURL(feedConfig.url);
-      feedsSucceeded++;
-      const items = Array.isArray(feed?.items) ? feed.items.slice(0, 12) : [];
+  try {
+    const [collegesSnap, queueSnap] = await Promise.all([
+      collegesCol.get(),
+      queueCol.get(),
+    ]);
 
-      for (const item of items) {
-        scannedCount++;
-        const cleanTitle = String(item?.title || "").replace(/\s+/g, " ").trim();
-        if (!cleanTitle) continue;
+    const existingColleges = [];
+    collegesSnap.forEach((docSnap) => {
+      existingColleges.push({ id: docSnap.id, ...(docSnap.data() || {}) });
+    });
 
-        // Fast pre-filter for clearly high school-only stories
-        if (
-          /\bhigh school\b|\bhs\b|\bvarsity girls\b/i.test(cleanTitle) &&
-          !/\bcollege\b|\buniversity\b|\bncaa\b|\bnaia\b|\bnjcaa\b|\b3c2a\b/i.test(cleanTitle)
-        ) {
-          skippedIrrelevant++;
-          continue;
-        }
-
-        const safeSourceUrl = sanitizeExternalHttpUrl(item?.link || "");
-        const normSourceUrl = normalizeSourceUrl(safeSourceUrl);
-        if (!safeSourceUrl || !normSourceUrl) continue;
-
-        // Aggregator blocklist check
-        if (isAggregatorUrl(safeSourceUrl)) {
-          continue;
-        }
-
-        const titleKey = cleanTitle.toLowerCase();
-        if (existingQueueUrls.has(normSourceUrl) || existingQueueTitles.has(titleKey)) {
-          skippedDuplicates++;
-          continue;
-        }
-
-        // Fetch article body text (with graceful fallback to title + contentSnippet)
-        const contentSnippet = String(item?.contentSnippet || item?.content || "").trim();
-        let articleText = "";
-        if (aiClient && typeof articleFetcher === "function") {
-          try {
-            articleText = (await articleFetcher(safeSourceUrl)) || "";
-          } catch {
-            articleText = "";
-          }
-        }
-
-        // Extract structured college fields with Gemini (when aiClient is available)
-        const geminiExtracted = aiClient
-          ? await extractCollegeFieldsWithGemini({
-              aiClient,
-              title: cleanTitle,
-              contentSnippet,
-              articleText,
-              sourceUrl: safeSourceUrl,
-              feedType: feedConfig.type,
-              logger,
-            })
-          : null;
-
-        // Skip non-college noise explicitly rejected by Gemini
-        if (geminiExtracted && geminiExtracted.isRelevantCollegeFlag === false) {
-          skippedIrrelevant++;
-          continue;
-        }
-
-        const headlineFallback = extractProposedFieldsFromHeadline(cleanTitle, feedConfig.type);
-        const extracted = geminiExtracted
-          ? {
-              schoolName: geminiExtracted.schoolName || headlineFallback.schoolName,
-              state: geminiExtracted.state || "",
-              division: geminiExtracted.division || headlineFallback.division,
-              conference: geminiExtracted.conference || "",
-              headCoach: geminiExtracted.headCoach || headlineFallback.headCoach,
-              email: geminiExtracted.email || "",
-              phone: geminiExtracted.phone || "",
-              website: sanitizeOfficialWebsiteUrl(geminiExtracted.website, safeSourceUrl),
-              questionnaireUrl: sanitizeOfficialWebsiteUrl(geminiExtracted.questionnaireUrl, safeSourceUrl),
-              status: geminiExtracted.status || headlineFallback.status,
-              summary: geminiExtracted.summary || "",
-            }
-          : headlineFallback;
-
-        const matchedCollege = findMatchingCollege(
-          cleanTitle,
-          existingColleges,
-          extracted.schoolName
-        );
-        const diff = computeCollegeDiff(matchedCollege, extracted);
-
-        // Skip no-op updates for already-known colleges when nothing actually changed
-        if (matchedCollege && diff.changedFields.length === 0) {
-          skippedDuplicates++;
-          continue;
-        }
-
-        const changeType = matchedCollege ? "field_update" : "new_school";
-        const hasStructuredFields = Boolean(
-          extracted.schoolName && (extracted.headCoach || extracted.division || extracted.email || extracted.state)
-        );
-        const validationStatus =
-          (matchedCollege && diff.changedFields.length > 0 && (extracted.headCoach || geminiExtracted)) ||
-          (geminiExtracted && hasStructuredFields)
-            ? "passed"
-            : "needs_review";
-
-        const queueDoc = {
-          collegeId: matchedCollege ? matchedCollege.id : null,
-          schoolName: matchedCollege ? matchedCollege.name : extracted.schoolName,
-          state: extracted.state || matchedCollege?.state || "",
-          conference: extracted.conference || matchedCollege?.conference || "",
-          phone: extracted.phone || "",
-          website: extracted.website || "",
-          questionnaireUrl: extracted.questionnaireUrl || "",
-          summary: extracted.summary || "",
-          changeType,
-          discoveryType: feedConfig.type,
-          currentValues: diff.currentValues,
-          proposedValues: diff.proposedValues,
-          changedFields: diff.changedFields,
-          sourceUrl: safeSourceUrl,
-          normalizedSourceUrl: normSourceUrl,
-          sourceTitle: cleanTitle,
-          validationStatus,
-          status: "pending",
-          createdAt: now,
-          updatedAt: now,
-        };
-
-        await queueCol.add(queueDoc);
-        existingQueueUrls.add(normSourceUrl);
-        existingQueueTitles.add(titleKey);
-        newStagedCount++;
+    // Deduplicate against ALL collegeScanQueue statuses (pending, merged, rejected)
+    const existingQueueUrls = new Set();
+    const existingQueueTitles = new Set();
+    queueSnap.forEach((docSnap) => {
+      const d = docSnap.data() || {};
+      const normUrl = normalizeSourceUrl(d.normalizedSourceUrl || d.sourceUrl || "");
+      if (normUrl) existingQueueUrls.add(normUrl);
+      if (typeof d.sourceTitle === "string" && d.sourceTitle.trim()) {
+        existingQueueTitles.add(d.sourceTitle.trim().toLowerCase());
       }
-    } catch (err) {
-      const msg = `${feedConfig.type || feedConfig.url}: ${err?.message || "RSS fetch failed"}`;
-      feedErrors.push(msg);
-      if (logger && typeof logger.warn === "function") {
-        logger.warn("College scanner RSS error:", msg);
+    });
+
+    for (const feedConfig of feeds) {
+      try {
+        const feed = await parser.parseURL(feedConfig.url);
+        feedsSucceeded++;
+        const items = Array.isArray(feed?.items) ? feed.items.slice(0, COLLEGE_MAX_ITEMS_PER_FEED) : [];
+
+        for (const item of items) {
+          scannedCount++;
+          const cleanTitle = String(item?.title || "").replace(/\s+/g, " ").trim();
+          if (!cleanTitle) continue;
+
+          // Fast pre-filter for clearly high school-only stories
+          if (
+            /\bhigh school\b|\bhs\b|\bvarsity girls\b/i.test(cleanTitle) &&
+            !/\bcollege\b|\buniversity\b|\bncaa\b|\bnaia\b|\bnjcaa\b|\b3c2a\b/i.test(cleanTitle)
+          ) {
+            skippedIrrelevant++;
+            continue;
+          }
+
+          const safeSourceUrl = sanitizeExternalHttpUrl(item?.link || "");
+          const normSourceUrl = normalizeSourceUrl(safeSourceUrl);
+          if (!safeSourceUrl || !normSourceUrl) continue;
+
+          // Aggregator blocklist check
+          if (isAggregatorUrl(safeSourceUrl)) {
+            continue;
+          }
+
+          const titleKey = cleanTitle.toLowerCase();
+          if (existingQueueUrls.has(normSourceUrl) || existingQueueTitles.has(titleKey)) {
+            skippedDuplicates++;
+            continue;
+          }
+
+          // Fetch article body text (with graceful fallback to title + contentSnippet)
+          const contentSnippet = String(item?.contentSnippet || item?.content || "").trim();
+          let articleText = "";
+          if (aiClient && typeof articleFetcher === "function") {
+            try {
+              articleText = (await articleFetcher(safeSourceUrl)) || "";
+            } catch {
+              articleText = "";
+            }
+          }
+
+          // Extract structured college fields with Gemini (when aiClient is available)
+          const geminiExtracted = aiClient
+            ? await extractCollegeFieldsWithGemini({
+                aiClient,
+                title: cleanTitle,
+                contentSnippet,
+                articleText,
+                sourceUrl: safeSourceUrl,
+                feedType: feedConfig.type,
+                logger,
+              })
+            : null;
+
+          // Skip non-college noise explicitly rejected by Gemini
+          if (geminiExtracted && geminiExtracted.isRelevantCollegeFlag === false) {
+            skippedIrrelevant++;
+            continue;
+          }
+
+          const headlineFallback = extractProposedFieldsFromHeadline(cleanTitle, feedConfig.type);
+          const extracted = geminiExtracted
+            ? {
+                schoolName: geminiExtracted.schoolName || headlineFallback.schoolName,
+                state: geminiExtracted.state || "",
+                division: geminiExtracted.division || headlineFallback.division,
+                conference: geminiExtracted.conference || "",
+                headCoach: geminiExtracted.headCoach || headlineFallback.headCoach,
+                email: geminiExtracted.email || "",
+                phone: geminiExtracted.phone || "",
+                website: sanitizeOfficialWebsiteUrl(geminiExtracted.website, safeSourceUrl),
+                questionnaireUrl: sanitizeOfficialWebsiteUrl(geminiExtracted.questionnaireUrl, safeSourceUrl),
+                status: geminiExtracted.status || headlineFallback.status,
+                summary: geminiExtracted.summary || "",
+              }
+            : headlineFallback;
+
+          const matchedCollege = findMatchingCollege(
+            cleanTitle,
+            existingColleges,
+            extracted.schoolName
+          );
+          const diff = computeCollegeDiff(matchedCollege, extracted);
+
+          // Skip no-op updates for already-known colleges when nothing actually changed
+          if (matchedCollege && diff.changedFields.length === 0) {
+            skippedDuplicates++;
+            continue;
+          }
+
+          const changeType = matchedCollege ? "field_update" : "new_school";
+          const hasStructuredFields = Boolean(
+            extracted.schoolName && (extracted.headCoach || extracted.division || extracted.email || extracted.state)
+          );
+          const validationStatus =
+            (matchedCollege && diff.changedFields.length > 0 && (extracted.headCoach || geminiExtracted)) ||
+            (geminiExtracted && hasStructuredFields)
+              ? "passed"
+              : "needs_review";
+
+          const queueDoc = {
+            collegeId: matchedCollege ? matchedCollege.id : null,
+            schoolName: matchedCollege ? matchedCollege.name : extracted.schoolName,
+            state: extracted.state || matchedCollege?.state || "",
+            conference: extracted.conference || matchedCollege?.conference || "",
+            phone: extracted.phone || "",
+            website: extracted.website || "",
+            questionnaireUrl: extracted.questionnaireUrl || "",
+            summary: extracted.summary || "",
+            changeType,
+            discoveryType: feedConfig.type,
+            currentValues: diff.currentValues,
+            proposedValues: diff.proposedValues,
+            changedFields: diff.changedFields,
+            sourceUrl: safeSourceUrl,
+            normalizedSourceUrl: normSourceUrl,
+            sourceTitle: cleanTitle,
+            validationStatus,
+            status: "pending",
+            createdAt: now,
+            updatedAt: now,
+          };
+
+          await queueCol.add(queueDoc);
+          existingQueueUrls.add(normSourceUrl);
+          existingQueueTitles.add(titleKey);
+          newStagedCount++;
+        }
+      } catch (err) {
+        const label = feedConfig.name || feedConfig.type || feedConfig.url;
+        const msg = `${label}: ${err?.message || "RSS fetch failed"}`;
+        feedErrors.push(msg);
+        if (logger && typeof logger.warn === "function") {
+          logger.warn("College scanner RSS error:", msg);
+        }
+      }
+    }
+  } catch (err) {
+    fatalError = err?.message || "Unexpected college scanner error";
+    if (logger && typeof logger.error === "function") {
+      logger.error("College scanner fatal error:", err);
+    }
+    throw err;
+  } finally {
+    const lastRunStatus = fatalError
+      ? "error"
+      : feedsSucceeded === 0 && feedErrors.length > 0
+        ? "error"
+        : feedErrors.length > 0
+          ? "partial"
+          : "success";
+
+    const lastRunError = fatalError
+      ? fatalError
+      : lastRunStatus === "error" && feedErrors.length > 0
+        ? feedErrors.join(" | ")
+        : "";
+
+    const metaPayload = {
+      lastRunAt: now,
+      lastRunStatus,
+      lastRunError,
+      newStagedCount,
+      scannedCount,
+      skippedDuplicates,
+      skippedIrrelevant,
+      warnings: feedErrors.slice(0, 5),
+      updatedAt: now,
+    };
+
+    try {
+      await metaRef.set(metaPayload, { merge: true });
+    } catch (metaErr) {
+      if (logger && typeof logger.error === "function") {
+        logger.error("Failed to write scannerMeta/colleges:", metaErr);
       }
     }
   }
@@ -747,21 +815,8 @@ async function runCollegeScan({
       : feedErrors.length > 0
         ? "partial"
         : "success";
-
-  const metaPayload = {
-    lastRunAt: now,
-    lastRunStatus,
-    newStagedCount,
-    scannedCount,
-    skippedDuplicates,
-    skippedIrrelevant,
-    updatedAt: now,
-  };
-  if (feedErrors.length > 0) {
-    metaPayload.warnings = feedErrors.slice(0, 5);
-  }
-
-  await metaRef.set(metaPayload, { merge: true });
+  const lastRunError =
+    lastRunStatus === "error" && feedErrors.length > 0 ? feedErrors.join(" | ") : "";
 
   return {
     success: lastRunStatus !== "error",
@@ -771,6 +826,8 @@ async function runCollegeScan({
     scannedCount,
     lastRunAt: now,
     lastRunStatus,
+    lastRunError,
+    warnings: feedErrors.slice(0, 5),
   };
 }
 

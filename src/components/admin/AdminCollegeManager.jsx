@@ -6,7 +6,7 @@ import {
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../../context/AppContext';
 import { safeHttpUrl } from '../../utils/safeUrl';
-import { formatScannerTimestamp } from '../../utils/newsWire';
+import { formatScannerTimestamp, parseCollegeHintsFromHeadline } from '../../utils/newsWire';
 import {
   GraduationCap, Upload, Plus, Search, Trash2, Edit3, Save, X,
   Loader2, Radar, ExternalLink, Database, CheckCircle2, Mail, MapPin, Clock, Check
@@ -29,17 +29,22 @@ const QUEUE_DIFF_FIELDS = [
 
 const buildQueueDraftFromItem = (item) => {
   const proposed = item?.proposedValues || {};
+  const headlineSource = item?.sourceTitle || item?.title || item?.headline || '';
+  const hints = parseCollegeHintsFromHeadline(headlineSource, item?.discoveryType || item?.type || '');
+  const rawSchoolName = item?.schoolName || item?.collegeName || item?.school || item?.name || '';
+  const cleanSchoolName = rawSchoolName || hints.schoolName || headlineSource.replace(/\s+[-|]\s+[^-|]+$/, '').trim();
+
   return {
-    schoolName: item?.schoolName || '',
-    state: item?.state || '',
-    conference: item?.conference || '',
-    phone: item?.phone || '',
-    website: item?.website || '',
-    questionnaireUrl: item?.questionnaireUrl || '',
-    headCoach: proposed.headCoach || '',
-    email: proposed.email || '',
-    division: proposed.division || (item?.collegeId ? '' : 'NCAA DIII'),
-    status: proposed.status || (item?.collegeId ? '' : 'Announced'),
+    schoolName: cleanSchoolName,
+    state: item?.state || proposed.state || '',
+    conference: item?.conference || proposed.conference || '',
+    phone: item?.phone || proposed.phone || '',
+    website: item?.website || proposed.website || '',
+    questionnaireUrl: item?.questionnaireUrl || proposed.questionnaireUrl || '',
+    headCoach: proposed.headCoach || item?.headCoach || item?.coach || hints.headCoach || '',
+    email: proposed.email || item?.email || '',
+    division: proposed.division || item?.division || hints.division || (item?.collegeId ? '' : 'NCAA DIII'),
+    status: proposed.status || hints.status || (item?.collegeId ? '' : 'Announced'),
   };
 };
 
@@ -92,6 +97,7 @@ export const AdminCollegeManager = ({ db, appId }) => {
   const [collegeQueue, setCollegeQueue] = useState([]);
   const [queueDrafts, setQueueDrafts] = useState({});
   const [scannerMeta, setScannerMeta] = useState(null);
+  const [metaReadError, setMetaReadError] = useState('');
   const [busyQueueId, setBusyQueueId] = useState(null);
   const [scanningRadar, setScanningRadar] = useState(false);
   const [activePendingId, setActivePendingId] = useState(null);
@@ -230,10 +236,12 @@ const handleBatchFindLogos = async () => {
     const unsubMeta = onSnapshot(
       metaRef,
       (snap) => {
+        setMetaReadError('');
         setScannerMeta(snap.exists() ? snap.data() : null);
       },
       (err) => {
         console.error('scannerMeta/colleges listener error:', err);
+        setMetaReadError(err?.message || 'Unable to read scannerMeta/colleges');
       }
     );
 
@@ -262,14 +270,31 @@ const handleBatchFindLogos = async () => {
     setScanningRadar(true);
     setStatusMsg(null);
     try {
-      const scanFn = httpsCallable(getFunctions(app), 'scanCollegesNow', { timeout: 120000 });
+      const scanFn = httpsCallable(getFunctions(app), 'scanCollegesNow', { timeout: 180000 });
       const { data } = await scanFn({ appId });
+      if (data?.lastRunAt) {
+        setScannerMeta((prev) => ({
+          ...(prev || {}),
+          lastRunAt: data.lastRunAt,
+          lastRunStatus: data.lastRunStatus || (data.success ? 'success' : 'error'),
+          lastRunError: data.lastRunError || '',
+          newStagedCount: data.newStagedCount ?? data.added ?? 0,
+          warnings: Array.isArray(data.warnings) ? data.warnings : [],
+        }));
+      }
       const staged = data?.newStagedCount ?? data?.added ?? 0;
+      const errDetail = data?.lastRunError
+        ? ` (${data.lastRunError})`
+        : Array.isArray(data?.warnings) && data.warnings.length > 0
+        ? ` (${data.warnings.length} feed notice${data.warnings.length > 1 ? 's' : ''})`
+        : '';
       setStatusMsg({
-        type: 'success',
+        type: data?.lastRunStatus === 'error' ? 'error' : 'success',
         text: staged > 0
-          ? `College scan complete: staged ${staged} new school or field update${staged > 1 ? 's' : ''} for side-by-side review.`
-          : 'College scan complete: no new school or coach updates found since last check.'
+          ? `College scan complete: staged ${staged} new school or field update${staged > 1 ? 's' : ''} for side-by-side review.${errDetail}`
+          : data?.lastRunStatus === 'error'
+          ? `College scan finished with errors: ${data.lastRunError || 'All RSS feeds failed.'}`
+          : `College scan complete: 0 new updates found (${data?.scannedCount ?? 0} articles checked).${errDetail}`
       });
     } catch (err) {
       setStatusMsg({ type: 'error', text: 'College scan failed: ' + err.message });
@@ -453,13 +478,36 @@ const handleBatchFindLogos = async () => {
   };
 
   const handleStartFromPending = (item) => {
-    const cleanHeadline = (item.title || '').replace(/\s*[-|]\s*[^-|]+$/, '').trim();
-    setEditingId(null);
+    const rawHeadline = item.title || item.headline || item.sourceTitle || '';
+    const cleanHeadline = rawHeadline.replace(/\s*[-|]\s*[^-|]+$/, '').trim();
+    const hints = parseCollegeHintsFromHeadline(rawHeadline, item.type || '');
+    const candidateName = item.schoolName || item.collegeName || item.school || hints.schoolName || cleanHeadline;
+
+    // If this matches an existing college in Firestore, pre-fill its current fields too
+    const existingMatch = colleges.find(
+      (c) =>
+        normalizeName(c.name) === normalizeName(candidateName) ||
+        (c.name && c.name.length >= 5 && rawHeadline.toLowerCase().includes(c.name.toLowerCase()))
+    );
+
+    setEditingId(existingMatch ? existingMatch.id : null);
     setActivePendingId(item.id);
-    setForm({ ...EMPTY_FORM, name: cleanHeadline });
+    setForm({
+      ...EMPTY_FORM,
+      name: existingMatch?.name || candidateName,
+      state: item.state || existingMatch?.state || '',
+      division: item.division || hints.division || existingMatch?.division || 'NCAA DIII',
+      conference: item.conference || existingMatch?.conference || '',
+      coach: item.headCoach || item.coach || hints.headCoach || existingMatch?.coach || '',
+      email: item.email || existingMatch?.email || '',
+      phone: item.phone || existingMatch?.phone || '',
+      questionnaireUrl: item.questionnaireUrl || existingMatch?.questionnaireUrl || '',
+    });
     setStatusMsg({
       type: 'success',
-      text: 'Loaded headline into the form below. Trim to the school name, add details, and click Add Program to publish and clear this alert.'
+      text: existingMatch
+        ? `Pre-filled existing program "${existingMatch.name}" from alert. Review changes and click Save.`
+        : 'Pre-filled program form from alert. Review details and click Add Program to publish and clear this alert.'
     });
   };
   // --- MANUAL SAVE (ADD OR UPDATE) ---
@@ -740,7 +788,24 @@ const handleBatchFindLogos = async () => {
                   {scannerMeta.lastRunStatus}
                 </span>
               )}
+              {typeof scannerMeta?.newStagedCount === 'number' && (
+                <span className="text-slate-500">
+                  Last staged: {scannerMeta.newStagedCount}
+                </span>
+              )}
             </div>
+            {metaReadError && (
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-700">
+                Metadata sync error: {metaReadError}
+              </p>
+            )}
+            {(scannerMeta?.lastRunError || (Array.isArray(scannerMeta?.warnings) && scannerMeta.warnings.length > 0)) && (
+              <p className="mt-1.5 text-[11px] font-semibold text-amber-800 break-words">
+                {scannerMeta?.lastRunError
+                  ? `Last error: ${scannerMeta.lastRunError}`
+                  : `Feed notices: ${scannerMeta.warnings.join(' | ')}`}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -831,12 +896,12 @@ const handleBatchFindLogos = async () => {
                       {item.sourceTitle && (
                         <p className="text-xs text-slate-500 mt-0.5 break-words">{item.sourceTitle}</p>
                       )}
-                      {item.summary && (
+                      {(item.summary || item.description) && (
                         <p
                           data-testid={`college-queue-summary-${item.id}`}
                           className="mt-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed"
                         >
-                          {item.summary}
+                          {item.summary || item.description}
                         </p>
                       )}
                     </div>

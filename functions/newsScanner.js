@@ -13,18 +13,28 @@ const DEFAULT_NEWS_FEEDS = [
     defaultCategory: "COLLEGE",
   },
   {
-    name: "Google News - College Flag Football",
-    url: "https://news.google.com/rss/search?q=%22women%27s+flag+football%22+(NCAA+OR+NAIA+OR+NJCAA+OR+3C2A+OR+college+OR+university)+when:7d&hl=en-US&gl=US&ceid=US:en",
+    name: "Collegiate Flag Football",
+    url: "https://www.collegiateflagfootball.com/feed/",
     defaultCategory: "COLLEGE",
   },
   {
-    name: "Google News - Girls Flag Football Industry",
-    url: "https://news.google.com/rss/search?q=%22girls+flag+football%22+(sanctioned+OR+varsity+OR+NFL+OR+championship+OR+Olympic)+when:7d&hl=en-US&gl=US&ceid=US:en",
+    name: "Bing News - Women's College Flag Football",
+    url: "https://www.bing.com/news/search?q=%22women%27s+flag+football%22+(NCAA+OR+NAIA+OR+NJCAA+OR+3C2A+OR+college+OR+university)&format=rss",
+    defaultCategory: "COLLEGE",
+  },
+  {
+    name: "Bing News - Girls Flag Football Industry",
+    url: "https://www.bing.com/news/search?q=%22girls+flag+football%22+(sanctioned+OR+varsity+OR+NFL+OR+championship+OR+Olympic)&format=rss",
     defaultCategory: "INDUSTRY",
+  },
+  {
+    name: "Google News - College Flag Football",
+    url: "https://news.google.com/rss/search?q=%22women%27s+flag+football%22+(NCAA+OR+NAIA+OR+NJCAA+OR+3C2A+OR+college+OR+university)&hl=en-US&gl=US&ceid=US:en",
+    defaultCategory: "COLLEGE",
   },
 ];
 
-const NEWS_MAX_ITEMS_PER_FEED = 12;
+const NEWS_MAX_ITEMS_PER_FEED = 15;
 
 /**
  * Normalize source_url for reliable cross-status deduplication:
@@ -197,83 +207,125 @@ async function runNewsScan({
     .collection("scannerMeta")
     .doc("news");
 
-  // Load ALL news docs across ALL statuses (approved, pending, rejected) for deduplication
-  const existingSnap = await newsCol.get();
-  const existingDocs = [];
-  existingSnap.forEach((docSnap) => {
-    existingDocs.push(docSnap.data() || {});
-  });
-  const existingUrlSet = buildExistingNewsUrlSet(existingDocs);
-
   let scannedCount = 0;
   let newStagedCount = 0;
   let skippedDuplicates = 0;
   let feedsSucceeded = 0;
   const feedErrors = [];
+  let fatalError = null;
 
-  for (const feedConfig of feeds) {
-    try {
-      const feed = await parser.parseURL(feedConfig.url);
-      feedsSucceeded++;
-      const items = Array.isArray(feed?.items) ? feed.items.slice(0, NEWS_MAX_ITEMS_PER_FEED) : [];
+  try {
+    // Load ALL news docs across ALL statuses (approved, pending, rejected) for deduplication
+    const existingSnap = await newsCol.get();
+    const existingDocs = [];
+    existingSnap.forEach((docSnap) => {
+      existingDocs.push(docSnap.data() || {});
+    });
+    const existingUrlSet = buildExistingNewsUrlSet(existingDocs);
 
-      for (const item of items) {
-        scannedCount++;
-        const title = cleanHeadline(item?.title || "");
-        const rawLink = String(item?.link || item?.guid || "").trim();
-        const safeUrl = sanitizeExternalHttpUrl(rawLink);
-        const normalizedUrl = normalizeSourceUrl(safeUrl);
+    for (const feedConfig of feeds) {
+      try {
+        const feed = await parser.parseURL(feedConfig.url);
+        feedsSucceeded++;
+        const items = Array.isArray(feed?.items) ? feed.items.slice(0, NEWS_MAX_ITEMS_PER_FEED) : [];
 
-        if (!title || !safeUrl || !normalizedUrl) {
-          continue;
+        for (const item of items) {
+          scannedCount++;
+          const title = cleanHeadline(item?.title || "");
+          const rawLink = String(item?.link || item?.guid || "").trim();
+          const safeUrl = sanitizeExternalHttpUrl(rawLink);
+          const normalizedUrl = normalizeSourceUrl(safeUrl);
+
+          if (!title || !safeUrl || !normalizedUrl) {
+            continue;
+          }
+
+          // Deduplicate across ALL statuses (approved, pending, rejected) -- never re-write or overwrite publishedAt
+          if (existingUrlSet.has(normalizedUrl)) {
+            skippedDuplicates++;
+            continue;
+          }
+
+          // Skip generic NFL tackle/fantasy noise that lacks flag football context
+          if (!/\bflag\s*football\b|\bgirls?\s+flag\b|\bwomen'?s\s+flag\b/i.test(`${title} ${item?.contentSnippet || ""}`)) {
+            continue;
+          }
+
+          const originalPublishedAt = parseOriginalPublishedAt(item, now);
+          const sourceName = String(
+            item?.source?.name ||
+            item?.creator ||
+            feedConfig.name ||
+            "Flag Football Wire"
+          ).trim().slice(0, 120);
+
+          const stagedDoc = {
+            title,
+            link: safeUrl,
+            sourceUrl: safeUrl,
+            source_url: safeUrl,
+            normalizedSourceUrl: normalizedUrl,
+            sourceName,
+            source: "web",
+            category: classifyNewsCategory(title, feedConfig.defaultCategory),
+            summary: cleanSnippet(item?.contentSnippet || item?.content || ""),
+            status: "pending",
+            publishedAt: originalPublishedAt,
+            timestamp: originalPublishedAt,
+            stagedAt: now,
+            updatedAt: now,
+            automated: true,
+          };
+
+          await newsCol.add(stagedDoc);
+          existingUrlSet.add(normalizedUrl);
+          newStagedCount++;
         }
-
-        // Deduplicate across ALL statuses (approved, pending, rejected) -- never re-write or overwrite publishedAt
-        if (existingUrlSet.has(normalizedUrl)) {
-          skippedDuplicates++;
-          continue;
+      } catch (err) {
+        const msg = `${feedConfig.name || feedConfig.url}: ${err?.message || "RSS fetch failed"}`;
+        feedErrors.push(msg);
+        if (logger && typeof logger.warn === "function") {
+          logger.warn("News scanner feed error:", msg);
         }
-
-        // Skip generic NFL tackle/fantasy noise that lacks flag football context
-        if (!/\bflag\s*football\b|\bgirls?\s+flag\b|\bwomen'?s\s+flag\b/i.test(`${title} ${item?.contentSnippet || ""}`)) {
-          continue;
-        }
-
-        const originalPublishedAt = parseOriginalPublishedAt(item, now);
-        const sourceName = String(
-          item?.source?.name ||
-          item?.creator ||
-          feedConfig.name ||
-          "Flag Football Wire"
-        ).trim().slice(0, 120);
-
-        const stagedDoc = {
-          title,
-          link: safeUrl,
-          sourceUrl: safeUrl,
-          source_url: safeUrl,
-          normalizedSourceUrl: normalizedUrl,
-          sourceName,
-          source: "web",
-          category: classifyNewsCategory(title, feedConfig.defaultCategory),
-          summary: cleanSnippet(item?.contentSnippet || item?.content || ""),
-          status: "pending",
-          publishedAt: originalPublishedAt,
-          timestamp: originalPublishedAt,
-          stagedAt: now,
-          updatedAt: now,
-          automated: true,
-        };
-
-        await newsCol.add(stagedDoc);
-        existingUrlSet.add(normalizedUrl);
-        newStagedCount++;
       }
-    } catch (err) {
-      const msg = `${feedConfig.name || feedConfig.url}: ${err?.message || "RSS fetch failed"}`;
-      feedErrors.push(msg);
-      if (logger && typeof logger.warn === "function") {
-        logger.warn("News scanner feed error:", msg);
+    }
+  } catch (err) {
+    fatalError = err?.message || "Unexpected news scanner error";
+    if (logger && typeof logger.error === "function") {
+      logger.error("News scanner fatal error:", err);
+    }
+    throw err;
+  } finally {
+    const lastRunStatus = fatalError
+      ? "error"
+      : feedsSucceeded === 0 && feedErrors.length > 0
+        ? "error"
+        : feedErrors.length > 0
+          ? "partial"
+          : "success";
+
+    const lastRunError = fatalError
+      ? fatalError
+      : lastRunStatus === "error" && feedErrors.length > 0
+        ? feedErrors.join(" | ")
+        : "";
+
+    const metaPayload = {
+      lastRunAt: now,
+      lastRunStatus,
+      lastRunError,
+      newStagedCount,
+      scannedCount,
+      skippedDuplicates,
+      warnings: feedErrors.slice(0, 5),
+      updatedAt: now,
+    };
+
+    try {
+      await metaRef.set(metaPayload, { merge: true });
+    } catch (metaErr) {
+      if (logger && typeof logger.error === "function") {
+        logger.error("Failed to write scannerMeta/news:", metaErr);
       }
     }
   }
@@ -284,20 +336,8 @@ async function runNewsScan({
       : feedErrors.length > 0
         ? "partial"
         : "success";
-
-  const metaPayload = {
-    lastRunAt: now,
-    lastRunStatus,
-    newStagedCount,
-    scannedCount,
-    skippedDuplicates,
-    updatedAt: now,
-  };
-  if (feedErrors.length > 0) {
-    metaPayload.warnings = feedErrors.slice(0, 5);
-  }
-
-  await metaRef.set(metaPayload, { merge: true });
+  const lastRunError =
+    lastRunStatus === "error" && feedErrors.length > 0 ? feedErrors.join(" | ") : "";
 
   return {
     success: lastRunStatus !== "error",
@@ -306,6 +346,8 @@ async function runNewsScan({
     scannedCount,
     lastRunAt: now,
     lastRunStatus,
+    lastRunError,
+    warnings: feedErrors.slice(0, 5),
   };
 }
 

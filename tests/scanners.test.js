@@ -9,6 +9,10 @@ import {
   sortApprovedNews,
   formatNewsDate,
   buildNewsUpdatePayload,
+  toEpochMs,
+  formatScannerTimestamp,
+  newsItemToEditDraft,
+  parseCollegeHintsFromHeadline,
 } from '../src/utils/newsWire.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +27,7 @@ const {
 } = require('../functions/newsScanner.js');
 
 const {
+  DEFAULT_COLLEGE_RSS_FEEDS,
   isAggregatorUrl,
   computeCollegeDiff,
   runCollegeScan,
@@ -648,5 +653,98 @@ describe('Step 2.9 -- College Scanner Diff, Aggregator Block & Queue Staging', (
 
     // 3. Irrelevant NFL opinion article was NOT staged
     expect(queued.some((q) => q.sourceTitle.includes('NFL Stars'))).toBe(false);
+  });
+
+  it('writes scannerMeta with lastRunAt, lastRunStatus=error, and lastRunError in finally on failures and removes narrow when:14d filters', async () => {
+    // Verify college scanner feeds do not enforce narrow when:14d suppression and include non-Google feeds
+    const feedUrls = DEFAULT_COLLEGE_RSS_FEEDS.map((f) => f.url);
+    expect(feedUrls.some((u) => /when:14d/i.test(u))).toBe(false);
+    expect(feedUrls.some((u) => u.includes('collegiateflagfootball.com/feed/'))).toBe(true);
+    expect(feedUrls.some((u) => u.includes('breakawaydata.com/flag-football-updates/feed.xml'))).toBe(true);
+    expect(feedUrls.some((u) => u.includes('bing.com/news/search'))).toBe(true);
+
+    const appId = 'demo-dna-app';
+    const metaPath = `artifacts/${appId}/public/data/scannerMeta`;
+    const db = createInMemoryDb({});
+    const failingParser = {
+      parseURL: async () => {
+        throw new Error('Status code 503');
+      },
+    };
+    const runAt = Date.parse('2026-12-21T11:30:00.000Z');
+
+    const colRes = await runCollegeScan({
+      db,
+      appId,
+      parser: failingParser,
+      feeds: [{ type: 'NEW_PROGRAM', name: 'Test Feed', url: 'https://mock.test/rss' }],
+      now: runAt,
+      logger: { warn: () => {}, error: () => {} },
+    });
+    expect(colRes.lastRunStatus).toBe('error');
+    expect(colRes.lastRunError).toContain('Status code 503');
+    expect(db._getDoc(metaPath, 'colleges')).toMatchObject({
+      lastRunAt: runAt,
+      lastRunStatus: 'error',
+      lastRunError: 'Test Feed: Status code 503',
+      newStagedCount: 0,
+    });
+
+    const newsRes = await runNewsScan({
+      db,
+      appId,
+      parser: failingParser,
+      feeds: [{ name: 'Mock News', url: 'https://mock.test/news' }],
+      now: runAt,
+      logger: { warn: () => {}, error: () => {} },
+    });
+    expect(newsRes.lastRunStatus).toBe('error');
+    expect(newsRes.lastRunError).toContain('Status code 503');
+    expect(db._getDoc(metaPath, 'news')).toMatchObject({
+      lastRunAt: runAt,
+      lastRunStatus: 'error',
+      lastRunError: 'Mock News: Status code 503',
+      newStagedCount: 0,
+    });
+  });
+
+  it('parses Firestore Timestamp, ISO strings, epoch ms, and pre-fills review form helpers across field aliases', () => {
+    const sampleMs = Date.parse('2026-12-21T11:00:00.000Z');
+    expect(toEpochMs(sampleMs)).toBe(sampleMs);
+    expect(toEpochMs('2026-12-21T11:00:00.000Z')).toBe(sampleMs);
+    expect(toEpochMs({ toMillis: () => sampleMs })).toBe(sampleMs);
+    expect(toEpochMs({ seconds: Math.floor(sampleMs / 1000) })).toBe(sampleMs);
+    expect(toEpochMs({ _seconds: Math.floor(sampleMs / 1000) })).toBe(sampleMs);
+    expect(formatScannerTimestamp('2026-12-21T11:00:00.000Z')).not.toBe('Never run');
+
+    const newsDraft = newsItemToEditDraft({
+      headline: 'IU Kokomo expands varsity athletics',
+      description: 'New NAIA women flag program.',
+      source_url: 'https://news.iu.edu/flag',
+      source: 'News at IU',
+      category: 'college',
+      timestamp: sampleMs,
+    });
+    expect(newsDraft).toMatchObject({
+      title: 'IU Kokomo expands varsity athletics',
+      summary: 'New NAIA women flag program.',
+      sourceUrl: 'https://news.iu.edu/flag',
+      sourceName: 'News at IU',
+      category: 'COLLEGE',
+    });
+    expect(newsDraft.publishedAt).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+
+    const hints = parseCollegeHintsFromHeadline(
+      "Dickinson State hires Shannon Richards-Gebbia as inaugural women's flag football coach - The Dickinson Press",
+      'COACH_HIRE'
+    );
+    expect(hints.schoolName).toBe('Dickinson State');
+    expect(hints.headCoach).toBe('Shannon Richards-Gebbia');
+
+    const hints2 = parseCollegeHintsFromHeadline(
+      "University of Saint Francis To Add Women's Flag Football in 2027-28",
+      'NEW_PROGRAM'
+    );
+    expect(hints2.status).toBe('Launching 2027-28');
   });
 });
