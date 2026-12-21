@@ -15,7 +15,7 @@ rules_version = '2';
 //     mergeAnomalyFlag, ownerUid, metrics, combineHistory,
 //     combineEvent, combineLocation, combineDate, speedVerifications,
 //     isHidden, featured, featuredBlurb, spotlightHonor, scoutNotes,
-//     athleteUid, guardianUid, hasGuardianEmail, createdAt
+//     athleteUid, guardianUid, guardianUids, hasGuardianEmail, createdAt
 //   - Public tracking fields: views, recentViews
 //   - Nested Minor PII Subcollection: /artifacts/{appId}/public/data/players/{playerId}/playerPii/{docId}
 //     (Admin or owning family read-only; client writes denied)
@@ -66,7 +66,8 @@ rules_version = '2';
 //   - threadId, athleteId, scoutId, athleteName, guardianEmail, athleteEmail,
 //     senderName, senderSchool, senderId, senderRole, content, status, timestamp, readAt
 //
-// Collection: camps, pendingCamps, pendingEvents, eventLinkReports, pendingCollegeUpdates, news
+// Collection: camps, pendingCamps, pendingEvents, eventLinkReports, pendingCollegeUpdates,
+//   collegeScanQueue, scannerMeta, news
 // Collection: families/{uid}, parents/{uid}, athletes/{uid}, admins/{uid}
 // ===============================================================
 
@@ -200,6 +201,9 @@ service cloud.firestore {
       function isLinkedParent(playerData, playerId) {
         return isAuthenticated() && (
           ('guardianUid' in playerData && playerData.guardianUid == request.auth.uid) ||
+          ('guardianUids' in playerData &&
+           playerData.guardianUids is list &&
+           request.auth.uid in playerData.guardianUids) ||
           (isVerifiedAuthEmail() && (
             ('guardianEmail' in playerData &&
              playerData.guardianEmail is string &&
@@ -300,7 +304,7 @@ service cloud.firestore {
           'speedVerifications', 'mergedIntoId', 'mergedAt', 'verifiedAt',
           'clinicCohortId', 'mergeAnomalyFlag',
           'isHidden', 'featured', 'featuredBlurb', 'spotlightHonor', 'accessCode',
-          'scoutNotes', 'athleteUid', 'guardianUid', 'hasGuardianEmail',
+          'scoutNotes', 'athleteUid', 'guardianUid', 'guardianUids', 'hasGuardianEmail',
           'athleteEmail', 'guardianEmail', 'parentEmail', 'email',
           'athletePhone', 'guardianPhone', 'parentPhone',
           'guardianName', 'familyAddress', 'createdAt'
@@ -467,7 +471,7 @@ service cloud.firestore {
 
       // --- 2. NEWS COLLECTION ---
       match /news/{newsId} {
-        allow read: if true;
+        allow read: if isAdmin() || resource.data.status == 'approved';
         allow create, update, delete: if isAdmin();
       }
 
@@ -695,6 +699,15 @@ service cloud.firestore {
       match /mergeCandidates/{candidateId} {
         allow read: if isAdmin();
         allow write: if false;
+      }
+
+      // --- 13. COLLEGE SCAN QUEUE & SCANNER METADATA -- ADMIN ONLY ---
+      match /collegeScanQueue/{itemId} {
+        allow read, write: if isAdmin();
+      }
+
+      match /scannerMeta/{scannerId} {
+        allow read, write: if isAdmin();
       }
       }
     }

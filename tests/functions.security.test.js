@@ -8,6 +8,10 @@ import {
   calculateDNAScore as calculateClientDNAScore,
   calculateMaxSpeedMph as calculateClientMaxSpeedMph,
 } from '../src/utils/dnaScore.js';
+import {
+  parseArgs as parseBackfillUidArgs,
+  processAppId as processBackfillUidApp,
+} from '../scripts/backfill-player-uids.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -121,13 +125,17 @@ describe('Pass 1 Functions Hardening -- Exports & Dead Code Removal', () => {
     expect(functionsExports.scanFlagCamps).toBeUndefined();
   });
 
-  it('continues to export all 12 active v2 functions', () => {
+  it('continues to export all active v2 functions including Step 2.9 news & college scanners', () => {
     const expectedActive = [
       'importExternalProfile',
       'linkFamilyAccount',
       'sendMessage',
       'moderateMessage',
       'markMessageRead',
+      'scheduledNewsScan',
+      'scanNewsNow',
+      'scheduledCollegeScan',
+      'scanCollegesNow',
       'triggerCollegeScan',
       'batchFindCollegeDomains',
       'fetchImageAsDataUrl',
@@ -842,6 +850,8 @@ describe('Pass 4.1 Pre-Deploy Hardening -- markMessageRead Approval Gate & Expli
       'sendMessage',
       'moderateMessage',
       'markMessageRead',
+      'scanNewsNow',
+      'scanCollegesNow',
       'triggerCollegeScan',
       'batchFindCollegeDomains',
       'fetchImageAsDataUrl',
@@ -863,15 +873,18 @@ describe('Pass 4.1 Pre-Deploy Hardening -- markMessageRead Approval Gate & Expli
 });
 
 describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () => {
-  it('exports syncPublicLeaderboardPreview trigger and backfillLeaderboardPreview callable with no onSchedule', () => {
+  it('exports syncPublicLeaderboardPreview trigger, backfillLeaderboardPreview callable, and Step 2.9 scheduled scanners', () => {
     expect(typeof functionsExports.syncPublicLeaderboardPreview).toBe('function');
     expect(typeof functionsExports.backfillLeaderboardPreview).toBe('function');
+    expect(typeof functionsExports.scheduledNewsScan).toBe('function');
+    expect(typeof functionsExports.scanNewsNow).toBe('function');
+    expect(typeof functionsExports.scheduledCollegeScan).toBe('function');
+    expect(typeof functionsExports.scanCollegesNow).toBe('function');
 
-    const functionsSource = readFileSync(
-      path.resolve(__dirname, '../functions/index.js'),
-      'utf8'
-    );
-    expect(functionsSource).not.toMatch(/\bonSchedule\b/);
+    // Verify scheduledNewsScan schedule configuration
+    const newsSchedule = functionsExports.scheduledNewsScan?.__endpoint?.scheduleTrigger;
+    expect(newsSchedule?.schedule).toBe('0 6 * * *');
+    expect(newsSchedule?.timeZone).toBe('America/New_York');
   });
 
   it('builds strictly allow-listed topFive (<= 5), accurate counts, Verified tie-breaker sorting, and strips all PII & combine splits', () => {
@@ -1480,7 +1493,8 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
     expect(indexSrc).toMatch(/exports\.linkClinicAccessCode\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[clinicCodePepper\]/);
     expect(indexSrc).toMatch(/exports\.adminMergeAthleteRecords\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[resendApiKey\]/);
     expect(indexSrc).not.toMatch(/guardian-email-mismatch/);
-    expect(indexSrc).not.toMatch(/onSchedule\s*\(/);
+    expect(linkEndpoint?.scheduleTrigger).toBeUndefined();
+    expect(mergeEndpoint?.scheduleTrigger).toBeUndefined();
   });
 
   it('maintains 100% mathematical parity between functions/dnaScoreServer.js and src/utils/dnaScore.js across positions, MS scaling, Max Speed display-only, and blank inputs', () => {
@@ -1803,5 +1817,211 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
         })
       ).toThrow(expect.objectContaining({ code: 'invalid-argument' }));
     }
+  });
+
+  it('linkFamilyAccount atomically syncs athleteUid/guardianUid/guardianUids + updatedAt onto public players doc without PII and preserves transactional rate limiting', () => {
+    const indexSrc = readFileSync(path.resolve(__dirname, '../functions/index.js'), 'utf8');
+    const match = indexSrc.match(/exports\.linkFamilyAccount\s*=\s*onCall\([\s\S]*?^}\);/m);
+    expect(match).not.toBeNull();
+    const linkSrc = match[0];
+
+    expect(linkSrc).toContain('db.runTransaction(async (tx)');
+    expect(linkSrc).toContain('tx.get(rateLimitRef)');
+    expect(linkSrc).toContain('tx.get(athleteRateLimitRef)');
+    expect(linkSrc).toContain('const publicUpdates = { updatedAt: now };');
+    expect(linkSrc).toContain('FieldValue.arrayUnion');
+    expect(linkSrc).toContain('if (!existingGuardianUid)');
+    expect(linkSrc).toContain('publicUpdates.guardianUid = uid;');
+    expect(linkSrc).toContain('publicUpdates.athleteUid = uid;');
+    expect(linkSrc).toContain('tx.update(playerRef, publicUpdates);');
+    expect(linkSrc).toContain('tx.set(userDocRef, {');
+    expect(linkSrc).toContain('linkedAthleteId: cleanAthleteId,');
+    expect(linkSrc).toContain('linkedAt: now,');
+    // Must NEVER write PII email/phone/address onto publicUpdates
+    expect(linkSrc).not.toMatch(/publicUpdates\.(athleteEmail|guardianEmail|parentEmail|email|athletePhone|guardianPhone|guardianName|familyAddress|accessCode)\b/);
+  });
+
+  it('backfill-player-uids.js defaults to dry-run, syncs missing athleteUid and multi-parent guardianUids without PII, skips NOT_FOUND and athlete CONFLICT, and batches <= 400 ops on --apply', async () => {
+    expect(parseBackfillUidArgs([])).toMatchObject({ dryRun: false, apply: false });
+    expect(parseBackfillUidArgs(['--dry-run'])).toMatchObject({ dryRun: true, apply: false });
+    expect(parseBackfillUidArgs(['--apply'])).toMatchObject({ dryRun: false, apply: true });
+    expect(() => parseBackfillUidArgs(['--dry-run', '--apply'])).toThrow(/Cannot pass both/);
+
+    const appId = 'demo-dna-app';
+    const base = `artifacts/${appId}/public/data`;
+
+    const buildMockDb = () => {
+      const store = new Map([
+        [
+          `${base}/players/5ise2sCUuHcqqEHnrSCg`,
+          { name: 'Half Linked Athlete', gradYear: 2028 },
+        ],
+        [
+          `${base}/players/player-synced`,
+          { name: 'Already Synced', athleteUid: 'uid-synced', guardianUid: 'uid-parent-1' },
+        ],
+        [
+          `${base}/players/player-conflict`,
+          { name: 'Conflict Player', athleteUid: 'uid-original-owner' },
+        ],
+      ]);
+
+      const collections = new Map([
+        [
+          `${base}/athletes`,
+          [
+            {
+              id: '1I1PQuyzE2Vr219cZrsVbLnlnvP2',
+              data: {
+                uid: '1I1PQuyzE2Vr219cZrsVbLnlnvP2',
+                linkedAthleteId: '5ise2sCUuHcqqEHnrSCg',
+                role: 'athlete',
+                email: 'secret.minor@example.com',
+                phone: '555-0100',
+              },
+            },
+            {
+              id: 'uid-synced',
+              data: { uid: 'uid-synced', linkedAthleteId: 'player-synced', role: 'athlete' },
+            },
+            {
+              id: 'uid-missing-player',
+              data: { uid: 'uid-missing-player', linkedAthleteId: 'player-does-not-exist', role: 'athlete' },
+            },
+            {
+              id: 'uid-intruder',
+              data: { uid: 'uid-intruder', linkedAthleteId: 'player-conflict', role: 'athlete' },
+            },
+          ],
+        ],
+        [
+          `${base}/parents`,
+          [
+            {
+              id: 'uid-parent-new',
+              data: {
+                uid: 'uid-parent-new',
+                linkedAthleteId: '5ise2sCUuHcqqEHnrSCg',
+                role: 'parent',
+                email: 'secret.parent@example.com',
+              },
+            },
+            {
+              id: 'uid-parent-second',
+              data: {
+                uid: 'uid-parent-second',
+                linkedAthleteId: 'player-synced',
+                role: 'parent',
+                email: 'secret.parent2@example.com',
+              },
+            },
+          ],
+        ],
+        [`${base}/families`, []],
+      ]);
+
+      const committedBatches = [];
+
+      const applyPatchToDoc = (current, patch) => {
+        const next = { ...current };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v && typeof v === 'object' && Array.isArray(v.elements)) {
+            const existingArr = Array.isArray(next[k]) ? [...next[k]] : [];
+            for (const el of v.elements) {
+              if (!existingArr.includes(el)) existingArr.push(el);
+            }
+            next[k] = existingArr;
+          } else {
+            next[k] = v;
+          }
+        }
+        return next;
+      };
+
+      const db = {
+        collection: (colPath) => ({
+          get: async () => ({
+            docs: (collections.get(colPath) || []).map((entry) => ({
+              id: entry.id,
+              data: () => entry.data,
+            })),
+          }),
+          doc: (docId) => {
+            const fullPath = `${colPath}/${docId}`;
+            return {
+              path: fullPath,
+              get: async () => ({
+                exists: store.has(fullPath),
+                ref: { path: fullPath },
+                data: () => store.get(fullPath),
+              }),
+            };
+          },
+        }),
+        batch: () => {
+          const ops = [];
+          return {
+            update: (ref, patch) => {
+              ops.push({ path: ref.path, patch });
+            },
+            commit: async () => {
+              committedBatches.push(ops);
+              for (const op of ops) {
+                store.set(op.path, applyPatchToDoc(store.get(op.path) || {}, op.patch));
+              }
+            },
+          };
+        },
+      };
+
+      return { db, store, committedBatches };
+    };
+
+    // 1. Dry-run performs ZERO writes
+    const dryEnv = buildMockDb();
+    const drySummary = await processBackfillUidApp(dryEnv.db, appId, { apply: false });
+    expect(drySummary).toMatchObject({
+      scanned: 6,
+      alreadySynced: 1,
+      toUpdate: 3,
+      updated: 0,
+      notFound: 1,
+      conflicts: 1,
+      batchesCommitted: 0,
+    });
+    expect(dryEnv.committedBatches).toHaveLength(0);
+    expect(dryEnv.store.get(`${base}/players/5ise2sCUuHcqqEHnrSCg`)).not.toHaveProperty('athleteUid');
+
+    // 2. Apply mode commits minimal non-PII patches, preserves existing guardianUid while adding second parent to guardianUids, and never overwrites athlete CONFLICT
+    const applyEnv = buildMockDb();
+    const applySummary = await processBackfillUidApp(applyEnv.db, appId, { apply: true });
+    expect(applySummary).toMatchObject({
+      scanned: 6,
+      alreadySynced: 1,
+      toUpdate: 0,
+      updated: 3,
+      playerDocsUpdated: 2,
+      notFound: 1,
+      conflicts: 1,
+      batchesCommitted: 1,
+    });
+
+    const patchedPlayer = applyEnv.store.get(`${base}/players/5ise2sCUuHcqqEHnrSCg`);
+    expect(patchedPlayer.athleteUid).toBe('1I1PQuyzE2Vr219cZrsVbLnlnvP2');
+    expect(patchedPlayer.guardianUid).toBe('uid-parent-new');
+    expect(patchedPlayer.guardianUids).toEqual(['uid-parent-new']);
+    expect(typeof patchedPlayer.updatedAt).toBe('number');
+    expect(patchedPlayer).not.toHaveProperty('email');
+    expect(patchedPlayer).not.toHaveProperty('athleteEmail');
+    expect(patchedPlayer).not.toHaveProperty('guardianEmail');
+    expect(patchedPlayer).not.toHaveProperty('phone');
+
+    // Multi-parent player preserves first guardianUid and unions both parents into guardianUids
+    const multiParentPlayer = applyEnv.store.get(`${base}/players/player-synced`);
+    expect(multiParentPlayer.guardianUid).toBe('uid-parent-1');
+    expect(multiParentPlayer.guardianUids).toEqual(['uid-parent-1', 'uid-parent-second']);
+
+    // Conflict player MUST retain original athleteUid untouched
+    expect(applyEnv.store.get(`${base}/players/player-conflict`).athleteUid).toBe('uid-original-owner');
   });
 });

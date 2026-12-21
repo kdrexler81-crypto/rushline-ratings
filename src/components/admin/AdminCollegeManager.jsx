@@ -1,18 +1,26 @@
 // src/components/admin/AdminCollegeManager.jsx
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, writeBatch
+  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, writeBatch, runTransaction
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../../context/AppContext';
 import { safeHttpUrl } from '../../utils/safeUrl';
+import { formatScannerTimestamp } from '../../utils/newsWire';
 import {
   GraduationCap, Upload, Plus, Search, Trash2, Edit3, Save, X,
-  Loader2, Radar, ExternalLink, Database, CheckCircle2, Mail, MapPin
+  Loader2, Radar, ExternalLink, Database, CheckCircle2, Mail, MapPin, Clock, Check
 } from 'lucide-react';
 import COLLEGES_JSON from '../../data/colleges.json';
 const DIVISIONS = [
   'NCAA DI', 'NCAA DII', 'NCAA DIII', 'NAIA', 'NJCAA', '3C2A', 'USCAA', 'Club'
+];
+
+const QUEUE_DIFF_FIELDS = [
+  { key: 'headCoach', label: 'Head Coach' },
+  { key: 'email', label: 'Coach Email' },
+  { key: 'division', label: 'Division' },
+  { key: 'status', label: 'Program Status' },
 ];
 
 const EMPTY_FORM = {
@@ -61,6 +69,9 @@ export const AdminCollegeManager = ({ db, appId }) => {
   const [divisionFilter, setDivisionFilter] = useState('All');
   const { app } = useApp();
   const [pendingUpdates, setPendingUpdates] = useState([]);
+  const [collegeQueue, setCollegeQueue] = useState([]);
+  const [scannerMeta, setScannerMeta] = useState(null);
+  const [busyQueueId, setBusyQueueId] = useState(null);
   const [scanningRadar, setScanningRadar] = useState(false);
   const [activePendingId, setActivePendingId] = useState(null);
 
@@ -167,17 +178,49 @@ const handleBatchFindLogos = async () => {
     });
     return () => unsub();
   }, [db, appId]);
-useEffect(() => {
-    if (!db || !appId) return;
+  useEffect(() => {
+    if (!db || !appId) return undefined;
     const pendingRef = collection(db, 'artifacts', appId, 'public', 'data', 'pendingCollegeUpdates');
-    const unsub = onSnapshot(pendingRef, (snap) => {
+    const queueRef = collection(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue');
+    const metaRef = doc(db, 'artifacts', appId, 'public', 'data', 'scannerMeta', 'colleges');
+
+    const unsubPending = onSnapshot(pendingRef, (snap) => {
       const items = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((item) => item.status === 'pending')
         .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       setPendingUpdates(items);
     });
-    return () => unsub();
+
+    const unsubQueue = onSnapshot(
+      queueRef,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((item) => item.status === 'pending')
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setCollegeQueue(items);
+      },
+      (err) => {
+        console.error('collegeScanQueue listener error:', err);
+      }
+    );
+
+    const unsubMeta = onSnapshot(
+      metaRef,
+      (snap) => {
+        setScannerMeta(snap.exists() ? snap.data() : null);
+      },
+      (err) => {
+        console.error('scannerMeta/colleges listener error:', err);
+      }
+    );
+
+    return () => {
+      unsubPending();
+      unsubQueue();
+      unsubMeta();
+    };
   }, [db, appId]);
   const filteredColleges = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -193,22 +236,146 @@ useEffect(() => {
       return matchesTerm && matchesDiv;
     });
   }, [colleges, searchTerm, divisionFilter]);
-const handleRunRadarNow = async () => {
+  const handleRunRadarNow = async () => {
+    if (!app) return;
     setScanningRadar(true);
     setStatusMsg(null);
     try {
-      const scanFn = httpsCallable(getFunctions(app), 'triggerCollegeScan');
+      const scanFn = httpsCallable(getFunctions(app), 'scanCollegesNow', { timeout: 120000 });
       const { data } = await scanFn({ appId });
+      const staged = data?.newStagedCount ?? data?.added ?? 0;
       setStatusMsg({
         type: 'success',
-        text: data.added > 0
-          ? `Radar scan complete: found ${data.added} new program or coaching update${data.added > 1 ? 's' : ''}.`
-          : 'Radar scan complete: no new college updates found since last check.'
+        text: staged > 0
+          ? `College scan complete: staged ${staged} new school or field update${staged > 1 ? 's' : ''} for side-by-side review.`
+          : 'College scan complete: no new school or coach updates found since last check.'
       });
     } catch (err) {
-      setStatusMsg({ type: 'error', text: 'Radar scan failed: ' + err.message });
+      setStatusMsg({ type: 'error', text: 'College scan failed: ' + err.message });
     } finally {
       setScanningRadar(false);
+    }
+  };
+
+  // Transactional Approve & Merge from collegeScanQueue -> live colleges doc
+  const handleApproveAndMergeQueueItem = async (item) => {
+    if (!db || !item?.id) return;
+    setBusyQueueId(item.id);
+    setStatusMsg(null);
+    try {
+      const queueDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue', item.id);
+      const collegesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'colleges');
+
+      const mergeResult = await runTransaction(db, async (tx) => {
+        const queueSnap = await tx.get(queueDocRef);
+        if (!queueSnap.exists()) {
+          throw new Error('Queue item no longer exists.');
+        }
+        const queueData = queueSnap.data() || {};
+        if (queueData.status !== 'pending') {
+          throw new Error(`Queue item is already ${queueData.status}.`);
+        }
+
+        const now = Date.now();
+        const proposed = queueData.proposedValues || {};
+        const changed = Array.isArray(queueData.changedFields) && queueData.changedFields.length > 0
+          ? queueData.changedFields
+          : ['headCoach', 'email', 'division', 'status'];
+
+        let targetCollegeRef;
+        let actionType = 'updated';
+
+        if (queueData.collegeId) {
+          targetCollegeRef = doc(collegesColRef, queueData.collegeId);
+          const collegeSnap = await tx.get(targetCollegeRef);
+          if (!collegeSnap.exists()) {
+            throw new Error(`Target college (${queueData.collegeId}) not found.`);
+          }
+
+          const updates = { updatedAt: now };
+          if (changed.includes('headCoach') && proposed.headCoach) {
+            updates.coach = proposed.headCoach;
+            updates.headCoach = proposed.headCoach;
+          }
+          if (changed.includes('email') && proposed.email) {
+            updates.email = proposed.email;
+          }
+          if (changed.includes('division') && proposed.division) {
+            updates.division = proposed.division;
+          }
+          if (changed.includes('status') && proposed.status) {
+            updates.status = proposed.status;
+          }
+
+          tx.update(targetCollegeRef, updates);
+        } else {
+          targetCollegeRef = doc(collegesColRef);
+          actionType = 'created';
+          tx.set(targetCollegeRef, {
+            name: String(queueData.schoolName || proposed.name || 'Unnamed College').trim(),
+            state: String(queueData.state || proposed.state || '').trim().toUpperCase(),
+            division: proposed.division || 'NCAA DIII',
+            conference: String(queueData.conference || proposed.conference || '').trim(),
+            coach: proposed.headCoach || 'TBA',
+            headCoach: proposed.headCoach || 'TBA',
+            email: proposed.email || '',
+            phone: String(queueData.phone || proposed.phone || '').trim(),
+            status: proposed.status || 'Announced',
+            website: safeHttpUrl(queueData.website) || '',
+            questionnaireUrl: safeHttpUrl(queueData.questionnaireUrl) || '',
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        tx.update(queueDocRef, {
+          status: 'merged',
+          mergedAt: now,
+          mergedCollegeId: targetCollegeRef.id,
+          updatedAt: now,
+        });
+
+        return { actionType, collegeId: targetCollegeRef.id, schoolName: queueData.schoolName || item.schoolName };
+      });
+
+      setStatusMsg({
+        type: 'success',
+        text: `Approved & merged "${mergeResult.schoolName}" (${mergeResult.actionType} live directory record).`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: `Merge failed: ${err?.message || 'Unable to merge queue item.'}`,
+      });
+    } finally {
+      setBusyQueueId(null);
+    }
+  };
+
+  const handleRejectQueueItem = async (item) => {
+    if (!db || !item?.id) return;
+    setBusyQueueId(item.id);
+    setStatusMsg(null);
+    try {
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue', item.id),
+        {
+          status: 'rejected',
+          rejectedAt: Date.now(),
+          updatedAt: Date.now(),
+        }
+      );
+      setStatusMsg({
+        type: 'success',
+        text: `Rejected proposed update for "${item.schoolName}".`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: `Reject failed: ${err?.message || 'Unable to reject queue item.'}`,
+      });
+    } finally {
+      setBusyQueueId(null);
     }
   };
 
@@ -478,95 +645,245 @@ const handleRunRadarNow = async () => {
           {statusMsg.text}
         </div>
       )}
-{/* WEEKLY RADAR: PENDING APPROVAL QUEUE */}
-      <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* COLLEGE SCANNER & SIDE-BY-SIDE DIFF QUEUE */}
+      <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 flex items-center gap-1.5">
-              <Radar size={14} /> Weekly Program & Coach Radar
+            <span className="text-[10px] font-black uppercase tracking-widest text-[#007A99] flex items-center gap-1.5">
+              <Radar size={14} /> College Directory &amp; Coach Scanner
             </span>
             <h4 className="text-sm font-extrabold text-slate-900 mt-0.5">
-              {pendingUpdates.length} Pending Update{pendingUpdates.length !== 1 ? 's' : ''} to Review
+              {collegeQueue.length} Pending Diff{collegeQueue.length !== 1 ? 's' : ''} in Review Queue
             </h4>
+            <div
+              data-testid="college-scanner-last-run"
+              className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[11px] font-semibold text-slate-500"
+            >
+              <span className="inline-flex items-center gap-1">
+                <Clock size={11} className="text-[#007A99]" />
+                Last Scan: {formatScannerTimestamp(scannerMeta?.lastRunAt)}
+              </span>
+              {scannerMeta?.lastRunStatus && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                    scannerMeta.lastRunStatus === 'success'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : scannerMeta.lastRunStatus === 'partial'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  {scannerMeta.lastRunStatus}
+                </span>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleRunRadarNow}
-            disabled={scanningRadar}
-            className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-[10px] font-bold uppercase tracking-wider px-4 py-2 rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
-          >
-            {scanningRadar ? <><Loader2 size={13} className="animate-spin" /> Scanning News...</> : <><Radar size={13} /> Scan Now</>}
-          </button>
-          <button
-            type="button"
-            onClick={handleBatchFindLogos}
-            disabled={findingLogos}
-            className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-2 transition-colors shadow-sm"
-          >
-            {findingLogos ? (logoProgress || 'Finding Logos...') : 'Auto-Find Missing Logos'}
-          </button>
-          <button
-            type="button"
-            onClick={handleEnrichBatch}
-            disabled={enriching}
-            className="bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-2 transition-colors shadow-sm"
-          >
-            {enriching ? (
-              <><Loader2 size={13} className="animate-spin" /> Enriching 4 Schools...</>
-            ) : (
-              'Auto-Fill Missing Info (Batch of 4)'
-            )}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="college-scan-now-btn"
+              onClick={handleRunRadarNow}
+              disabled={scanningRadar}
+              className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-[10px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              {scanningRadar ? <><Loader2 size={13} className="animate-spin" /> Scanning Colleges...</> : <><Radar size={13} /> Scan Now</>}
+            </button>
+            <button
+              type="button"
+              onClick={handleBatchFindLogos}
+              disabled={findingLogos}
+              className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-2 transition-colors shadow-sm"
+            >
+              {findingLogos ? (logoProgress || 'Finding Logos...') : 'Auto-Find Missing Logos'}
+            </button>
+            <button
+              type="button"
+              onClick={handleEnrichBatch}
+              disabled={enriching}
+              className="bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-2 transition-colors shadow-sm"
+            >
+              {enriching ? (
+                <><Loader2 size={13} className="animate-spin" /> Enriching 4 Schools...</>
+              ) : (
+                'Auto-Fill Missing Info (Batch of 4)'
+              )}
+            </button>
+          </div>
         </div>
 
-        {pendingUpdates.length > 0 ? (
-          <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-            {pendingUpdates.map((item) => (
-              <div key={item.id} className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                      item.type === 'COACH HIRE' ? 'bg-slate-100 text-[#007A99]' : 'bg-emerald-100 text-emerald-700'
-                    }`}>
-                      {item.type}
-                    </span>
-                    {safeHttpUrl(item.link) && (
-                      <a
-                        href={safeHttpUrl(item.link)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[10px] font-bold text-[#007A99] hover:underline flex items-center gap-1"
-                      >
-                        Read Article <ExternalLink size={10} />
-                      </a>
-                    )}
-                  </div>
-                  <p className="text-xs font-bold text-slate-800 leading-snug">{item.title}</p>
-                </div>
+        {/* SIDE-BY-SIDE DIFF CARDS (collegeScanQueue) */}
+        {collegeQueue.length > 0 ? (
+          <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+            {collegeQueue.map((item) => {
+              const currentVals = item.currentValues || {};
+              const proposedVals = item.proposedValues || {};
+              const changedSet = new Set(Array.isArray(item.changedFields) ? item.changedFields : []);
+              const isBusy = busyQueueId === item.id;
+              const safeSource = safeHttpUrl(item.sourceUrl);
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleStartFromPending(item)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider transition-colors"
-                  >
-                    Use in Form
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDismissPending(item.id)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 text-[10px] font-bold uppercase tracking-wider transition-colors"
-                  >
-                    Dismiss
-                  </button>
+              return (
+                <div
+                  key={item.id}
+                  data-testid={`college-queue-item-${item.id}`}
+                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider ${
+                            item.collegeId
+                              ? 'bg-slate-100 text-[#0A192F]'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {item.collegeId ? 'Field Update' : 'New Program'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                            item.validationStatus === 'passed'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {item.validationStatus || 'needs_review'}
+                        </span>
+                        {safeSource && (
+                          <a
+                            href={safeSource}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] font-bold text-[#007A99] hover:underline inline-flex items-center gap-1"
+                          >
+                            Verify Source <ExternalLink size={10} />
+                          </a>
+                        )}
+                      </div>
+                      <h5 className="text-sm font-extrabold text-slate-900">
+                        {item.schoolName} {item.state ? `(${item.state})` : ''}
+                      </h5>
+                      {item.sourceTitle && (
+                        <p className="text-xs text-slate-500 mt-0.5 break-words">{item.sourceTitle}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`college-queue-approve-${item.id}`}
+                        onClick={() => handleApproveAndMergeQueueItem(item)}
+                        disabled={isBusy}
+                        className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        {isBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                        Approve &amp; Merge
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`college-queue-reject-${item.id}`}
+                        onClick={() => handleRejectQueueItem(item)}
+                        disabled={isBusy}
+                        className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-700 disabled:opacity-50 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <X size={13} /> Reject
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* SIDE-BY-SIDE DIFF TABLE (CURRENT VS. PROPOSED) */}
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          <th className="py-2 px-3 w-32">Field</th>
+                          <th className="py-2 px-3">Current</th>
+                          <th className="py-2 px-3">Proposed</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {QUEUE_DIFF_FIELDS.map(({ key, label }) => {
+                          const cur = currentVals[key] || '';
+                          const prop = proposedVals[key] || '';
+                          const isChanged = changedSet.has(key) || (cur !== prop && Boolean(prop));
+                          return (
+                            <tr
+                              key={key}
+                              className={isChanged ? 'bg-cyan-50/40' : 'bg-white'}
+                            >
+                              <td className="py-2 px-3 font-bold text-slate-700">{label}</td>
+                              <td className={`py-2 px-3 ${isChanged && cur ? 'text-rose-700 line-through' : 'text-slate-500'}`}>
+                                {cur || <span className="italic text-slate-400">Empty</span>}
+                              </td>
+                              <td className={`py-2 px-3 ${isChanged ? 'font-bold text-emerald-800' : 'text-slate-700'}`}>
+                                {prop || <span className="italic text-slate-400">Unchanged</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
-          <p className="text-xs font-semibold text-amber-800/80">
-            All caught up. The radar runs automatically every Monday at 9:00 AM ET, or click <strong>Scan Now</strong> to check immediately.
+          <p className="text-xs font-semibold text-slate-600">
+            All caught up. Click <strong>Scan Now</strong> to check for newly announced programs or coaching changes.
           </p>
+        )}
+
+        {/* LEGACY USER-REPORTED ALERTS (IF ANY) */}
+        {pendingUpdates.length > 0 && (
+          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+            <h5 className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+              Community / Manual College Reports ({pendingUpdates.length})
+            </h5>
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {pendingUpdates.map((item) => (
+                <div key={item.id} className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                        item.type === 'COACH HIRE' ? 'bg-slate-100 text-[#007A99]' : 'bg-emerald-100 text-emerald-700'
+                      }`}>
+                        {item.type || 'REPORT'}
+                      </span>
+                      {safeHttpUrl(item.link) && (
+                        <a
+                          href={safeHttpUrl(item.link)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-[#007A99] hover:underline flex items-center gap-1"
+                        >
+                          Read Article <ExternalLink size={10} />
+                        </a>
+                      )}
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 leading-snug">{item.title}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleStartFromPending(item)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider transition-colors"
+                    >
+                      Use in Form
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDismissPending(item.id)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
       {/* MANUAL ADD / EDIT FORM */}

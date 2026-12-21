@@ -976,6 +976,8 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
       ['triggerCampScan', { appId: APP_ID }],
       ['batchFindCollegeDomains', { appId: APP_ID, schools: [{ id: 'c1', name: 'Keiser University' }] }],
       ['triggerCollegeScan', { appId: APP_ID }],
+      ['scanNewsNow', { appId: APP_ID }],
+      ['scanCollegesNow', { appId: APP_ID }],
     ];
     for (const [fnName, payload] of unauthChecks) {
       const res = await invokeCallable(fnName, payload, null);
@@ -1002,6 +1004,8 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
       ['triggerCampScan', { appId: APP_ID }],
       ['batchFindCollegeDomains', { appId: APP_ID, schools: [{ id: 'c1', name: 'Keiser University' }] }],
       ['triggerCollegeScan', { appId: APP_ID }],
+      ['scanNewsNow', { appId: APP_ID }],
+      ['scanCollegesNow', { appId: APP_ID }],
     ];
     for (const token of [athleteSignIn.idToken, fakeAdminSignIn.idToken]) {
       for (const [fnName, payload] of adminChecks) {
@@ -1319,10 +1323,11 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     );
     expect(cleanParentLinkRes.ok).toBe(true);
 
-    // Confirm public players doc has mirrored UIDs and ZERO PII, while private playerPii has mirrored UIDs + contact PII
+    // Confirm public players doc has mirrored UIDs (including guardianUids) and ZERO PII, while private playerPii has mirrored UIDs + contact PII
     const linkedPlayerDoc = await getFirestoreDoc('players', 'player-link-target');
     expect(linkedPlayerDoc.data.athleteUid).toBe(linkAthleteUser.uid);
     expect(linkedPlayerDoc.data.guardianUid).toBe(linkParentUser.uid);
+    expect(linkedPlayerDoc.data.guardianUids).toEqual([linkParentUser.uid]);
     expect(linkedPlayerDoc.data.accessCode).toBeUndefined();
     expect(linkedPlayerDoc.data.athleteEmail).toBeUndefined();
     expect(linkedPlayerDoc.data.guardianEmail).toBeUndefined();
@@ -1338,7 +1343,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(linkedPiiDoc.data.guardianUid).toBe(linkParentUser.uid);
     expect(linkedPiiDoc.data.guardianEmail).toBe(linkParentEmail);
 
-    // 3c. Second user attempting to hijack already-claimed athleteUid or guardianUid even with valid accessCode -> ALREADY_EXISTS
+    // 3c. Second user attempting to hijack already-claimed athleteUid even with valid accessCode -> ALREADY_EXISTS
     const hijackAthleteRes = await invokeCallable(
       'linkFamilyAccount',
       {
@@ -1354,25 +1359,43 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(hijackAthleteRes.ok).toBe(false);
     expect(hijackAthleteRes.body?.error?.status).toBe('ALREADY_EXISTS');
 
-    const hijackParentRes = await invokeCallable(
+    // Second parent linking with valid accessCode succeeds, preserves first guardianUid, and appends to guardianUids
+    const secondParentCreds = {
+      email: 'second.parent@test.com',
+      password: 'LinkPass123!',
+      name: 'Morgan Second Parent',
+      emailVerified: true,
+    };
+    const secondParentUser = await createAuthUser(secondParentCreds);
+    const secondParentSignIn = await signInWithPasswordEmulator(secondParentCreds);
+    expect(secondParentSignIn.ok).toBe(true);
+
+    const secondParentLinkRes = await invokeCallable(
       'linkFamilyAccount',
       {
         appId: APP_ID,
         athleteId: 'player-link-target',
         accessCode: 'LINK99',
         role: 'parent',
-        fullName: 'Hijacker Parent',
-        phone: '555-9999',
+        fullName: 'Morgan Second Parent',
+        phone: '555-7878',
       },
-      outsiderSignIn.idToken
+      secondParentSignIn.idToken
     );
-    expect(hijackParentRes.ok).toBe(false);
-    expect(hijackParentRes.body?.error?.status).toBe('ALREADY_EXISTS');
+    expect(secondParentLinkRes.ok).toBe(true);
 
-    // Confirm hijacker did not overwrite existing UIDs
-    const afterHijackDoc = await getFirestoreDoc('players', 'player-link-target');
-    expect(afterHijackDoc.data.athleteUid).toBe(linkAthleteUser.uid);
-    expect(afterHijackDoc.data.guardianUid).toBe(linkParentUser.uid);
+    // Confirm athleteUid & primary guardianUid were NOT overwritten, both parents are in guardianUids, and primary playerPii stayed intact
+    const afterSecondParentDoc = await getFirestoreDoc('players', 'player-link-target');
+    expect(afterSecondParentDoc.data.athleteUid).toBe(linkAthleteUser.uid);
+    expect(afterSecondParentDoc.data.guardianUid).toBe(linkParentUser.uid);
+    expect(afterSecondParentDoc.data.guardianUids).toEqual(
+      expect.arrayContaining([linkParentUser.uid, secondParentUser.uid])
+    );
+    expect(afterSecondParentDoc.data.guardianUids).toHaveLength(2);
+
+    const afterSecondParentPii = await getPlayerPiiDoc('player-link-target');
+    expect(afterSecondParentPii.data.guardianUid).toBe(linkParentUser.uid);
+    expect(afterSecondParentPii.data.guardianEmail).toBe(linkParentEmail);
 
     // 3d. 5 consecutive wrong accessCode guesses from the same UID -> 6th attempt returns RESOURCE_EXHAUSTED
     await setFirestoreDoc('players', 'player-bruteforce-target', {

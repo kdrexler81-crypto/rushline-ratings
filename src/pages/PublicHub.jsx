@@ -1,7 +1,7 @@
 // src/pages/PublicHub.jsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import {
   Activity, Megaphone, ExternalLink, Globe,
   Calendar, ChevronRight, Zap, Search, Lock
@@ -24,6 +24,7 @@ import {
   getVerifiedEventAttribution,
 } from '../config/verification';
 import { safeHttpUrl } from '../utils/safeUrl';
+import { sortApprovedNews, formatNewsDate } from '../utils/newsWire';
 
 const LOCKED_SPLIT_TOOLTIP = 'Sign up for a free account to view full combine splits';
 
@@ -86,31 +87,36 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
   const isAuthenticated = Boolean(authUser);
   const returnToPath = location.pathname === '/leaderboard' ? '/leaderboard' : '/';
 
-  // 1. FETCH INTERNAL & AUTOMATED NEWS FROM FIREBASE
+  // 1. FETCH APPROVED NEWS STRICTLY FROM FIRESTORE (SORTED BY ORIGINAL publishedAt DESC)
   useEffect(() => {
-    if (!isFirebaseActive || !db) return;
+    if (!isFirebaseActive || !db) {
+      setLoading(false);
+      return;
+    }
     const q = query(
       collection(db, 'artifacts', appId, 'public', 'data', 'news'),
-      orderBy('timestamp', 'desc'),
-      limit(15)
+      where('status', '==', 'approved')
     );
-    const unsub = onSnapshot(q, (snap) => {
-      const newsItems = [];
-      snap.forEach((docSnap) => newsItems.push({ id: docSnap.id, source: 'internal', ...docSnap.data() }));
-      setNewsFeed(newsItems);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const newsItems = [];
+        snap.forEach((docSnap) =>
+          newsItems.push({ id: docSnap.id, ...docSnap.data() })
+        );
+        setNewsFeed(sortApprovedNews(newsItems, 15));
+        setLoading(false);
+      },
+      (err) => {
+        console.error('News wire listener error:', err?.code, err?.message, err);
+        setNewsFeed([]);
+        setLoading(false);
+      }
+    );
     return () => unsub();
   }, [db, appId, isFirebaseActive]);
 
-  // 2. MIX IN EXTERNAL WEB NEWS (deterministic timestamps for clean SSR hydration)
-  const webNews = [
-    { id: 'web1', title: "Flag Football Officially Added to the 2028 LA Olympic Games", category: "GLOBAL", timestamp: Date.parse('2026-12-16T12:00:00.000Z'), source: 'web', link: "https://olympics.com" },
-    { id: 'web2', title: "NAIA Announces Continued Expansion of Women's Flag Football Programs", category: "COLLEGE", timestamp: Date.parse('2026-12-15T12:00:00.000Z'), source: 'web', link: "https://naia.org" },
-    { id: 'web3', title: "NFL Pledges Additional Funding for High School Girls Flag Programs Nationwide", category: "INDUSTRY", timestamp: Date.parse('2026-12-12T12:00:00.000Z'), source: 'web', link: "https://nfl.com/play60" }
-  ];
-
-  const combinedFeed = [...newsFeed, ...webNews].sort((a, b) => b.timestamp - a.timestamp);
+  const approvedNewsFeed = useMemo(() => sortApprovedNews(newsFeed, 15), [newsFeed]);
 
   // 3. AUTHENTICATED FULL LEADERBOARD (HS & MS, EXCLUDING HIDDEN PROFILES, VERIFIED TIE-BREAKER)
   const visiblePlayers = useMemo(
@@ -644,15 +650,19 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                     <div className="animate-spin w-7 h-7 border-2 border-[#007A99] border-t-transparent rounded-full mx-auto mb-3" />
                     <p className="text-xs font-medium text-slate-500">Loading latest updates...</p>
                   </div>
-                ) : combinedFeed.length === 0 ? (
+                ) : approvedNewsFeed.length === 0 ? (
                   <div className="bg-slate-50 p-12 rounded-xl border border-slate-200 text-center">
                     <Activity size={28} className="mx-auto text-slate-400 mb-3" />
-                    <p className="text-xs font-medium text-slate-500">No news available.</p>
+                    <p className="text-xs font-medium text-slate-500">No approved news articles yet.</p>
                   </div>
                 ) : (
-                  combinedFeed.map((news) => (
+                  approvedNewsFeed.map((news) => {
+                    const articleUrl = safeHttpUrl(news.link || news.sourceUrl || news.source_url);
+                    const formattedDate = formatNewsDate(news);
+                    return (
                     <div
                       key={news.id}
+                      data-testid="news-wire-item"
                       className="bg-slate-50/70 p-3.5 sm:p-4 rounded-xl border border-slate-200/80 hover:bg-white hover:border-slate-300 hover:shadow-xs transition-all flex gap-3 sm:gap-3.5"
                     >
                       {/* FEED ICON */}
@@ -665,19 +675,21 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 mb-1.5">
                           <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${getCategoryBadge(news.category)}`}>
-                            {news.category}
+                            {news.category || 'INDUSTRY'}
                           </span>
-                          <span className="text-[11px] font-medium text-slate-500 font-metric flex items-center gap-1">
-                            <Calendar size={11} /> {new Date(news.timestamp).toLocaleDateString()}
-                          </span>
+                          {formattedDate && (
+                            <span className="text-[11px] font-medium text-slate-500 font-metric flex items-center gap-1">
+                              <Calendar size={11} /> {formattedDate}
+                            </span>
+                          )}
                         </div>
                         <h3 className="text-sm font-bold text-slate-900 leading-snug break-words">
                           {news.title}
                         </h3>
 
-                        {safeHttpUrl(news.link) && (
+                        {articleUrl && (
                           <a
-                            href={safeHttpUrl(news.link)}
+                            href={articleUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-[#007A99] hover:text-[#0A192F] mt-2.5 hover:underline"
@@ -687,7 +699,8 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         )}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

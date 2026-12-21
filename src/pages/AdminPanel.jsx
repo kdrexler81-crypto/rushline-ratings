@@ -14,6 +14,7 @@ import { getPlayerProfileUrl } from '../config/site';
 import { AdminScoutApproval } from '../components/admin/AdminScoutApproval';
 import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
 import { AdminCampManager } from '../components/admin/AdminCampManager';
+import { AdminNewsManager } from '../components/admin/AdminNewsManager';
 import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
 import { useApp } from '../context/AppContext';
 import { getVideoEmbedUrl, safeHttpUrl } from '../utils/safeUrl';
@@ -287,31 +288,6 @@ export const AdminPanel = ({ onBack }) => {
   const [importingProfile, setImportingProfile] = useState(false);
   const [importStatus, setImportStatus] = useState(null);
   
-  const [newsTitle, setNewsTitle] = useState('');
-  const [newsCategory, setNewsCategory] = useState('ANNOUNCEMENT');
-const [newsItems, setNewsItems] = useState([]);
-
-  useEffect(() => {
-    if (!dbConfigured || !db || activeTab !== 'news') return;
-    const q = query(
-      collection(db, 'artifacts', appId, 'public', 'data', 'news'),
-      orderBy('timestamp', 'desc'),
-      limit(30)
-    );
-    const unsub = onSnapshot(q, (snap) => {
-      setNewsItems(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
-    return () => unsub();
-  }, [dbConfigured, db, appId, activeTab]);
-
-  const deleteNewsItem = async (item) => {
-    if (!window.confirm(`Delete this headline from the news feed?\n\n"${item.title}"`)) return;
-    try {
-      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'news', item.id));
-    } catch (err) {
-      alert('Error deleting headline: ' + err.message);
-    }
-  };
   const today = new Date().toISOString().split('T')[0];
 
   const createDefaultMetrics = () => ({
@@ -892,12 +868,6 @@ const [newsItems, setNewsItems] = useState([]);
     } finally {
       setDeletingAthlete(false);
     }
-  };
-
-  const submitNews = async (e) => {
-    e.preventDefault(); if (!newsTitle) return;
-    try { if (dbConfigured && db) { await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'news'), { title: newsTitle, category: newsCategory, timestamp: Date.now() }); } setNewsTitle(''); alert('News update posted successfully!'); } 
-    catch (err) { alert("Error posting news: " + err.message); }
   };
 
   const previewEmbedUrl = getVideoEmbedUrl(metrics.hudlLink);
@@ -1546,57 +1516,7 @@ const [newsItems, setNewsItems] = useState([]);
         )}
         
         {activeTab === 'news' && (
-          <div className="animate-in fade-in slide-in-from-right-4 max-w-2xl mx-auto space-y-10">
-            <form onSubmit={submitNews} className="space-y-6">
-              <div><InputLabel>Headline</InputLabel><FormInput required type="text" placeholder="e.g., DNA 15U Wins Tournament..." value={newsTitle} onChange={(e) => setNewsTitle(e.target.value)} /></div>
-              <div><InputLabel>Category</InputLabel><select className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-semibold focus:ring-2 focus:ring-[#00E5FF]/30 transition-all focus:outline-none" value={newsCategory} onChange={(e) => setNewsCategory(e.target.value)}><option value="ANNOUNCEMENT">Announcement</option><option value="RECRUITING">Recruiting</option><option value="TOURNAMENT">Tournament Result</option><option value="COMBINE">Combine Result</option></select></div>
-              <button type="submit" className="w-full hover:-translate-y-0.5 transition-all text-white font-bold py-4 rounded-xl shadow-lg" style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}>Post Update to Hub</button>
-            </form>
-
-            {/* MANAGE / DELETE RECENT HEADLINES */}
-            <div className="pt-8 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-xs font-extrabold uppercase tracking-widest text-slate-800">
-                  Recent News Feed Headlines ({newsItems.length})
-                </h3>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Click Trash to Remove
-                </span>
-              </div>
-
-              {newsItems.length === 0 ? (
-                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center">
-                  No headlines found in the news feed.
-                </p>
-              ) : (
-                <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
-                  {newsItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5"
-                    >
-                      <div className="min-w-0">
-                        <span className="inline-block text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-white border border-slate-200 text-[#007A99] mb-1">
-                          {item.category || 'NEWS'}
-                        </span>
-                        <p className="text-xs font-semibold text-slate-800 leading-snug">
-                          {item.title}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteNewsItem(item)}
-                        className="p-2 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 transition-colors shrink-0"
-                        title="Delete Headline"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <AdminNewsManager db={db} appId={appId} />
         )}
 
         {activeTab === 'scouts' && (

@@ -6,6 +6,7 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged } from 'firebase/auth'
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
+import { sortApprovedNews } from '../utils/newsWire';
 
 // 1. Create the Context (The "Data Center")
 const AppContext = createContext();
@@ -347,9 +348,12 @@ export const AppProvider = ({ children }) => {
     );
 
     const unsubNews = onSnapshot(
-      collection(db, 'artifacts', appId, 'public', 'data', 'news'),
+      query(
+        collection(db, 'artifacts', appId, 'public', 'data', 'news'),
+        where('status', '==', 'approved')
+      ),
       snap => {
-        setNews(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        setNews(sortApprovedNews(snap.docs.map(d => ({ id: d.id, ...d.data() })), 50));
         setDbStatus("LIVE SYNC");
       },
       err => {

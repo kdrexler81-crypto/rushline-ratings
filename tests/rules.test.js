@@ -530,6 +530,59 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       await assertSucceeds(getDocs(collection(db, ...dataPath('colleges'))));
     });
 
+    it('allows a second parent listed in guardianUids to edit allowed profile fields while blocking guardianUids self-tampering', async () => {
+      const secondParentUid = 'uid-parent-2';
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await updateDoc(doc(ctx.firestore(), ...dataPath('players', 'player-1')), {
+          guardianUids: [USERS.parent.uid, secondParentUid],
+        });
+      });
+
+      const parent1Db = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email })
+        .firestore();
+      const parent2Db = testEnv
+        .authenticatedContext(secondParentUid, { email: 'parent2@test.com' })
+        .firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email })
+        .firestore();
+      const strangerDb = testEnv
+        .authenticatedContext('uid-stranger', { email: 'stranger@test.com' })
+        .firestore();
+
+      const p1Ref = doc(parent1Db, ...dataPath('players', 'player-1'));
+      const p2Ref = doc(parent2Db, ...dataPath('players', 'player-1'));
+      const athRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+      const strangerRef = doc(strangerDb, ...dataPath('players', 'player-1'));
+
+      // Both linked parents can update allowed non-verified profile fields (including avatar)
+      await assertSucceeds(
+        updateDoc(p2Ref, {
+          avatar: 'https://cdn.example.com/parent2-photo.jpg',
+          gpa: '3.92',
+          updatedAt: Date.now(),
+        })
+      );
+      await assertSucceeds(
+        updateDoc(p1Ref, {
+          gpa: '3.95',
+          updatedAt: Date.now(),
+        })
+      );
+
+      // Neither parent nor athlete may tamper with guardianUids, guardianUid, or dnaScore
+      for (const ref of [p1Ref, p2Ref, athRef]) {
+        await assertFails(updateDoc(ref, { guardianUids: ['uid-attacker'] }));
+        await assertFails(updateDoc(ref, { guardianUid: 'uid-attacker' }));
+        await assertFails(updateDoc(ref, { dnaScore: 9.9 }));
+      }
+
+      // Unrelated user NOT in guardianUid or guardianUids is still denied
+      await assertFails(updateDoc(strangerRef, { gpa: '1.0' }));
+    });
+
     it('FAILS when attempting to edit another athlete or write to admin-only collections', async () => {
       const db = testEnv
         .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email })
@@ -1753,6 +1806,141 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
         })
       );
       await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('eventLinkReports', 'seed-report-1'))));
+    });
+  });
+
+  // =========================================================================
+  // 10. STEP 2.9: collegeScanQueue, scannerMeta & NEWS STATUS RULES
+  // =========================================================================
+  describe('Step 2.9 -- collegeScanQueue, scannerMeta & News Wire Rules', () => {
+    it('DENIES unauthenticated and non-admin users read/write on collegeScanQueue and scannerMeta; ALLOWS allowlisted Admins', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1')), {
+          collegeId: 'college-1',
+          schoolName: 'Keiser University',
+          currentValues: { headCoach: 'Coach A', email: 'a@keiser.edu', division: 'NAIA', status: 'Active' },
+          proposedValues: { headCoach: 'Coach B', email: 'b@keiser.edu', division: 'NAIA', status: 'Active' },
+          changedFields: ['headCoach', 'email'],
+          sourceUrl: 'https://keiseruniversity.edu/athletics',
+          validationStatus: 'passed',
+          status: 'pending',
+          createdAt: Date.now(),
+        });
+        await setDoc(doc(db, ...dataPath('scannerMeta', 'news')), {
+          lastRunAt: Date.now(),
+          lastRunStatus: 'success',
+          newStagedCount: 2,
+        });
+        await setDoc(doc(db, ...dataPath('scannerMeta', 'colleges')), {
+          lastRunAt: Date.now(),
+          lastRunStatus: 'success',
+          newStagedCount: 1,
+        });
+      });
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const fakeAdminDb = testEnv
+        .authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+
+      for (const db of [unauthDb, athleteDb, scoutDb, fakeAdminDb]) {
+        // collegeScanQueue: denied read (get + list) & write (create + update + delete)
+        await assertFails(getDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('collegeScanQueue'))));
+        await assertFails(
+          setDoc(doc(db, ...dataPath('collegeScanQueue', 'injected-1')), {
+            schoolName: 'Injected University',
+            status: 'pending',
+          })
+        );
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1')), { status: 'merged' })
+        );
+        await assertFails(deleteDoc(doc(db, ...dataPath('collegeScanQueue', 'queue-1'))));
+
+        // scannerMeta: denied read (get + list) & write (create + update + delete)
+        await assertFails(getDoc(doc(db, ...dataPath('scannerMeta', 'news'))));
+        await assertFails(getDoc(doc(db, ...dataPath('scannerMeta', 'colleges'))));
+        await assertFails(getDocs(collection(db, ...dataPath('scannerMeta'))));
+        await assertFails(
+          setDoc(doc(db, ...dataPath('scannerMeta', 'news')), {
+            lastRunAt: Date.now(),
+            lastRunStatus: 'spoofed',
+          })
+        );
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('scannerMeta', 'colleges')), { newStagedCount: 999 })
+        );
+        await assertFails(deleteDoc(doc(db, ...dataPath('scannerMeta', 'news'))));
+      }
+
+      // Allowlisted Admin CAN read & write collegeScanQueue and scannerMeta
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1'))));
+      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('collegeScanQueue'))));
+      await assertSucceeds(
+        updateDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1')), { status: 'merged' })
+      );
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('scannerMeta', 'news'))));
+      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('scannerMeta'))));
+      await assertSucceeds(
+        updateDoc(doc(adminDb, ...dataPath('scannerMeta', 'news')), { lastRunStatus: 'success' })
+      );
+      await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('collegeScanQueue', 'queue-1'))));
+    });
+
+    it('ALLOWS public read ONLY on news with status == approved and blocks public read of pending/rejected news', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, ...dataPath('news', 'news-approved-1')), {
+          title: 'Approved Wire Story',
+          category: 'COLLEGE',
+          status: 'approved',
+          publishedAt: Date.now() - 10000,
+        });
+        await setDoc(doc(db, ...dataPath('news', 'news-pending-1')), {
+          title: 'Pending Queue Story',
+          category: 'COLLEGE',
+          status: 'pending',
+          publishedAt: Date.now(),
+        });
+        await setDoc(doc(db, ...dataPath('news', 'news-rejected-1')), {
+          title: 'Rejected Story',
+          category: 'INDUSTRY',
+          status: 'rejected',
+          publishedAt: Date.now(),
+        });
+      });
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+
+      // Public can get approved doc and query strictly where status == 'approved'
+      await assertSucceeds(getDoc(doc(unauthDb, ...dataPath('news', 'news-approved-1'))));
+      await assertSucceeds(
+        getDocs(query(collection(unauthDb, ...dataPath('news')), where('status', '==', 'approved')))
+      );
+
+      // Public CANNOT read pending/rejected docs or list unfiltered news collection
+      await assertFails(getDoc(doc(unauthDb, ...dataPath('news', 'news-pending-1'))));
+      await assertFails(getDoc(doc(unauthDb, ...dataPath('news', 'news-rejected-1'))));
+      await assertFails(getDocs(collection(unauthDb, ...dataPath('news'))));
+
+      // Admin CAN read all news docs across all statuses
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('news', 'news-pending-1'))));
+      await assertSucceeds(getDoc(doc(adminDb, ...dataPath('news', 'news-rejected-1'))));
+      await assertSucceeds(getDocs(collection(adminDb, ...dataPath('news'))));
     });
   });
 });

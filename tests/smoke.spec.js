@@ -174,23 +174,34 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
 
-  test('Live News Wire renders valid category badges and MM/DD/YYYY date formatting', async ({ page }) => {
+  test('Live News Wire removes hardcoded fallback stories and renders approved Firestore news cleanly', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: /Live News Wire/i })).toBeVisible();
 
-    // Wait for Live News Wire to finish loading Firestore + web news items
+    // Wait for Live News Wire to finish loading approved Firestore news items
     await expect(page.getByText(/Loading latest updates/i)).toBeHidden({ timeout: 15000 });
 
-    // Confirm expected category badges (GLOBAL, COLLEGE, INDUSTRY) are rendered
-    const validBadgeCount = await page.locator('span', { hasText: /^(GLOBAL|COLLEGE|INDUSTRY)$/ }).count();
-    expect(validBadgeCount).toBeGreaterThan(0);
-
-    // Confirm MM/DD/YYYY (or M/D/YYYY locale) date formatting is present in the News Wire section
     const newsSectionText = await page
       .locator('div', { has: page.getByRole('heading', { name: /Live News Wire/i }) })
       .first()
       .innerText();
-    expect(newsSectionText).toMatch(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/);
+
+    // Hardcoded fallback headlines must never appear
+    expect(newsSectionText).not.toContain('Flag Football Officially Added to the 2028 LA Olympic Games');
+    expect(newsSectionText).not.toContain("NAIA Announces Continued Expansion of Women's Flag Football Programs");
+
+    // When approved articles exist, verify category badge & MM/DD/YYYY date formatting; otherwise clean empty state
+    const newsItems = page.getByTestId('news-wire-item');
+    const itemCount = await newsItems.count();
+    if (itemCount > 0) {
+      const validBadgeCount = await page
+        .locator('span', { hasText: /^(GLOBAL|COLLEGE|INDUSTRY|ANNOUNCEMENT|RECRUITING|TOURNAMENT|COMBINE)$/ })
+        .count();
+      expect(validBadgeCount).toBeGreaterThan(0);
+      expect(newsSectionText).toMatch(/\b\d{2}\/\d{2}\/\d{4}\b/);
+    } else {
+      expect(newsSectionText).toContain('No approved news articles yet.');
+    }
   });
 
   test('no duplicate navigation tabs or duplicate SocialBioToolkit checklists in DOM', async ({ page }) => {

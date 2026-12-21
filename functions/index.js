@@ -2,7 +2,8 @@
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
-const { getFirestore } = require("firebase-admin/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -64,6 +65,13 @@ const {
   buildSanitizedPlayerAuditMeta,
   buildMergeConfirmationEmailPayload,
 } = require("./clinicVerificationHelpers");
+const {
+  DEFAULT_APP_ID: SCANNER_DEFAULT_APP_ID,
+  runNewsScan,
+} = require("./newsScanner");
+const {
+  runCollegeScan,
+} = require("./collegeScanner");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const mailerliteApiKey = defineSecret("MAILERLITE_API_KEY");
 const mailerliteBriefingGroupId = defineSecret("MAILERLITE_BRIEFING_GROUP_ID");
@@ -366,34 +374,58 @@ exports.linkFamilyAccount = onCall({ cors: ALLOWED_ORIGINS, maxInstances: 10 }, 
         return { outcome: "invalid-code" };
       }
 
-      // 4. Block hijacking an already-claimed slot, even with a valid accessCode
-      const existingUid =
-        role === "parent"
-          ? (player.guardianUid || piiDoc?.guardianUid || "")
-          : (player.athleteUid || piiDoc?.athleteUid || "");
-      if (typeof existingUid === "string" && existingUid.trim() !== "" && existingUid !== uid) {
-        return { outcome: "already-claimed" };
+      // 4. Block hijacking an already-claimed athlete slot, even with a valid accessCode
+      //    (Multiple parents/guardians are allowed to link to the same athlete via guardianUids)
+      if (role === "athlete") {
+        const existingAthleteUid = player.athleteUid || piiDoc?.athleteUid || "";
+        if (
+          typeof existingAthleteUid === "string" &&
+          existingAthleteUid.trim() !== "" &&
+          existingAthleteUid !== uid
+        ) {
+          return { outcome: "already-claimed" };
+        }
       }
 
       // 5. Atomically claim the slot:
-      //    - Public players doc receives ONLY non-PII UID link (and hasGuardianEmail flag for parent)
+      //    - Public players doc receives ONLY non-PII UID link, updatedAt (and hasGuardianEmail flag for parent)
+      //    - For parent role, preserve existing guardianUid (never overwrite first parent) and append to guardianUids
       //    - Private playerPii doc receives mirrored UID + contact PII (never overwrite existing email with unverified caller email)
-      const publicUpdates = {};
+      const publicUpdates = { updatedAt: now };
       const piiUpdates = { updatedAt: now };
 
       if (role === "parent") {
-        publicUpdates.guardianUid = uid;
-        piiUpdates.guardianUid = uid;
+        const existingGuardianUid =
+          typeof player.guardianUid === "string" && player.guardianUid.trim() !== ""
+            ? player.guardianUid.trim()
+            : "";
+        publicUpdates.guardianUids =
+          existingGuardianUid && existingGuardianUid !== uid
+            ? FieldValue.arrayUnion(existingGuardianUid, uid)
+            : FieldValue.arrayUnion(uid);
+        if (!existingGuardianUid) {
+          publicUpdates.guardianUid = uid;
+        }
+        const existingPiiGuardianUid =
+          typeof piiDoc?.guardianUid === "string" && piiDoc.guardianUid.trim() !== ""
+            ? piiDoc.guardianUid.trim()
+            : "";
+        if (!existingPiiGuardianUid) {
+          piiUpdates.guardianUid = existingGuardianUid || uid;
+        }
+        const isPrimaryParent = !existingGuardianUid || existingGuardianUid === uid;
         const existingGuardianEmail =
           typeof piiDoc?.guardianEmail === "string" ? piiDoc.guardianEmail.trim() : "";
-        if (callerEmailVerified || !existingGuardianEmail) {
+        if (!existingGuardianEmail || (callerEmailVerified && isPrimaryParent)) {
           piiUpdates.guardianEmail = callerEmail;
         }
         publicUpdates.hasGuardianEmail = Boolean(piiUpdates.guardianEmail || existingGuardianEmail);
-        if (fullName) piiUpdates.guardianName = fullName;
-        if (phone) piiUpdates.guardianPhone = phone;
-        if (address || city || state || zip) {
-          piiUpdates.familyAddress = { address, city, state, zip };
+        if (isPrimaryParent) {
+          if (fullName) piiUpdates.guardianName = fullName;
+          if (phone) piiUpdates.guardianPhone = phone;
+          if (address || city || state || zip) {
+            piiUpdates.familyAddress = { address, city, state, zip };
+          }
         }
       } else {
         publicUpdates.athleteUid = uid;
@@ -903,79 +935,81 @@ exports.markMessageRead = onCall({ cors: ALLOWED_ORIGINS, maxInstances: 10 }, as
 });
 
 
-// --- 7. AUTOMATED WEEKLY COLLEGE PROGRAM & COACH RADAR ---
-const COLLEGE_APP_ID = "1:1017762631786:web:1663a6a926887b6173fa13";
+// --- 7. AUTOMATED NEWS & COLLEGE SCANNERS (SHARED HELPERS + ADMIN CALLABLES) ---
+const COLLEGE_APP_ID = SCANNER_DEFAULT_APP_ID;
 
-async function runCollegeUpdateScan(targetAppId = COLLEGE_APP_ID) {
-  const pendingRef = db
-    .collection("artifacts")
-    .doc(targetAppId)
-    .collection("public")
-    .doc("data")
-    .collection("pendingCollegeUpdates");
+// Daily scheduled News Scanner (6:00 AM ET)
+exports.scheduledNewsScan = onSchedule(
+  {
+    schedule: "0 6 * * *",
+    timeZone: "America/New_York",
+    maxInstances: 1,
+    timeoutSeconds: 120,
+  },
+  async () => {
+    const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
+    const result = await runNewsScan({ db, appId, parser, logger });
+    logger.info("scheduledNewsScan completed", result);
+  }
+);
 
-  const rssQueries = [
-    {
-      type: "NEW PROGRAM",
-      url: "https://news.google.com/rss/search?q=%22women%27s+flag+football%22+(%22adds%22+OR+%22launches%22+OR+%22announces%22+OR+%22new+program%22+OR+%22varsity%22)+when:14d&hl=en-US&gl=US&ceid=US:en",
-    },
-    {
-      type: "COACH HIRE",
-      url: "https://news.google.com/rss/search?q=%22flag+football%22+(%22head+coach%22+OR+%22named+head+coach%22+OR+%22hires%22)+(university+OR+college)+when:14d&hl=en-US&gl=US&ceid=US:en",
-    },
-  ];
-
-  // Pull recent pending & dismissed items to avoid duplicates
-  const existingSnap = await pendingRef.orderBy("timestamp", "desc").limit(100).get();
-  const existingTitles = new Set(
-    existingSnap.docs.map((d) => (d.data().title || "").toLowerCase().trim())
-  );
-
-  let addedCount = 0;
-
-  for (const feedConfig of rssQueries) {
+// Admin-only on-demand News Scanner trigger
+exports.scanNewsNow = onCall(
+  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
+  async (request) => {
+    const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
+    const { appId } = await assertAdmin(request, db, targetAppId);
     try {
-      const feed = await parser.parseURL(feedConfig.url);
-      if (!feed.items) continue;
-
-      for (const item of feed.items.slice(0, 10)) {
-        const cleanTitle = (item.title || "").trim();
-        const titleKey = cleanTitle.toLowerCase();
-        if (!cleanTitle || existingTitles.has(titleKey)) continue;
-
-        // Filter out high school-only stories
-        if (/\bhigh school\b|\bhs\b|\bvarsity girls\b/i.test(cleanTitle) && !/\bcollege\b|\buniversity\b|\bncaa\b|\bnaia\b|\bnjcaa\b/i.test(cleanTitle)) {
-          continue;
-        }
-
-        await pendingRef.add({
-          title: cleanTitle,
-          type: feedConfig.type,
-          link: sanitizeExternalHttpUrl(item.link || ""),
-          source: item.creator || "College Flag Radar",
-          pubDate: item.pubDate || "",
-          status: "pending",
-          timestamp: Date.now(),
-        });
-
-        existingTitles.add(titleKey);
-        addedCount++;
-      }
+      return await runNewsScan({ db, appId, parser, logger });
     } catch (err) {
-      logger.error(`Radar RSS error (${feedConfig.type}):`, err);
+      if (err instanceof HttpsError) throw err;
+      logger.error("scanNewsNow failed:", err);
+      throw new HttpsError("internal", err?.message || "News scan failed.");
     }
   }
+);
 
-  return addedCount;
-}
+// Weekly scheduled College Scanner (Mondays at 7:00 AM ET)
+exports.scheduledCollegeScan = onSchedule(
+  {
+    schedule: "0 7 * * 1",
+    timeZone: "America/New_York",
+    maxInstances: 1,
+    timeoutSeconds: 120,
+  },
+  async () => {
+    const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
+    const result = await runCollegeScan({ db, appId, parser, logger });
+    logger.info("scheduledCollegeScan completed", result);
+  }
+);
 
-// Manual "Scan Now" trigger for the Admin Panel
-exports.triggerCollegeScan = onCall({ cors: ALLOWED_ORIGINS, maxInstances: 2 }, async (request) => {
-  const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
-  const { appId } = await assertAdmin(request, db, targetAppId);
-  const added = await runCollegeUpdateScan(appId);
-  return { success: true, added };
-});
+// Admin-only on-demand College Scanner trigger
+exports.scanCollegesNow = onCall(
+  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
+  async (request) => {
+    const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
+    const { appId } = await assertAdmin(request, db, targetAppId);
+    try {
+      return await runCollegeScan({ db, appId, parser, logger });
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      logger.error("scanCollegesNow failed:", err);
+      throw new HttpsError("internal", err?.message || "College scan failed.");
+    }
+  }
+);
+
+// Backward-compatible alias for legacy AdminPanel callers / security tests
+exports.triggerCollegeScan = onCall(
+  { cors: ALLOWED_ORIGINS, maxInstances: 2, timeoutSeconds: 120 },
+  async (request) => {
+    const targetAppId = request.data?.appId !== undefined ? request.data.appId : COLLEGE_APP_ID;
+    const { appId } = await assertAdmin(request, db, targetAppId);
+    const result = await runCollegeScan({ db, appId, parser, logger });
+    return { ...result, added: result.newStagedCount };
+  }
+);
 // --- 9. BATCH AUTO-FIND COLLEGE DOMAINS & LOGOS ---
 exports.batchFindCollegeDomains = onCall(
   { cors: ALLOWED_ORIGINS, secrets: [geminiApiKey], timeoutSeconds: 120, maxInstances: 2 },
@@ -1931,6 +1965,7 @@ exports.registerSelfSignupProfile = onCall(
           views: 0,
           athleteUid: validated.role === "athlete" ? uid : null,
           guardianUid: validated.role === "parent" ? uid : null,
+          guardianUids: validated.role === "parent" ? [uid] : [],
           hasGuardianEmail: Boolean(
             validated.role === "parent" ? callerEmail : validated.guardianEmail
           ),
