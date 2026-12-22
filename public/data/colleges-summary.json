@@ -2,7 +2,7 @@
   "source": "RushLine Ratings (Powered by DNA Athletics)",
   "canonicalUrl": "https://www.rushlineratings.com/colleges",
   "lastUpdated": "2026-12-22",
-  "trackedProgramsCount": 379,
+  "trackedProgramsCount": 380,
   "scalingTargetPrograms": 439,
   "divisions": [
     {
@@ -23,7 +23,7 @@
       "slug": "ncaa-d3",
       "division": "NCAA Division III",
       "shortLabel": "NCAA DIII",
-      "programCount": 111,
+      "programCount": 112,
       "url": "https://www.rushlineratings.com/colleges/division/ncaa-d3"
     },
     {
@@ -2626,6 +2626,16 @@
       "profileUrl": "https://www.rushlineratings.com/colleges/program/huntingdon-college"
     },
     {
+      "slug": "thomas-college",
+      "name": "Thomas College",
+      "state": "",
+      "division": "NCAA DIII",
+      "conference": "",
+      "status": "Announced",
+      "officialUrl": null,
+      "profileUrl": "https://www.rushlineratings.com/colleges/program/thomas-college"
+    },
+    {
       "slug": "saint-leo-university",
       "name": "Saint Leo University",
       "state": "FL",
@@ -3730,8 +3740,8 @@
       "name": "Monroe University - Bronx",
       "state": "NY",
       "division": "NJCAA",
-      "conference": "NJCAA",
-      "status": "Active",
+      "conference": "Region 15",
+      "status": "Launching 2027-28",
       "officialUrl": "https://admissions.monroeu.edu/register/AthleticRecruitForm?sys:field:expected_campus=b616c135-4353-4b7a-b6e9-9800a6690432&applicationtype=12",
       "profileUrl": "https://www.rushlineratings.com/colleges/program/monroe-university-bronx"
     },

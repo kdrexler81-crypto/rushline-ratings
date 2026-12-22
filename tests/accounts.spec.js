@@ -3049,4 +3049,150 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Athlete & linked Parent submit, validate, and persist Athlete-Submitted Metrics on 1280x800 and 390x844 while Scout sees read-only Unverified badge', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Desktop (1280x800): Athlete logs in to My Profile, tests validation, submits valid metrics, reloads
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(CREDENTIALS.athlete.name).first()).toBeVisible({ timeout: 15000 });
+
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: CREDENTIALS.athlete.email,
+      password: CREDENTIALS.athlete.password,
+    });
+    await expect(page).toHaveURL(/\/athlete$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    const selfSection = page.getByTestId('athlete-submitted-metrics-section');
+    await expect(selfSection).toBeVisible({ timeout: 10000 });
+    await expect(selfSection.getByTestId('self-reported-unverified-badge')).toContainText(
+      /Unverified \/ Athlete Submitted/i
+    );
+
+    // Open Edit Athlete-Submitted Metrics modal
+    await selfSection.getByTestId('edit-self-reported-metrics-btn').click();
+    const modal = page.getByTestId('self-reported-metrics-modal');
+    await expect(modal).toBeVisible();
+
+    // Verify invalid / out-of-bounds inputs are rejected client-side
+    await modal.getByTestId('self-metric-input-sprint').fill('abc');
+    await modal.getByTestId('self-metric-input-catching').fill('150');
+    await modal.getByTestId('self-reported-metrics-save-btn').click();
+    await expect(modal.getByTestId('self-reported-form-error')).toBeVisible();
+    await expect(modal.getByTestId('self-metric-error-sprint')).toBeVisible();
+    await expect(modal.getByTestId('self-metric-error-catching')).toBeVisible();
+
+    // Submit valid values; leave remaining fields blank (must save as null, never NaN)
+    await modal.getByTestId('self-metric-input-sprint').fill('5.18');
+    await modal.getByTestId('self-metric-input-shuttle').fill('4.68');
+    await modal.getByTestId('self-metric-input-lDrill').fill('7.55');
+    await modal.getByTestId('self-metric-input-mph').fill('17.6');
+    await modal.getByTestId('self-metric-input-broad').fill('84');
+    await modal.getByTestId('self-metric-input-catching').fill('90');
+    await modal.getByTestId('self-reported-metrics-save-btn').click();
+
+    await expect(modal).toBeHidden({ timeout: 10000 });
+    await expect(selfSection.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
+    await expect(selfSection.getByTestId('self-reported-value-shuttle')).toHaveText('4.68s');
+    await expect(selfSection.getByTestId('self-reported-value-mph')).toHaveText('17.6 mph');
+    await expect(selfSection.getByTestId('self-reported-value-catching')).toHaveText('90%');
+
+    // Confirm Firestore doc persisted numeric values + null blanks + server timestamp without altering verified fields
+    const afterDesktopSave = await getFirestoreDoc('players', 'player-athlete-1');
+    expect(afterDesktopSave.data?.selfReportedMetrics?.sprint).toBe(5.18);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.shuttle).toBe(4.68);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.lDrill).toBe(7.55);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.mph).toBe(17.6);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.broad).toBe(84);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.catching).toBe(90);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.throwing).toBeNull();
+    expect(afterDesktopSave.data?.selfReportedMetrics?.flag).toBeNull();
+    expect(afterDesktopSave.data?.dnaScore).toBe(8.6);
+    expect(afterDesktopSave.data?.isVerified).toBe(true);
+    expect(afterDesktopSave.data?.metrics?.sprint).toBe('4.92s');
+
+    // Reload on Desktop (1280x800) and verify persisted values survive reload with zero overflow
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('athlete-submitted-metrics-section')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
+    await expect(page.getByTestId('self-reported-value-shuttle')).toHaveText('4.68s');
+    await expect(page.getByTestId('self-reported-value-lDrill')).toHaveText('7.55s');
+    await expect(page.getByTestId('self-reported-value-catching')).toHaveText('90%');
+
+    const desktopOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(desktopOverflow.scrollWidth).toBeLessThanOrEqual(desktopOverflow.innerWidth);
+
+    // 2. Mobile (390x844): Edit metric on mobile viewport, reload, confirm persisted & zero overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const mobileSelfSection = page.getByTestId('athlete-submitted-metrics-section');
+    await expect(mobileSelfSection).toBeVisible({ timeout: 15000 });
+    await expect(mobileSelfSection.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
+
+    await mobileSelfSection.getByTestId('edit-self-reported-metrics-btn').click();
+    const mobileModal = page.getByTestId('self-reported-metrics-modal');
+    await expect(mobileModal).toBeVisible();
+    await mobileModal.getByTestId('self-metric-input-sprint').fill('5.14');
+    await mobileModal.getByTestId('self-metric-input-flag').fill('86');
+    await mobileModal.getByTestId('self-reported-metrics-save-btn').click();
+    await expect(mobileModal).toBeHidden({ timeout: 10000 });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.14s', { timeout: 15000 });
+    await expect(page.getByTestId('self-reported-value-flag')).toHaveText('86%');
+
+    const mobileOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(mobileOverflow.innerWidth);
+
+    // 3. Linked Parent can also edit on /player/player-athlete-1
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Parent Login',
+      email: CREDENTIALS.parent.email,
+      password: CREDENTIALS.parent.password,
+    });
+    await expect(page).toHaveURL(/\/parent$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    await page.goto('/player/player-athlete-1', { waitUntil: 'domcontentloaded' });
+    const parentSection = page.getByTestId('athlete-submitted-metrics-section');
+    await expect(parentSection).toBeVisible({ timeout: 15000 });
+    await parentSection.getByTestId('edit-self-reported-metrics-btn').click();
+    const parentModal = page.getByTestId('self-reported-metrics-modal');
+    await expect(parentModal).toBeVisible();
+    await parentModal.getByTestId('self-metric-input-vertical').fill('23.5');
+    await parentModal.getByTestId('self-reported-metrics-save-btn').click();
+    await expect(parentModal).toBeHidden({ timeout: 10000 });
+    await expect(parentSection.getByTestId('self-reported-value-vertical')).toHaveText('23.5"');
+
+    // 4. Approved Scout sees Athlete-Submitted Metrics as read-only (no Edit button)
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'College Scout Login',
+      email: CREDENTIALS.scout.email,
+      password: CREDENTIALS.scout.password,
+    });
+    await expect(page).toHaveURL(/\/scout(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    await page.goto('/player/player-athlete-1', { waitUntil: 'domcontentloaded' });
+    const scoutSection = page.getByTestId('athlete-submitted-metrics-section');
+    await expect(scoutSection).toBeVisible({ timeout: 15000 });
+    await expect(scoutSection.getByTestId('self-reported-unverified-badge')).toBeVisible();
+    await expect(scoutSection.getByTestId('self-reported-value-sprint')).toHaveText('5.14s');
+    await expect(scoutSection.getByTestId('edit-self-reported-metrics-btn')).toHaveCount(0);
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
 });

@@ -65,7 +65,12 @@ export const FamilyDashboard = ({ viewMode }) => {
   const activeUid = authUser?.uid || user?.uid || null;
   const myLinkedAthlete = useMemo(() => {
     const matched = players.find((p) =>
-      (activeUid && (p.athleteUid === activeUid || p.guardianUid === activeUid)) ||
+      (activeUid && (
+        p.ownerUid === activeUid ||
+        p.athleteUid === activeUid ||
+        p.guardianUid === activeUid ||
+        (Array.isArray(p.guardianUids) && p.guardianUids.includes(activeUid))
+      )) ||
       (user?.athleteId && p.id === user.athleteId) ||
       Boolean(playerPiiById?.[p.id])
     );

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AwardsSection } from '../components/AwardsSection';
 import { SeasonStatsSection } from '../components/SeasonStatsSection';
+import { AthleteSubmittedMetricsSection } from '../components/AthleteSubmittedMetricsSection';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { RushLineWordmark } from '../components/BrandMark';
@@ -492,13 +493,16 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
   const playerPii = player?.id ? (playerPiiById?.[player.id] || null) : null;
   const isOwner = Boolean(
     (currentUid && (
+      player.ownerUid === currentUid ||
       player.athleteUid === currentUid ||
-      player.guardianUid === currentUid
+      player.guardianUid === currentUid ||
+      (Array.isArray(player.guardianUids) && player.guardianUids.includes(currentUid))
     )) ||
     (familyData?.athleteId && String(familyData.athleteId) === String(player.id)) ||
     ((authRole === 'parent' || authRole === 'athlete') && Boolean(playerPii))
   );
   const canCustomize = authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
+  const canEditSelfMetrics = Boolean(!isLocked && (authRole === 'parent' || authRole === 'athlete') && isOwner);
   const canViewHidden = isEmbedded || authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
 
   if (player.isHidden === true && !canViewHidden) {
@@ -1313,6 +1317,18 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                   </div>
                 </div>
 
+                {!isLocked && (
+                  <AthleteSubmittedMetricsSection
+                    player={player}
+                    db={db}
+                    appId={appId}
+                    canEdit={canEditSelfMetrics}
+                    onSaved={(nextMetrics) =>
+                      setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
+                    }
+                  />
+                )}
+
                 {/* 2-Column PG Overview Body */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   {/* Left 8 Cols: Scouting Report + Featured Film */}
@@ -1450,6 +1466,18 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                     <MetricTile label="Vertical" value={bestMetrics.vertical || 'N/A'} />
                   </div>
                 </div>
+
+                {!isLocked && (
+                  <AthleteSubmittedMetricsSection
+                    player={player}
+                    db={db}
+                    appId={appId}
+                    canEdit={canEditSelfMetrics}
+                    onSaved={(nextMetrics) =>
+                      setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
+                    }
+                  />
+                )}
 
                 {/* PG-Style Event / Clinic History Table */}
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">

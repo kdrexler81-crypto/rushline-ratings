@@ -18,6 +18,7 @@ import {
   getDocs,
   query,
   where,
+  serverTimestamp,
   setLogLevel,
 } from 'firebase/firestore';
 
@@ -2040,6 +2041,244 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
         );
       }
       await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('sanctioningScanQueue', 'sq-1'))));
+    });
+  });
+
+  // =========================================================================
+  // 11. ATHLETE SELF-REPORTED METRICS SUBMISSION RULES
+  // =========================================================================
+  describe('Athlete Self-Reported Metrics Submission Rules', () => {
+    it('ALLOWS owning athlete and linked parent to submit valid bounded selfReportedMetrics with serverTimestamp updatedAt', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+
+      const athletePlayerRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+      await assertSucceeds(
+        updateDoc(athletePlayerRef, {
+          selfReportedMetrics: {
+            sprint: 5.18,
+            shuttle: 4.68,
+            lDrill: 7.55,
+            mph: 17.6,
+            tenYd: 1.72,
+            twentyYd: 2.94,
+            broad: 84,
+            vertical: 22.5,
+            catching: 90,
+            throwing: null,
+            flag: 84,
+          },
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Owning athlete can clear fields back to null
+      await assertSucceeds(
+        updateDoc(athletePlayerRef, {
+          selfReportedMetrics: {
+            sprint: 5.15,
+            shuttle: null,
+            lDrill: null,
+            mph: null,
+            tenYd: null,
+            twentyYd: null,
+            broad: null,
+            vertical: null,
+            catching: null,
+            throwing: null,
+            flag: null,
+          },
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Linked parent can also update the linked athlete's selfReportedMetrics
+      const parentPlayerRef = doc(parentDb, ...dataPath('players', 'player-1'));
+      await assertSucceeds(
+        updateDoc(parentPlayerRef, {
+          selfReportedMetrics: {
+            sprint: 5.12,
+            shuttle: 4.65,
+            lDrill: null,
+            mph: 18.0,
+            tenYd: null,
+            twentyYd: null,
+            broad: 86,
+            vertical: 23,
+            catching: 92,
+            throwing: 88,
+            flag: 85,
+          },
+          updatedAt: serverTimestamp(),
+        })
+      );
+    });
+
+    it('DENIES another athlete, unauthenticated user, and scout from updating another athlete selfReportedMetrics (IDOR guard)', async () => {
+      const otherAthleteDb = testEnv
+        .authenticatedContext(USERS.otherAthlete.uid, { email: USERS.otherAthlete.email, email_verified: true })
+        .firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+
+      const validPayload = {
+        selfReportedMetrics: { sprint: 5.2, shuttle: 4.7 },
+        updatedAt: serverTimestamp(),
+      };
+
+      // IDOR: otherAthlete -> player-1
+      await assertFails(updateDoc(doc(otherAthleteDb, ...dataPath('players', 'player-1')), validPayload));
+      // IDOR: athlete -> player-2
+      await assertFails(updateDoc(doc(athleteDb, ...dataPath('players', 'player-2')), validPayload));
+      // Unauthenticated visitor -> player-1
+      await assertFails(updateDoc(doc(unauthDb, ...dataPath('players', 'player-1')), validPayload));
+      // Approved scout -> player-1
+      await assertFails(updateDoc(doc(scoutDb, ...dataPath('players', 'player-1')), validPayload));
+    });
+
+    it('DENIES athlete from modifying isVerified, dnaScore, isHidden, verified metrics, accessCode, or playerPii', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+
+      const playerRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+      const validMetrics = { sprint: 5.18, shuttle: 4.68 };
+
+      // Piggybacking protected fields alongside valid selfReportedMetrics MUST fail
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          isVerified: true,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          dnaScore: 9.8,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          isHidden: true,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          metrics: { sprint: '4.10s' },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          verifiedMetrics: { sprint: '4.10s' },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          accessCode: 'HACK99',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: validMetrics,
+          athleteEmail: 'injected@test.com',
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Direct write to private playerPii and nested playerPii subcollection MUST fail
+      await assertFails(
+        updateDoc(doc(athleteDb, ...piiPath('player-1')), {
+          accessCode: 'HACK99',
+        })
+      );
+      await assertFails(
+        setDoc(doc(athleteDb, ...dataPath('players', 'player-1', 'playerPii', 'private')), {
+          accessCode: 'HACK99',
+        })
+      );
+    });
+
+    it('DENIES invalid types, out-of-range values, unallowlisted keys, or non-serverTimestamp updatedAt in selfReportedMetrics', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+
+      const playerRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+
+      // String value instead of number
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { sprint: '5.10s' },
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Out-of-bounds values (too fast / negative / > 100%)
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { sprint: 2.1 },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { sprint: 15.0 },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { catching: 105 },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { flag: -5 },
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { mph: 35.0 },
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Unallowlisted key inside selfReportedMetrics map
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { sprint: 5.2, isVerified: true },
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Forged client timestamp instead of serverTimestamp()
+      await assertFails(
+        updateDoc(playerRef, {
+          selfReportedMetrics: { sprint: 5.2 },
+          updatedAt: 1700000000000,
+        })
+      );
     });
   });
 });

@@ -10,6 +10,8 @@ rules_version = '2';
 //   - name, primaryPos, secondaryPos, gradYear, city, state, height, weight
 //   - gpa, sat, satAct, externalClub, social/film links, offers, coachReferences
 //   - awards, yearlyStats, targetSchools, recruitingChecklist, profileHidden
+//   - selfReportedMetrics (map of strictly allowlisted nullable bounded numbers:
+//     sprint, shuttle, lDrill, mph, tenYd, twentyYd, broad, vertical, catching, throwing, flag)
 //   - Admin-only verified/linking fields: dnaScore, dnaScoreVersion, isVerified,
 //     verifiedMetrics, verifiedAt, clinicCohortId, mergedIntoId, mergedAt,
 //     mergeAnomalyFlag, ownerUid, metrics, combineHistory,
@@ -363,6 +365,58 @@ service cloud.firestore {
                 (request.resource.data.yearlyStats is map && request.resource.data.yearlyStats.keys().size() <= 20));
       }
 
+      function isValidSelfReportedMetricVal(mapData, key, minVal, maxVal) {
+        return !(key in mapData) ||
+               mapData[key] == null ||
+               ((mapData[key] is int || mapData[key] is float) &&
+                mapData[key] >= minVal &&
+                mapData[key] <= maxVal);
+      }
+
+      function isValidSelfReportedMetricsMap(m) {
+        let allowedMetricKeys = [
+          'sprint', 'shuttle', 'lDrill', 'mph',
+          'tenYd', 'twentyYd', 'broad', 'vertical',
+          'catching', 'throwing', 'flag'
+        ];
+        return m == null || (
+          m is map &&
+          m.keys().hasOnly(allowedMetricKeys) &&
+          isValidSelfReportedMetricVal(m, 'sprint', 4.2, 10.0) &&
+          isValidSelfReportedMetricVal(m, 'shuttle', 3.5, 9.0) &&
+          isValidSelfReportedMetricVal(m, 'lDrill', 5.5, 13.0) &&
+          isValidSelfReportedMetricVal(m, 'mph', 8.0, 26.0) &&
+          isValidSelfReportedMetricVal(m, 'tenYd', 1.2, 4.0) &&
+          isValidSelfReportedMetricVal(m, 'twentyYd', 2.0, 6.0) &&
+          isValidSelfReportedMetricVal(m, 'broad', 36.0, 144.0) &&
+          isValidSelfReportedMetricVal(m, 'vertical', 6.0, 48.0) &&
+          isValidSelfReportedMetricVal(m, 'catching', 0.0, 100.0) &&
+          isValidSelfReportedMetricVal(m, 'throwing', 0.0, 100.0) &&
+          isValidSelfReportedMetricVal(m, 'flag', 0.0, 100.0)
+        );
+      }
+
+      function isValidSelfReportedMetricsUpdate() {
+        let protectedFields = [
+          'ownerUid', 'isVerified', 'dnaScore', 'dnaScoreVersion',
+          'dnaTier', 'divisionScale', 'metrics', 'verifiedMetrics',
+          'combineHistory', 'combineEvent', 'combineLocation', 'combineDate',
+          'speedVerifications', 'mergedIntoId', 'mergedAt', 'verifiedAt',
+          'clinicCohortId', 'mergeAnomalyFlag',
+          'isHidden', 'featured', 'featuredBlurb', 'spotlightHonor', 'accessCode',
+          'scoutNotes', 'athleteUid', 'guardianUid', 'guardianUids', 'hasGuardianEmail',
+          'athleteEmail', 'guardianEmail', 'parentEmail', 'email',
+          'athletePhone', 'guardianPhone', 'parentPhone',
+          'guardianName', 'familyAddress', 'createdAt'
+        ];
+        return areImmutableFieldsUnchanged(protectedFields) &&
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selfReportedMetrics', 'updatedAt']) &&
+               ('selfReportedMetrics' in request.resource.data) &&
+               isValidSelfReportedMetricsMap(request.resource.data.selfReportedMetrics) &&
+               ('updatedAt' in request.resource.data) &&
+               request.resource.data.updatedAt == request.time;
+      }
+
       function isValidNewRecruiter(data) {
         return data.keys().hasAll(['name', 'school', 'email', 'role', 'approved']) &&
                data.role == 'recruiter' &&
@@ -463,7 +517,8 @@ service cloud.firestore {
                          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['views']) ||
                           (request.resource.data.views is int &&
                            request.resource.data.views == resource.data.get('views', 0) + 1))) ||
-                        (isLinkedFamily(resource.data, playerId) && isValidPlayerSelfUpdate())
+                        (isLinkedFamily(resource.data, playerId) &&
+                         (isValidPlayerSelfUpdate() || isValidSelfReportedMetricsUpdate()))
                       );
 
         // Minor PII Subcollection -- strictly owner or admin (IDOR guard)
