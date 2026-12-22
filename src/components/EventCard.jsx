@@ -25,6 +25,7 @@ import {
   parseEventDateParts,
   isEventRegistrationHealthy,
   isEventRushLineVerified,
+  isOfficialRushlineEvent,
   normalizeEventFormat,
 } from '../utils/eventsHub';
 
@@ -46,6 +47,7 @@ export const EventCard = ({
   const dateParts = useMemo(() => parseEventDateParts(event?.date), [event?.date]);
   const formatTag = useMemo(() => normalizeEventFormat(event), [event]);
   const verified = isEventRushLineVerified(event);
+  const isOfficial = isOfficialRushlineEvent(event);
   const registrationHealthy = isEventRegistrationHealthy(event);
   const safeRegUrl = registrationHealthy ? safeHttpUrl(event?.registrationUrl) : null;
   const stateCode = String(event?.state || '').trim().toUpperCase() || 'US';
@@ -99,7 +101,12 @@ export const EventCard = ({
       data-testid="event-card"
       data-visual-tier={effectiveTier}
       data-category-slug={visual.categorySlug}
-      className="w-full max-w-full rounded-2xl bg-white text-[#0A192F] border border-slate-200/80 hover:border-[#007A99]/60 hover:shadow-md shadow-xs overflow-hidden flex flex-col justify-between transition-all"
+      data-official-rushline={isOfficial ? 'true' : 'false'}
+      className={`w-full max-w-full rounded-2xl overflow-hidden flex flex-col justify-between transition-all ${
+        isOfficial
+          ? 'bg-[#0A192F] text-white border-2 border-[#00E5FF] shadow-[0_0_20px_-4px_rgba(0,229,255,0.35)] hover:shadow-[0_0_26px_-2px_rgba(0,229,255,0.5)]'
+          : 'bg-white text-[#0A192F] border border-slate-200/80 hover:border-[#007A99]/60 hover:shadow-md shadow-xs'
+      }`}
     >
       <div>
         {/* 3-TIER VISUAL HEADER (16:9 proportion with safe minimum height for wrapped titles) */}
@@ -189,28 +196,42 @@ export const EventCard = ({
 
               <div
                 data-testid="event-tier3-overlay"
-                className="relative z-10 mt-auto flex flex-col items-start gap-1.5 min-w-0 max-w-full"
+                className="relative z-10 mt-auto flex items-end justify-between gap-3 min-w-0 max-w-full"
               >
-                <span
-                  data-testid="event-tier3-category"
-                  className="inline-block text-[10px] font-extrabold uppercase tracking-[0.16em] leading-tight"
-                  style={{ color: visual.categoryMeta.tier3Accent }}
-                >
-                  {visual.categoryMeta.tier3Badge}
-                </span>
-                <p
-                  data-testid="event-tier3-host"
-                  className="text-sm font-extrabold uppercase tracking-tight text-white leading-snug line-clamp-2 break-words max-w-full font-display"
-                >
-                  {event.host || 'Girls Flag Football Event'}
-                </p>
-                {verified && (
+                <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1">
                   <span
-                    data-testid="event-verified-badge"
-                    className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
+                    data-testid="event-tier3-category"
+                    className="inline-block text-[10px] font-extrabold uppercase tracking-[0.16em] leading-tight"
+                    style={{ color: visual.categoryMeta.tier3Accent }}
                   >
-                    RushLine Verified
+                    {visual.categoryMeta.tier3Badge}
                   </span>
+                  <p
+                    data-testid="event-tier3-host"
+                    className="text-sm font-extrabold uppercase tracking-tight text-white leading-snug line-clamp-2 break-words max-w-full font-display"
+                  >
+                    {event.host || 'Girls Flag Football Event'}
+                  </p>
+                  {verified && (
+                    <span
+                      data-testid="event-verified-badge"
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0A192F]/95 text-[#00E5FF] border border-[#00E5FF]/50 text-[10px] font-extrabold uppercase tracking-wider shadow-xs"
+                    >
+                      RushLine Verified
+                    </span>
+                  )}
+                </div>
+
+                {isOfficial && (
+                  <img
+                    src="/images/brand/rl-monogram-dark.webp"
+                    alt="RushLine"
+                    width={40}
+                    height={40}
+                    loading="lazy"
+                    data-testid="event-official-monogram"
+                    className="w-10 h-10 object-contain shrink-0 rounded-lg opacity-90 select-none pointer-events-none"
+                  />
                 )}
               </div>
             </div>
@@ -229,54 +250,106 @@ export const EventCard = ({
           )}
         </div>
 
-        {/* LIGHT-MODE CARD BODY */}
+        {/* CARD BODY */}
         <div className="p-6 md:p-7">
-          {/* Category & Division Pills */}
+          {/* Category, Official & Division Pills */}
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <span
-              className={`px-3 py-1 rounded-full border text-xs font-bold uppercase tracking-wider ${visual.categoryMeta.pillClasses}`}
-            >
-              {visual.categoryMeta.label}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span
+                className={`px-3 py-1 rounded-full border text-xs font-bold uppercase tracking-wider ${
+                  isOfficial
+                    ? 'bg-[#132F4C] text-[#00E5FF] border-[#00E5FF]/40'
+                    : visual.categoryMeta.pillClasses
+                }`}
+              >
+                {visual.categoryMeta.label}
+              </span>
+              {isOfficial && (
+                <span
+                  data-testid="event-official-badge"
+                  className="px-2.5 py-1 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/45 text-[11px] font-extrabold uppercase tracking-wider"
+                >
+                  Official Event
+                </span>
+              )}
+            </div>
 
             {event.division && (
-              <span className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+              <span
+                className={`text-xs font-bold uppercase tracking-wider ${
+                  isOfficial ? 'text-[#B8C4D0]' : 'text-[#475569]'
+                }`}
+              >
                 {event.division}
               </span>
             )}
           </div>
 
           {/* Title & Host */}
-          <h3 className="text-xl sm:text-2xl font-bold leading-snug tracking-tight text-[#0A192F] break-words font-display uppercase">
+          <h3
+            data-testid="event-card-title"
+            className={`text-xl sm:text-2xl font-bold leading-snug tracking-tight break-words font-display uppercase ${
+              isOfficial ? 'text-white' : 'text-[#0A192F]'
+            }`}
+          >
             {event.title}
           </h3>
-          <p className="text-sm font-semibold text-[#475569] mt-1.5 flex items-center gap-2 min-w-0">
-            <GraduationCap size={15} className="text-[#007A99] shrink-0" />
+          <p
+            className={`text-sm font-semibold mt-1.5 flex items-center gap-2 min-w-0 ${
+              isOfficial ? 'text-[#B8C4D0]' : 'text-[#475569]'
+            }`}
+          >
+            <GraduationCap
+              size={15}
+              className={`shrink-0 ${isOfficial ? 'text-[#00E5FF]' : 'text-[#007A99]'}`}
+            />
             <span className="truncate">{event.host || 'Host TBA'}</span>
           </p>
 
           {/* Meta Grid */}
-          <div className="mt-5 pt-4 border-t border-slate-200/80 grid grid-cols-2 gap-3 text-sm text-[#475569]">
-            <div className="col-span-2 flex items-center gap-2 font-bold text-[#0A192F]">
-              <Calendar size={15} className="text-[#007A99] shrink-0" />
+          <div
+            className={`mt-5 pt-4 border-t grid grid-cols-2 gap-3 text-sm ${
+              isOfficial
+                ? 'border-[#132F4C] text-[#B8C4D0]'
+                : 'border-slate-200/80 text-[#475569]'
+            }`}
+          >
+            <div
+              className={`col-span-2 flex items-center gap-2 font-bold ${
+                isOfficial ? 'text-white' : 'text-[#0A192F]'
+              }`}
+            >
+              <Calendar
+                size={15}
+                className={`shrink-0 ${isOfficial ? 'text-[#00E5FF]' : 'text-[#007A99]'}`}
+              />
               <span className="font-metric tabular-nums truncate">
                 {dateParts.full}
                 {event.endDate && event.endDate !== event.date ? ` – ${event.endDate}` : ''}
               </span>
             </div>
             <div className="col-span-2 flex items-center gap-2 min-w-0">
-              <MapPin size={15} className="text-slate-400 shrink-0" />
+              <MapPin
+                size={15}
+                className={`shrink-0 ${isOfficial ? 'text-[#00E5FF]/80' : 'text-slate-400'}`}
+              />
               <span className="truncate">
                 {event.city ? `${event.city}, ` : ''}
                 {stateCode}
               </span>
             </div>
             <div className="flex items-center gap-2 min-w-0">
-              <Users size={15} className="text-slate-400 shrink-0" />
+              <Users
+                size={15}
+                className={`shrink-0 ${isOfficial ? 'text-[#00E5FF]/80' : 'text-slate-400'}`}
+              />
               <span className="truncate">{event.grades || 'Grades 9-12'}</span>
             </div>
             <div className="flex items-center gap-2 min-w-0">
-              <DollarSign size={15} className="text-slate-400 shrink-0" />
+              <DollarSign
+                size={15}
+                className={`shrink-0 ${isOfficial ? 'text-[#00E5FF]/80' : 'text-slate-400'}`}
+              />
               <span className="truncate font-metric tabular-nums">{event.cost || 'See Link'}</span>
             </div>
           </div>
@@ -291,7 +364,11 @@ export const EventCard = ({
             target="_blank"
             rel="noopener noreferrer"
             data-testid="event-register-link"
-            className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+            className={`w-full min-h-[44px] py-3 px-4 rounded-xl text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
+              isOfficial
+                ? 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] font-extrabold shadow-sm'
+                : 'bg-[#0A192F] hover:bg-[#132F4C] text-white font-bold'
+            }`}
           >
             Register / Event Details <ExternalLink size={14} />
           </a>
@@ -301,9 +378,13 @@ export const EventCard = ({
             disabled
             aria-disabled="true"
             data-testid="event-registration-updating"
-            className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-slate-100 text-[#475569] border border-slate-200/80 text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-not-allowed"
+            className={`w-full min-h-[44px] py-3 px-4 rounded-xl border text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-not-allowed ${
+              isOfficial
+                ? 'bg-[#132F4C] text-[#B8C4D0] border-slate-700/60'
+                : 'bg-slate-100 text-[#475569] border-slate-200/80'
+            }`}
           >
-            <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+            <AlertTriangle size={14} className="text-amber-500 shrink-0" />
             Registration Link Updating
           </button>
         )}
@@ -315,7 +396,11 @@ export const EventCard = ({
                 type="button"
                 onClick={() => onEdit(event)}
                 data-testid="event-edit-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F8FAFC] hover:bg-[#0A192F] text-[#0A192F] hover:text-white border border-slate-200/80 hover:border-[#0A192F] text-xs font-bold uppercase tracking-wider transition-colors"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
+                  isOfficial
+                    ? 'bg-[#132F4C] hover:bg-[#00E5FF] text-white hover:text-[#0A192F] border-[#00E5FF]/40'
+                    : 'bg-[#F8FAFC] hover:bg-[#0A192F] text-[#0A192F] hover:text-white border-slate-200/80 hover:border-[#0A192F]'
+                }`}
               >
                 <Pencil size={13} /> Edit Event
               </button>
@@ -331,7 +416,11 @@ export const EventCard = ({
                 data-testid="report-broken-link-btn"
                 className={`text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   reported
-                    ? 'text-emerald-700 cursor-default'
+                    ? isOfficial
+                      ? 'text-emerald-400 cursor-default'
+                      : 'text-emerald-700 cursor-default'
+                    : isOfficial
+                    ? 'text-[#B8C4D0] hover:text-rose-400'
                     : 'text-[#475569] hover:text-rose-600'
                 }`}
               >

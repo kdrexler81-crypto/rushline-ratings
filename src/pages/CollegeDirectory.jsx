@@ -16,7 +16,7 @@ import { CoachEmailModal } from '../components/CoachEmailModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
-import { DIVISION_HUBS, buildItemListJsonLd, getCollegeSlug } from '../utils/pseo';
+import { DIVISION_HUBS, buildItemListJsonLd, getCollegeSlug, getConferenceSlug } from '../utils/pseo';
 
 const DIVISIONS = [
   { value: 'All', label: 'All Divisions' },
@@ -91,6 +91,7 @@ export const CollegeDirectory = ({ onBack }) => {
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDivision, setSelectedDivision] = useState('All');
+  const [selectedConference, setSelectedConference] = useState('All');
   const [selectedState, setSelectedState] = useState('All');
   const [showTargetsOnly, setShowTargetsOnly] = useState(false);
   const [showQuestionnaireOnly, setShowQuestionnaireOnly] = useState(false);
@@ -155,20 +156,36 @@ export const CollegeDirectory = ({ onBack }) => {
     return ['All', ...Array.from(states).sort()];
   }, [COLLEGES_DB]);
 
+  const availableConferences = useMemo(() => {
+    const conferences = new Set(
+      COLLEGES_DB.map((c) => String(c.conference || '').trim()).filter(Boolean)
+    );
+    return ['All', ...Array.from(conferences).sort((a, b) => a.localeCompare(b))];
+  }, [COLLEGES_DB]);
+
   const filteredColleges = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return COLLEGES_DB.filter((c) => {
       const needsText = Array.isArray(c.recruitingNeeds) ? c.recruitingNeeds.join(' ').toLowerCase() : '';
+      const confValue = String(c.conference || '').trim();
+      const confSlug = String(c.conferenceSlug || getConferenceSlug(confValue)).toLowerCase();
       const matchesSearch =
         !term ||
         (c.name || '').toLowerCase().includes(term) ||
+        (c.city || '').toLowerCase().includes(term) ||
         (c.state || '').toLowerCase().includes(term) ||
         (c.division || '').toLowerCase().includes(term) ||
+        confValue.toLowerCase().includes(term) ||
+        confSlug.includes(term) ||
         needsText.includes(term);
 
       const matchesDiv =
         selectedDivision === 'All' ||
         new RegExp(`\\b${selectedDivision}\\b`, 'i').test(c.division || '');
+
+      const matchesConference =
+        selectedConference === 'All' ||
+        confValue.toLowerCase() === selectedConference.toLowerCase();
 
       const matchesState =
         selectedState === 'All' ||
@@ -180,14 +197,14 @@ export const CollegeDirectory = ({ onBack }) => {
         Boolean(ensureHttps(c.questionnaireUrl || c.questionnaire || c.recruitUrl || ''));
       const matchesRecruiting = !showRecruitingOnly || Boolean(c.activelyRecruiting);
 
-      return matchesSearch && matchesDiv && matchesState && matchesTarget && matchesQuestionnaire && matchesRecruiting;
+      return matchesSearch && matchesDiv && matchesConference && matchesState && matchesTarget && matchesQuestionnaire && matchesRecruiting;
     }).sort((a, b) => {
       if (Boolean(b.activelyRecruiting) !== Boolean(a.activelyRecruiting)) {
         return b.activelyRecruiting ? 1 : -1;
       }
       return (a.name || '').localeCompare(b.name || '');
     });
-  }, [COLLEGES_DB, searchTerm, selectedDivision, selectedState, showTargetsOnly, showQuestionnaireOnly, showRecruitingOnly, targetSchools]);
+  }, [COLLEGES_DB, searchTerm, selectedDivision, selectedConference, selectedState, showTargetsOnly, showQuestionnaireOnly, showRecruitingOnly, targetSchools]);
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#0A192F] pb-24 animate-in fade-in">
@@ -241,21 +258,25 @@ export const CollegeDirectory = ({ onBack }) => {
       {/* FILTER BAR & TRADING-CARD GRID */}
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 -mt-10 relative z-10 box-border">
         <div className="bg-white rounded-2xl p-6 md:p-8 border border-slate-200/80 shadow-sm mb-10">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-            <div className="md:col-span-5 relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-center">
+            <div className="sm:col-span-2 lg:col-span-4 relative">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
               <input
                 type="text"
-                placeholder="Search school or state..."
+                aria-label="Search colleges by school, city, state, or conference"
+                data-testid="college-directory-search"
+                placeholder="Search school, city, state, or conference..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full bg-[#F8FAFC] border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-11 pr-4 py-3 text-[15px] font-medium focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               />
             </div>
 
-            <div className="md:col-span-4 flex items-center gap-2.5">
+            <div className="lg:col-span-3 flex items-center gap-2.5">
               <Filter size={16} className="text-slate-400 shrink-0 hidden sm:block" />
               <select
+                aria-label="Filter by division"
+                data-testid="college-division-filter"
                 value={selectedDivision}
                 onChange={(e) => setSelectedDivision(e.target.value)}
                 className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
@@ -266,8 +287,26 @@ export const CollegeDirectory = ({ onBack }) => {
               </select>
             </div>
 
-            <div className="md:col-span-3">
+            <div className="lg:col-span-3">
               <select
+                aria-label="Filter by conference"
+                data-testid="college-conference-filter"
+                value={selectedConference}
+                onChange={(e) => setSelectedConference(e.target.value)}
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+              >
+                {availableConferences.map((conf) => (
+                  <option key={conf} value={conf}>
+                    {conf === 'All' ? 'All Conferences' : conf}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter by state"
+                data-testid="college-state-filter"
                 value={selectedState}
                 onChange={(e) => setSelectedState(e.target.value)}
                 className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
@@ -342,7 +381,7 @@ export const CollegeDirectory = ({ onBack }) => {
             <Building2 size={36} className="mx-auto text-slate-400 mb-3" />
             <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase mb-2">No Programs Match Your Filters</h3>
             <p className="text-sm text-[#475569]">
-              Try clearing your search or switching to All Divisions / All States.
+              Try clearing your search or switching to All Divisions / All Conferences / All States.
             </p>
           </div>
         ) : (

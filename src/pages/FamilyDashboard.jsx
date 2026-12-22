@@ -25,6 +25,7 @@ import { getBestEverMetrics } from '../utils/bestMetrics';
 import { TierProgressSection } from '../components/TierProgressSection';
 import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
+import { getConferenceSlug } from '../utils/pseo';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
 
@@ -372,9 +373,17 @@ export const FamilyDashboard = ({ viewMode }) => {
 
   // SMART FILTERING ALGORITHM FOR COLLEGE DIRECTORY
   const filteredColleges = useMemo(() => {
+    const q = collegeSearch.trim().toLowerCase();
     return COLLEGES_DB.filter(c => {
-      const matchesSearch = c.name.toLowerCase().includes(collegeSearch.toLowerCase()) || 
-                            c.state.toLowerCase().includes(collegeSearch.toLowerCase());
+      const confValue = String(c.conference || '').trim();
+      const confSlug = String(c.conferenceSlug || getConferenceSlug(confValue)).toLowerCase();
+      const matchesSearch =
+        !q ||
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.city || '').toLowerCase().includes(q) ||
+        (c.state || '').toLowerCase().includes(q) ||
+        confValue.toLowerCase().includes(q) ||
+        confSlug.includes(q);
       const matchesDiv =
         collegeDivision === 'All' ||
         new RegExp(`\\b${collegeDivision}\\b`, 'i').test(c.division || '');

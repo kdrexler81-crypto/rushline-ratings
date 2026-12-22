@@ -35,6 +35,7 @@ import {
   matchesDateRange,
   normalizeEventRecord,
   isDnaOwnedEvent,
+  compareEventsOfficialFirst,
   eventToFormValues,
   buildAdminEventUpdatePayload,
 } from '../utils/eventsHub';
@@ -145,7 +146,7 @@ export const CampCalendar = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isModalOpen]);
 
-  // 2. Auto-hide past & archived events & sort (RushLine Verified pinned first, then soonest date)
+  // 2. Auto-hide past & archived events & sort (official DNA/RushLine events pinned first, then verified, then soonest date)
   const todayStr = new Date().toISOString().split('T')[0];
 
   const upcomingEvents = useMemo(() => {
@@ -155,12 +156,7 @@ export const CampCalendar = () => {
         const cutoff = ev.endDate || ev.date;
         return !cutoff || cutoff >= todayStr;
       })
-      .sort((a, b) => {
-        if (Boolean(a.isRushLineVerified) !== Boolean(b.isRushLineVerified)) {
-          return a.isRushLineVerified ? -1 : 1;
-        }
-        return (a.date || '').localeCompare(b.date || '');
-      });
+      .sort(compareEventsOfficialFirst);
   }, [events, todayStr]);
 
   const eventsSeo = useMemo(() => {

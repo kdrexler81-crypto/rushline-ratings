@@ -146,6 +146,40 @@ export function isEventRushLineVerified(event = {}) {
   return Boolean(event.isRushLineVerified === true || event.isDnaFeatured === true);
 }
 
+const OFFICIAL_RUSHLINE_PATTERN = /(dna\s*flag|dna\s*athletics|rushline)/i;
+
+/**
+ * Returns true for official DNA Flag / DNA Athletics / RushLine hosted events:
+ * explicit `isDnaEvent` / `isRushlineHosted` flags OR case-insensitive match on
+ * `organizer`, `host`, `source`, or `title`.
+ */
+export function isOfficialRushlineEvent(event = {}) {
+  if (!event || typeof event !== 'object') return false;
+  if (event.isDnaEvent === true || event.isRushlineHosted === true) return true;
+  const fields = [event.organizer, event.host, event.source, event.title];
+  return fields.some(
+    (val) => typeof val === 'string' && OFFICIAL_RUSHLINE_PATTERN.test(val)
+  );
+}
+
+/**
+ * Default sort comparator for upcoming events:
+ * pins official DNA/RushLine events first, then RushLine Verified events, then soonest date.
+ */
+export function compareEventsOfficialFirst(a = {}, b = {}) {
+  const aOfficial = isOfficialRushlineEvent(a);
+  const bOfficial = isOfficialRushlineEvent(b);
+  if (aOfficial !== bOfficial) {
+    return aOfficial ? -1 : 1;
+  }
+  const aVerified = isEventRushLineVerified(a);
+  const bVerified = isEventRushLineVerified(b);
+  if (aVerified !== bVerified) {
+    return aVerified ? -1 : 1;
+  }
+  return String(a.date || '').localeCompare(String(b.date || ''));
+}
+
 /**
  * Returns true for DNA Clinic / DNA Flag-owned events (featured/verified clinics,
  * admin-created events, or events hosted/titled by DNA Flag / DNA Athletics / RushLine).

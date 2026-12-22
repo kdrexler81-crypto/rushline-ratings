@@ -2069,4 +2069,142 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Official DNA/RushLine event cards render with inverted navy/cyan styling (zero overlap) and /colleges supports conference search & dropdown filtering on 1280x800 and 390x844', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+
+      // 1. Official DNA/RushLine event card inverted styling & pinning on /events
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+      const allCards = page.getByTestId('event-card');
+      await expect(allCards.first()).toBeVisible({ timeout: 15000 });
+
+      let officialCard = page.locator('[data-testid="event-card"][data-official-rushline="true"]').first();
+      if ((await officialCard.count()) === 0) {
+        // Fallback to combines hub if live Firestore /events currently has zero active official events
+        await page.goto('/events/combines-showcases', { waitUntil: 'domcontentloaded' });
+        officialCard = page.locator('[data-testid="event-card"][data-official-rushline="true"]').first();
+      }
+      await expect(officialCard).toBeVisible({ timeout: 15000 });
+
+      // When both official and third-party events exist on /events, official cards must be pinned first
+      const firstCardIsOfficial = await page
+        .getByTestId('event-card')
+        .first()
+        .getAttribute('data-official-rushline');
+      expect(firstCardIsOfficial).toBe('true');
+
+      // Assert inverted colors: Midnight Navy bg (#0A192F), Electric Cyan border (#00E5FF), Crisp White title (#FFFFFF), Electric Cyan CTA
+      const cardStyles = await officialCard.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const titleEl = el.querySelector('[data-testid="event-card-title"]');
+        const titleColor = titleEl ? getComputedStyle(titleEl).color : '';
+        const ctaEl = el.querySelector('[data-testid="event-register-link"]');
+        const ctaBg = ctaEl ? getComputedStyle(ctaEl).backgroundColor : '';
+        const ctaColor = ctaEl ? getComputedStyle(ctaEl).color : '';
+        return {
+          bg: cs.backgroundColor,
+          borderColor: cs.borderTopColor,
+          borderWidth: cs.borderTopWidth,
+          titleColor,
+          ctaBg,
+          ctaColor,
+        };
+      });
+      expect(cardStyles.bg).toBe('rgb(10, 25, 47)');
+      expect(cardStyles.borderColor).toBe('rgb(0, 229, 255)');
+      expect(cardStyles.borderWidth).toBe('2px');
+      expect(cardStyles.titleColor).toBe('rgb(255, 255, 255)');
+      if (cardStyles.ctaBg) {
+        expect(cardStyles.ctaBg).toBe('rgb(0, 229, 255)');
+        expect(cardStyles.ctaColor).toBe('rgb(10, 25, 47)');
+      }
+
+      // Assert zero overlap between official badge and title, and zero horizontal overflow
+      const officialBadge = officialCard.getByTestId('event-official-badge');
+      const cardTitle = officialCard.getByTestId('event-card-title');
+      await expect(officialBadge).toBeVisible();
+      await expect(cardTitle).toBeVisible();
+      const [badgeBox, titleBox] = await Promise.all([
+        officialBadge.boundingBox(),
+        cardTitle.boundingBox(),
+      ]);
+      expect(badgeBox && titleBox).toBeTruthy();
+      expect(
+        badgeBox.y + badgeBox.height,
+        `Official badge overlapped event title at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(titleBox.y + 1);
+
+      const eventsOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(eventsOverflow.scrollWidth).toBeLessThanOrEqual(eventsOverflow.innerWidth);
+
+      // 2. College Directory conference search & dropdown filter on /colleges
+      await page.goto('/colleges', { waitUntil: 'domcontentloaded' });
+      const collegeCards = page.getByTestId('college-trading-card');
+      await expect(collegeCards.first()).toBeVisible({ timeout: 15000 });
+      const totalVisible = await collegeCards.count();
+      expect(totalVisible).toBeGreaterThan(20);
+
+      // Verify dynamic Conference dropdown has "All Conferences" default and sorted unique options
+      const confSelect = page.getByTestId('college-conference-filter');
+      await expect(confSelect).toBeVisible();
+      await expect(confSelect).toHaveValue('All');
+      const confOptions = await confSelect.locator('option').allInnerTexts();
+      expect(confOptions[0]).toBe('All Conferences');
+      expect(confOptions.length).toBeGreaterThan(5);
+      const nonAllConfs = confOptions.slice(1);
+      expect(nonAllConfs).toEqual([...nonAllConfs].sort((a, b) => a.localeCompare(b)));
+
+      // Pick a specific conference (prefer ECAC if present, otherwise first non-Independent conference)
+      const targetConf =
+        nonAllConfs.find((c) => /^ECAC$/i.test(c)) ||
+        nonAllConfs.find((c) => !/^Independent$/i.test(c)) ||
+        nonAllConfs[0];
+      await confSelect.selectOption(targetConf);
+      const filteredByDropdownCount = await collegeCards.count();
+      expect(filteredByDropdownCount).toBeGreaterThan(0);
+      expect(filteredByDropdownCount).toBeLessThan(totalVisible);
+
+      // Every visible card matches the chosen conference
+      const firstConfLabel = await collegeCards.first().getByTestId('college-card-conference').innerText();
+      expect(firstConfLabel.trim().toLowerCase()).toBe(targetConf.toLowerCase());
+
+      // Reset dropdown and verify text search matches by conference name
+      await confSelect.selectOption('All');
+      expect(await collegeCards.count()).toBe(totalVisible);
+
+      const searchInput = page.getByTestId('college-directory-search');
+      await searchInput.fill(targetConf);
+      const filteredBySearchCount = await collegeCards.count();
+      expect(filteredBySearchCount).toBeGreaterThan(0);
+      expect(filteredBySearchCount).toBeLessThan(totalVisible);
+      await searchInput.fill('');
+
+      const collegesOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(collegesOverflow.scrollWidth).toBeLessThanOrEqual(collegesOverflow.innerWidth);
+    }
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  });
 });

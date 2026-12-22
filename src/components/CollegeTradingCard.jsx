@@ -93,6 +93,14 @@ export const CollegeTradingCard = ({
           <h2 className="text-xl font-bold text-[#0A192F] leading-snug line-clamp-2 min-h-[3.25rem] flex items-center justify-center font-display uppercase tracking-tight">
             {school.name}
           </h2>
+          {school.conference && (
+            <p
+              data-testid="college-card-conference"
+              className="text-xs font-semibold text-[#475569] mt-1 truncate max-w-full"
+            >
+              {school.conference}
+            </p>
+          )}
           {matchReason && (
             <span className="text-xs font-semibold text-[#007A99] uppercase tracking-wider mt-1.5">
               {matchReason}

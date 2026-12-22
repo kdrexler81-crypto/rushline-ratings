@@ -10,6 +10,8 @@ import {
   matchesDateRange,
   getRegionForState,
   isDnaOwnedEvent,
+  isOfficialRushlineEvent,
+  compareEventsOfficialFirst,
   eventToFormValues,
   buildAdminEventUpdatePayload,
 } from '../src/utils/eventsHub.js';
@@ -165,6 +167,31 @@ describe('eventsHub — 3-Tier Visual Resolution & Fallback Rules', () => {
         isRushLineVerified: false,
       })
     ).toBe(false);
+  });
+
+  it('identifies official DNA/RushLine events via flags or organizer/host/source/title and pins them first in default sort', () => {
+    expect(isOfficialRushlineEvent({ isDnaEvent: true, title: 'Spring Combine' })).toBe(true);
+    expect(isOfficialRushlineEvent({ isRushlineHosted: true, title: 'Regional Showcase' })).toBe(true);
+    expect(isOfficialRushlineEvent({ organizer: 'DNA Athletics', title: 'Jersey Clinic' })).toBe(true);
+    expect(isOfficialRushlineEvent({ host: 'MCYFL Charities & DNA Flag Football', title: 'Clinic' })).toBe(true);
+    expect(isOfficialRushlineEvent({ source: 'rushline_official', title: 'Prospect Day' })).toBe(true);
+    expect(isOfficialRushlineEvent({ title: 'RushLine Verified Combine', host: 'Independent' })).toBe(true);
+    expect(
+      isOfficialRushlineEvent({
+        title: 'Keiser University Prospect Day',
+        host: 'Keiser University',
+        organizer: 'Keiser Athletics',
+        source: 'director_submission',
+      })
+    ).toBe(false);
+
+    const unsorted = [
+      { id: 'third-party-early', title: 'Early College Camp', host: 'State U', date: '2027-02-01' },
+      { id: 'dna-later', title: 'DNA Flag Spring Combine', host: 'DNA Flag Football', date: '2027-05-10' },
+      { id: 'rushline-mid', title: 'RushLine Showcase', host: 'RushLine', date: '2027-03-15' },
+    ];
+    const sorted = [...unsorted].sort(compareEventsOfficialFirst);
+    expect(sorted.map((e) => e.id)).toEqual(['rushline-mid', 'dna-later', 'third-party-early']);
   });
 
   it('pre-populates form values and builds sanitized in-place update payloads', () => {

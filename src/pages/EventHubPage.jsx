@@ -37,7 +37,7 @@ import {
   buildItemListJsonLd,
   buildSportsEventJsonLd,
 } from '../utils/pseo';
-import { inferCategorySlug } from '../utils/eventsHub';
+import { inferCategorySlug, compareEventsOfficialFirst } from '../utils/eventsHub';
 import { SANCTIONING_LAST_UPDATED } from '../data/stateSanctioning';
 import { FALLBACK_EVENTS } from '../data/fallbackEvents';
 import { safeHttpUrl } from '../utils/safeUrl';
@@ -71,12 +71,12 @@ export const EventHubPage = ({ mode, categorySlugProp }) => {
     if (mode === 'category' && categoryHub) {
       return active
         .filter((ev) => inferCategorySlug(ev) === categoryHub.categorySlug)
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        .sort(compareEventsOfficialFirst);
     }
     if (mode === 'state' && liveStateRecord) {
       return active
         .filter((ev) => String(ev.state || '').trim().toUpperCase() === liveStateRecord.stateCode)
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        .sort(compareEventsOfficialFirst);
     }
     return [];
   }, [mode, categoryHub, liveStateRecord, events]);
