@@ -302,7 +302,39 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     await expect(page).toHaveURL(/\/for-parents$/);
     await expect(page.locator('h1').first()).toBeVisible();
 
+    // Click Leaderboard in desktop sticky header -> navigates directly to /leaderboard and renders heading & rows
+    await desktopNav.getByTestId('desktop-nav-leaderboard').click();
+    await expect(page).toHaveURL(/\/leaderboard$/);
+    await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+    await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
+    const desktopLeaderboardOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(desktopLeaderboardOverflow.scrollWidth).toBeLessThanOrEqual(desktopLeaderboardOverflow.innerWidth);
+
+    // Click Leaderboard inside mobile MENU drawer (390x844) -> closes drawer, scrolls to top, navigates to /leaderboard
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await page.getByRole('button', { name: /Open navigation menu/i }).click();
+    const mobileDrawer = page.getByRole('dialog', { name: /Site navigation/i });
+    await expect(mobileDrawer).toBeVisible();
+    await mobileDrawer.getByTestId('mobile-nav-leaderboard').click();
+    await expect(mobileDrawer).toBeHidden();
+    await expect(page).toHaveURL(/\/leaderboard$/);
+    await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+    await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
+    const mobileLeaderboardCheck = await page.evaluate(() => ({
+      scrollY: window.scrollY,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(mobileLeaderboardCheck.scrollY).toBeLessThanOrEqual(5);
+    expect(mobileLeaderboardCheck.scrollWidth).toBeLessThanOrEqual(mobileLeaderboardCheck.innerWidth);
+
     // Verify SPA redirects for /camps -> /events and /roster -> /leaderboard
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/camps', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/events$/);
 
@@ -1631,8 +1663,34 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await page.keyboard.press('Escape');
       await expect(studioModal).toBeHidden();
 
-      // Verify HeroPhoneShowcase has 3 activity overlay pills
-      await expect(page.getByTestId('hero-phone-pill')).toHaveCount(3);
+      // Verify HeroPhoneShowcase has 3 activity overlay pills that NEVER overlap SCORE 8.8, Verified, or combine splits
+      const heroFrameBox = await page.getByTestId('hero-phone-frame').boundingBox();
+      expect(heroFrameBox && heroFrameBox.height / heroFrameBox.width >= 1.9).toBe(true);
+      const heroScoreBox = await page.getByTestId('hero-phone-frame').getByTestId('phone-score-badge').boundingBox();
+      const heroSplitsBox = await page.getByTestId('hero-phone-frame').getByTestId('phone-splits-box').boundingBox();
+      expect(heroScoreBox && heroSplitsBox).toBeTruthy();
+
+      const heroPills = page.getByTestId('hero-phone-pill');
+      await expect(heroPills).toHaveCount(3);
+      for (let i = 0; i < 3; i += 1) {
+        const pBox = await heroPills.nth(i).boundingBox();
+        expect(pBox).toBeTruthy();
+        if (viewport.width >= 1024) {
+          expect(
+            heroScoreBox.x + heroScoreBox.width,
+            `Hero pill ${i} overlapped SCORE 8.8 badge at ${viewport.width}x${viewport.height}`
+          ).toBeLessThanOrEqual(pBox.x);
+          expect(
+            heroSplitsBox.x + heroSplitsBox.width,
+            `Hero pill ${i} overlapped combine splits at ${viewport.width}x${viewport.height}`
+          ).toBeLessThanOrEqual(pBox.x);
+        } else {
+          expect(
+            heroFrameBox.y + heroFrameBox.height,
+            `Hero pill ${i} overlapped phone frame on mobile at ${viewport.width}x${viewport.height}`
+          ).toBeLessThanOrEqual(pBox.y + 2);
+        }
+      }
       await expect(page.getByTestId('phone-showcase-cta')).toHaveAttribute('href', '/signup');
 
       // Verify all 3 phone callout items do not overlap each other (and do not overlap the right-side phone frame on desktop)
@@ -1703,6 +1761,19 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await expect(page).toHaveURL(/\/leaderboard$/);
       await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
       await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
+      await page.getByTestId('leaderboard-signup-gate').scrollIntoViewIfNeeded();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const monograms = Array.from(document.querySelectorAll('img')).filter((img) =>
+                (img.getAttribute('src') || '').includes('/images/brand/rl-monogram-')
+              );
+              return monograms.length > 0 && monograms.every((img) => img.complete && img.naturalWidth > 0);
+            }),
+          { timeout: 10000, message: 'Expected all Flag-R monograms on /leaderboard to finish loading' }
+        )
+        .toBe(true);
       const leaderboardAvatarAudit = await page.evaluate(() => {
         const imgs = Array.from(document.querySelectorAll('img'));
         const dicebearImgs = imgs

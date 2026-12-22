@@ -124,7 +124,7 @@ export const AboutPage = () => {
           <div className="flex flex-wrap items-center justify-center gap-4 mt-8">
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => navigate('/leaderboard')}
               className="min-h-[48px] px-7 py-3.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-sm font-bold uppercase tracking-wider text-[#0A192F] flex items-center gap-2 transition-colors shadow-md"
             >
               Explore Leaderboard <ChevronRight size={16} />
@@ -398,7 +398,7 @@ export const AboutPage = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => navigate('/leaderboard')}
               className="min-h-[46px] px-7 py-3.5 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-700/60 text-white text-sm font-bold uppercase tracking-wider transition-colors"
             >
               View National Leaderboard

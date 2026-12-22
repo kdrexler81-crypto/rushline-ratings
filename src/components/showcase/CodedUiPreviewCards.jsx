@@ -409,8 +409,8 @@ export const CodedUiPreviewCards = () => {
           <div className="relative aspect-video w-full h-full">
             <img
               src="/images/hubs/film-card-action.webp"
-              alt="Girls flag football game highlight film from elevated midfield angle"
-              className="w-full h-full object-cover"
+              alt="Girls flag football highlight film showing ball carrier with flag belt evading a defender"
+              className="w-full h-full object-cover object-[50%_20%]"
               loading="lazy"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0A192F]/85 via-[#0A192F]/20 to-[#0A192F]/20" />

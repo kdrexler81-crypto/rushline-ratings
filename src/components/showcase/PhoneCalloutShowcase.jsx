@@ -1,8 +1,8 @@
 // src/components/showcase/PhoneCalloutShowcase.jsx
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Play, CheckCircle2, ArrowRight } from 'lucide-react';
-import { AthleteAvatar } from '../AthleteAvatar';
+import { ArrowRight } from 'lucide-react';
+import { PhoneFrame } from './PhoneFrame';
 
 const CALLOUTS = [
   {
@@ -120,128 +120,14 @@ export const PhoneCalloutShowcase = () => (
           </div>
         </div>
 
-        {/* RIGHT SIDE: TILTED MOBILE PHONE FRAME (STRAIGHT ON MOBILE, ROTATE-6 ON DESKTOP) */}
+        {/* RIGHT SIDE: SHARED TILTED 9:19.5 IPHONE MOCKUP */}
         <div className="lg:col-span-5 flex justify-center py-2 lg:py-6">
-          <div
-            data-testid="phone-mockup-frame"
-            className="w-full max-w-[310px] sm:max-w-[328px] rotate-0 lg:rotate-[6deg] transition-transform duration-300 rounded-[2.5rem] bg-[#132F4C] p-2.5 border border-slate-700/80 shadow-[0_28px_70px_-15px_rgba(0,0,0,0.65)]"
-          >
-            <div className="rounded-[2rem] bg-white text-[#0A192F] overflow-hidden border border-slate-200/80">
-              {/* Phone Top Chrome */}
-              <div className="bg-[#0A192F] px-5 pt-3 pb-3.5 text-white">
-                <div className="w-16 h-1.5 rounded-full bg-slate-700 mx-auto mb-3" />
-                <div className="flex items-center justify-between gap-2">
-                  <img
-                    src="/images/brand/logo-light.webp"
-                    alt="RushLine Ratings"
-                    className="h-5 w-auto object-contain"
-                    loading="lazy"
-                  />
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#00E5FF] font-metric tabular-nums">
-                    Sample Card
-                  </span>
-                </div>
-              </div>
-
-              {/* Phone Body: Synthetic Athlete Header */}
-              <div className="p-4 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative shrink-0">
-                      <AthleteAvatar
-                        surface="dark"
-                        sizeClass="w-12 h-12"
-                        className="border-2 border-[#00E5FF]"
-                      />
-                      <img
-                        src="/images/brand/verified-badge.webp"
-                        alt="RushLine Verified"
-                        className="w-6 h-7 object-contain absolute -bottom-1.5 -right-1.5 drop-shadow"
-                        loading="lazy"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-base font-bold text-[#0A192F] leading-tight truncate">
-                        Maya Brooks
-                      </p>
-                      <p className="text-xs font-semibold text-[#475569] mt-0.5 truncate">
-                        WR / DB • Class of <span className="font-metric tabular-nums">2028</span>
-                      </p>
-                      <p className="text-xs font-semibold text-[#007A99] font-metric tabular-nums mt-0.5">
-                        5&apos;6&quot; • 3.88 GPA
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-2.5 py-1.5 text-center">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
-                      Score
-                    </span>
-                    <span className="text-xl font-bold text-[#007A99] font-metric tabular-nums leading-none">
-                      8.8
-                    </span>
-                  </div>
-                </div>
-
-                {/* Verified Laser Metrics Row */}
-                <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-3">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A192F]">
-                      Laser-Verified Splits
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                      <CheckCircle2 size={12} aria-hidden="true" /> Verified
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    {[
-                      { label: '40-Yd', value: '5.24s' },
-                      { label: '5-10-5', value: '4.71s' },
-                      { label: '3-Cone', value: '7.56s' },
-                    ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="bg-white border border-slate-200/80 rounded-lg py-2 px-1"
-                      >
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
-                          {stat.label}
-                        </span>
-                        <span className="block text-sm font-bold text-[#0A192F] font-metric tabular-nums mt-0.5">
-                          {stat.value}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Embedded Showcase Film Thumbnail */}
-                <div className="rounded-xl overflow-hidden border border-slate-200/80 bg-[#0A192F]">
-                  <div className="relative aspect-video">
-                    <img
-                      src="/images/hubs/film-card-action.webp"
-                      alt="Girls flag football showcase highlight film preview"
-                      className="w-full h-full object-cover opacity-90"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A192F]/80 via-[#0A192F]/20 to-transparent flex items-center justify-center">
-                      <span className="w-10 h-10 rounded-full bg-[#00E5FF] text-[#0A192F] flex items-center justify-center shadow-lg">
-                        <Play size={16} className="ml-0.5 fill-current" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <div className="absolute bottom-2 left-2.5 right-2.5">
-                      <div className="flex items-center justify-between text-[10px] font-bold text-white mb-1">
-                        <span>Spring Showcase Reel</span>
-                        <span className="font-metric tabular-nums text-[#00E5FF]">02:14</span>
-                      </div>
-                      <div className="h-1 w-full bg-white/25 rounded-full overflow-hidden">
-                        <div className="h-full w-3/5 bg-[#00E5FF] rounded-full" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <PhoneFrame
+            testId="phone-mockup-frame"
+            badgeLabel="Sample Card"
+            filmLabel="Spring Showcase Reel"
+            tilted={true}
+          />
         </div>
       </div>
     </div>

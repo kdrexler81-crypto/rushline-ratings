@@ -85,6 +85,9 @@ export const Navbar = ({
     setMenuOpen(false);
     setFamiliesDropdownOpen(false);
     navigate(path);
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
   };
 
   const triggerLogin = (mode) => {
@@ -137,9 +140,10 @@ export const Navbar = ({
           >
             <button
               type="button"
-              onClick={() => goTo('/')}
+              data-testid="desktop-nav-leaderboard"
+              onClick={() => goTo('/leaderboard')}
               className={`text-[13px] 2xl:text-sm font-semibold transition-colors whitespace-nowrap ${
-                location.pathname === '/' || location.pathname === '/leaderboard'
+                location.pathname === '/leaderboard'
                   ? 'text-white'
                   : 'text-[#B8C4D0] hover:text-white'
               }`}
@@ -322,10 +326,11 @@ export const Navbar = ({
               <nav aria-label="Mobile Navigation" className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => goTo('/')}
+                  data-testid="mobile-nav-leaderboard"
+                  onClick={() => goTo('/leaderboard')}
                   className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-[#132F4C] text-sm font-semibold text-[#B8C4D0] hover:text-white transition-colors text-left"
                 >
-                  <Home size={16} className="text-[#00E5FF] shrink-0" /> Leaderboard
+                  <Trophy size={16} className="text-[#00E5FF] shrink-0" /> Leaderboard
                 </button>
 
                 <button

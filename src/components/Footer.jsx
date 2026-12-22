@@ -138,7 +138,14 @@ export const Footer = () => {
             </h4>
             <ul className="space-y-2.5 text-sm font-medium text-[#B8C4D0]">
               <li>
-                <button onClick={() => navigate('/')} className="hover:text-white transition-colors">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate('/leaderboard');
+                    window.scrollTo(0, 0);
+                  }}
+                  className="hover:text-white transition-colors"
+                >
                   Prospect Leaderboard
                 </button>
               </li>
