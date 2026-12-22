@@ -13,7 +13,6 @@ import { HeroSlideshow } from '../components/HeroSlideshow';
 import { FeaturedAthleteBanner } from '../components/FeaturedAthleteBanner';
 import { LandingInfoSections } from '../components/LandingInfoSections';
 import { HomepageShowcase } from '../components/HomepageShowcase';
-import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
 import { HeroPhoneShowcase } from '../components/showcase/HeroPhoneShowcase';
 import { WhyJoinRushLineBand } from '../components/showcase/WhyJoinRushLineBand';
 import { PhoneCalloutShowcase } from '../components/showcase/PhoneCalloutShowcase';
@@ -255,23 +254,28 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
           <EventFilmBanner />
         </div>
 
-        {/* 5. THE LANDSCAPE (4 MACRO PROOF CARDS) + GRAPHICS STUDIO 50/50 SPLIT */}
-        <HomepageShowcase collegeCount={colleges.length} onOpenLogin={onOpenLogin} />
+        {/* 5. GRAPHICS STUDIO 50/50 SPLIT (#0A192F) */}
+        <HomepageShowcase onOpenLogin={onOpenLogin} />
 
-        {/* 6. FOUNDING ADVISORY COUNCIL & NEWEST COLLEGE PROGRAMS */}
-        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-16 md:pt-24 box-border">
-          <AdvisoryCouncilSection variant="homepage" />
-        </div>
+        {/* 6. RECENTLY ADDED COLLEGE PROGRAMS (#FFFFFF) */}
         <LandingInfoSections colleges={colleges} />
 
-        {/* 7. COMPACT "LIVE ON RUSHLINE" BAND DIRECTLY ABOVE FOOTER */}
+        {/* 7. COMPACT "LIVE ON RUSHLINE" BAND (#F8FAFC) DIRECTLY ABOVE FOOTER */}
         <LiveOnRushLineBand
           featuredAthletes={homeFeaturedAthletes}
+          previewTopFive={previewTopFive}
+          leaderboardPreview={leaderboardPreview}
+          headerTotalActive={headerTotalActive}
+          headerVerifiedCount={headerVerifiedCount}
+          gradClassLabel={gradClassLabel}
+          collegeCountLabel={collegeCountLabel}
           isAuthenticated={isAuthenticated}
           athletesLoading={!isAuthenticated && leaderboardPreviewLoading}
           newsItems={approvedNewsFeed}
           newsLoading={loading}
           onSelectPlayer={onSelect}
+          onOpenSignup={handleOpenSignup}
+          onOpenSignIn={handleOpenSignIn}
         />
       </div>
     );

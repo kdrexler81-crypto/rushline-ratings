@@ -550,7 +550,9 @@ export default function App() {
     if (auth) await signOut(auth);
     setAuthRole(null); setRecruiterData(null); setFamilyData(null);
     sessionStorage.clear();
-    navigate('/');
+    if (typeof window === 'undefined' || window.location.pathname !== '/') {
+      navigate('/', { replace: true });
+    }
     window.scrollTo(0, 0);
   };
 

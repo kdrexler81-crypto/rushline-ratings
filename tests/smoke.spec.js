@@ -403,8 +403,12 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
 
-  test('Advisory Council section renders on homepage, /for-parents, and /for-recruiters', async ({ page }) => {
-    for (const route of ['/', '/for-parents', '/for-recruiters']) {
+  test('Advisory Council section renders on /for-parents and /for-recruiters (removed from homepage)', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('advisory-council-section')).toHaveCount(0);
+    await expect(page.getByText(/Founding College Coach Advisory Council/i)).toHaveCount(0);
+
+    for (const route of ['/for-parents', '/for-recruiters']) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       const council = page.getByTestId('advisory-council-section');
       await expect(council, `Advisory Council missing on ${route}`).toBeVisible();
@@ -1406,8 +1410,8 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await expect(collegesCta).not.toHaveText(/320\+/i);
       await expect(collegesCta).toHaveAttribute('href', '/colleges');
 
-      // Confirm zero full leaderboard table on / and single hero sits directly under navbar
-      await expect(page.getByTestId('leaderboard-preview-row')).toHaveCount(0);
+      // Confirm no full National Leaderboard table heading on / and single hero sits directly under navbar
+      await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toHaveCount(0);
       const heroBox = await hero.boundingBox();
       expect(
         heroBox && heroBox.y <= 100,
@@ -1609,7 +1613,6 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         'preview-card-maximize-efforts',
         'preview-card-video',
         'event-film-banner',
-        'homepage-landscape-band',
         'homepage-studio-band',
         'live-on-rushline-band',
       ];
@@ -1620,9 +1623,14 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         await expect(el, `Missing showcase module ${id} at ${viewport.width}x${viewport.height}`).toBeVisible();
       }
 
-      // Confirm full leaderboard table is NOT rendered on / and compact Live on RushLine band routes to /leaderboard
-      await expect(page.getByTestId('leaderboard-preview-row')).toHaveCount(0);
-      await expect(page.getByTestId('leaderboard-signup-gate')).toHaveCount(0);
+      // Confirm neither The Landscape nor Founding College Coach Council appears on /
+      await expect(page.getByTestId('landscape-proof-band')).toHaveCount(0);
+      await expect(page.getByTestId('landscape-stat-card')).toHaveCount(0);
+      await expect(page.getByTestId('advisory-council-section')).toHaveCount(0);
+
+      // Confirm full National Leaderboard table is NOT rendered on / and compact Live on RushLine band routes to /leaderboard
+      await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toHaveCount(0);
+      await expect(page.getByTestId('leaderboard-header-stats')).toBeVisible();
       const livePulseCta = page.getByTestId('live-pulse-leaderboard-cta');
       await expect(livePulseCta).toBeVisible();
       await expect(livePulseCta).toHaveAttribute('href', '/leaderboard');
@@ -1630,8 +1638,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       const compactNewsCount = await page.getByTestId('live-on-rushline-band').getByTestId('news-wire-item').count();
       expect(compactNewsCount).toBeLessThanOrEqual(3);
 
-      // Verify Landscape 4-card proof band & 50/50 Graphics Studio split (no leftover 8-box grid on /)
-      await expect(page.getByTestId('landscape-stat-card')).toHaveCount(4);
+      // Verify 50/50 Graphics Studio split (no leftover 8-box grid on /)
       const studioPreviewImg = page.locator('[data-testid="studio-finished-card-preview"] img');
       await expect(studioPreviewImg).toBeVisible();
       await expect(studioPreviewImg).toHaveAttribute('src', '/images/hubs/graphics-studio-preview.webp');
@@ -1844,6 +1851,37 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
         athletesOverflow.scrollWidth,
         `Horizontal overflow on /for-athletes at ${viewport.width}x${viewport.height}`
       ).toBeLessThanOrEqual(athletesOverflow.innerWidth);
+
+      // Verify /for-parents renders THE LANDSCAPE directly below hero header with dynamic college count, Council intact, and zero overflow
+      await page.goto('/for-parents', { waitUntil: 'domcontentloaded' });
+      const parentsHero = page.getByTestId('for-parents-hero');
+      const landscapeBand = page.getByTestId('landscape-proof-band');
+      const privacySection = page.getByTestId('for-parents-privacy-section');
+      await expect(parentsHero).toBeVisible();
+      await expect(landscapeBand).toBeVisible();
+      await expect(landscapeBand.getByTestId('landscape-stat-card')).toHaveCount(4);
+      await expect(landscapeBand).toContainText(/Women’s Flag Football Is Exploding\. Be Verified\./i);
+      await expect(landscapeBand).toContainText(/[3-9]\d{2}\+/);
+      await expect(landscapeBand).not.toContainText(/320\+/);
+      await expect(page.getByTestId('advisory-council-section')).toBeVisible();
+
+      const parentsHeroBox = await parentsHero.boundingBox();
+      const landscapeBox = await landscapeBand.boundingBox();
+      const privacyBox = await privacySection.boundingBox();
+      expect(parentsHeroBox && landscapeBox && privacyBox).toBeTruthy();
+      expect(parentsHeroBox.y + parentsHeroBox.height).toBeLessThanOrEqual(landscapeBox.y + 2);
+      expect(landscapeBox.y + landscapeBox.height).toBeLessThanOrEqual(privacyBox.y + 2);
+
+      const parentsOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        hasStale320: /\b320\s*\+/.test(document.body.innerText || ''),
+      }));
+      expect(parentsOverflow.hasStale320, 'Stale 320+ text found on /for-parents').toBe(false);
+      expect(
+        parentsOverflow.scrollWidth,
+        `Horizontal overflow on /for-parents at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(parentsOverflow.innerWidth);
 
       // Verify single dark hero on /for-recruiters (no stacked PhoneCalloutShowcase below hero)
       await page.goto('/for-recruiters', { waitUntil: 'domcontentloaded' });

@@ -6,6 +6,7 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import { useCollegeCount } from '../hooks/useCollegeCount';
 import { getSeoForPath } from '../config/seo';
 import { AdvisoryCouncilSection } from '../components/AdvisoryCouncilSection';
+import { LandscapeProofBand } from '../components/LandscapeProofBand';
 import { HubScreenshotFrame } from '../components/hubs/HubScreenshotFrame';
 import { FourYearTimelineGraphic } from '../components/hubs/FourYearTimelineGraphic';
 import { VerificationBadge } from '../components/VerificationBadge';
@@ -153,7 +154,7 @@ export const ForParentsPage = ({ onOpenLogin }) => {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-white text-[#0A192F] pb-24">
       {/* FULL-BLEED MIDNIGHT NAVY HERO */}
-      <section className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
+      <section data-testid="for-parents-hero" className="bg-[#0A192F] text-white border-b border-[#132F4C] py-16 md:py-24">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6">
           <div className="max-w-3xl">
             <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
@@ -204,10 +205,13 @@ export const ForParentsPage = ({ onOpenLogin }) => {
         </div>
       </section>
 
+      {/* THE LANDSCAPE — 4-CARD PROOF BAND DIRECTLY BELOW HERO */}
+      <LandscapeProofBand collegeCount={collegeCount} />
+
       {/* MAIN CONTENT */}
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-16 md:py-24 space-y-20">
         {/* SECTION 1: SIDE-BY-SIDE PRIVACY GATING COMPARISON */}
-        <section aria-labelledby="parent-privacy-comparison-heading" className="space-y-6">
+        <section data-testid="for-parents-privacy-section" aria-labelledby="parent-privacy-comparison-heading" className="space-y-6">
           <div className="max-w-3xl">
             <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#059669]">
               Privacy &amp; Safety Built In

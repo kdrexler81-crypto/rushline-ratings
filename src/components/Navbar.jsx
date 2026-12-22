@@ -51,11 +51,30 @@ export const Navbar = ({
   const [familiesDropdownOpen, setFamiliesDropdownOpen] = useState(false);
   const [mobileFamiliesOpen, setMobileFamiliesOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const prevPathnameRef = useRef(location.pathname);
+  const menuOpenedPathRef = useRef(null);
 
-  // Close menus on route change
-  useEffect(() => {
+  const openMenu = () => {
+    menuOpenedPathRef.current =
+      typeof window !== 'undefined' ? window.location.pathname : location.pathname;
+    setMenuOpen(true);
+  };
+
+  const closeMenu = () => {
+    menuOpenedPathRef.current = null;
     setMenuOpen(false);
-    setFamiliesDropdownOpen(false);
+  };
+
+  // Close menus on actual route change (never clobber a drawer freshly opened on the destination path)
+  useEffect(() => {
+    if (prevPathnameRef.current !== location.pathname) {
+      prevPathnameRef.current = location.pathname;
+      setFamiliesDropdownOpen(false);
+      if (menuOpenedPathRef.current !== location.pathname) {
+        menuOpenedPathRef.current = null;
+        setMenuOpen(false);
+      }
+    }
   }, [location.pathname]);
 
   // Escape key & outside-click dismissal
@@ -63,7 +82,7 @@ export const Navbar = ({
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setFamiliesDropdownOpen(false);
-        setMenuOpen(false);
+        closeMenu();
       }
     };
 
@@ -82,7 +101,7 @@ export const Navbar = ({
   }, []);
 
   const goTo = (path) => {
-    setMenuOpen(false);
+    closeMenu();
     setFamiliesDropdownOpen(false);
     navigate(path);
     if (typeof window !== 'undefined') {
@@ -91,13 +110,13 @@ export const Navbar = ({
   };
 
   const triggerLogin = (mode) => {
-    setMenuOpen(false);
+    closeMenu();
     setFamiliesDropdownOpen(false);
     onOpenLogin(mode);
   };
 
   const triggerLogout = () => {
-    setMenuOpen(false);
+    closeMenu();
     setFamiliesDropdownOpen(false);
     onLogout();
   };
@@ -117,7 +136,7 @@ export const Navbar = ({
             data-testid="navbar-brand-link"
             to="/"
             onClick={() => {
-              setMenuOpen(false);
+              closeMenu();
               setFamiliesDropdownOpen(false);
             }}
             aria-label="RushLine Ratings Home"
@@ -284,7 +303,7 @@ export const Navbar = ({
 
             <button
               type="button"
-              onClick={() => setMenuOpen(true)}
+              onClick={openMenu}
               aria-expanded={menuOpen}
               className="px-3.5 sm:px-4 py-2 rounded-xl bg-[#132F4C] hover:bg-[#007A99] border border-[#00E5FF]/60 text-white transition-colors flex items-center gap-1.5 shadow-xs shrink-0 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
               aria-label="Open navigation menu"
@@ -296,12 +315,12 @@ export const Navbar = ({
         </div>
       </header>
 
-      {/* Clean White Slide-Out Navigation Drawer */}
+      {/* Slide-Out Navigation Drawer */}
       {menuOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in" role="dialog" aria-modal="true" aria-label="Site navigation">
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Site navigation">
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
           />
 
           <div className="relative z-10 w-full max-w-xs bg-[#0A192F] text-white h-full shadow-2xl border-l border-[#132F4C] flex flex-col justify-between p-5 sm:p-6 overflow-y-auto box-border">
@@ -315,7 +334,7 @@ export const Navbar = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setMenuOpen(false)}
+                  onClick={closeMenu}
                   aria-label="Close navigation menu"
                   className="p-2 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 text-[#B8C4D0] hover:text-white transition-colors"
                 >

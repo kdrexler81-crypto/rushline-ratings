@@ -1,11 +1,21 @@
 // src/components/showcase/LiveOnRushLineBand.jsx
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ExternalLink, Activity } from 'lucide-react';
+import { ArrowRight, ExternalLink, Activity, Lock, ChevronRight } from 'lucide-react';
 import { safeHttpUrl } from '../../utils/safeUrl';
 import { formatNewsDate } from '../../utils/newsWire';
 import { isAthleteVerified, isPreviewEntryVerified } from '../../config/verification';
 import { AthleteAvatar } from '../AthleteAvatar';
+import { VerificationBadge } from '../VerificationBadge';
+
+const LOCKED_SPLIT_TOOLTIP = 'Sign up for a free account to view full combine splits';
+
+const getRankColorClass = (index) => {
+  if (index === 0) return 'text-[#007A99]';
+  if (index === 1) return 'text-[#0A192F]';
+  if (index === 2) return 'text-[#132F4C]';
+  return 'text-slate-500';
+};
 
 export const normalizeCompactNewsCategory = (rawCategory) => {
   const upper = String(rawCategory || '').trim().toUpperCase();
@@ -27,24 +37,34 @@ const getCompactCategoryStyle = (category) => {
 
 export const LiveOnRushLineBand = ({
   featuredAthletes = [],
+  previewTopFive = [],
+  leaderboardPreview = null,
+  headerTotalActive = 0,
+  headerVerifiedCount = 0,
+  gradClassLabel = 'All Classes',
+  collegeCountLabel = '378+',
   isAuthenticated = false,
   athletesLoading = false,
   newsItems = [],
   newsLoading = false,
   onSelectPlayer,
+  onOpenSignup,
+  onOpenSignIn,
 }) => {
   const navigate = useNavigate();
 
   const topFourAthletes = (Array.isArray(featuredAthletes) ? featuredAthletes : []).slice(0, 4);
+  const topFivePreview = (Array.isArray(previewTopFive) ? previewTopFive : []).slice(0, 5);
   const topThreeNews = (Array.isArray(newsItems) ? newsItems : []).slice(0, 3);
 
   const handleOpenProfile = (athlete) => {
-    if (!athlete?.id) return;
+    const targetId = athlete?.playerId || athlete?.id || athlete?.uid;
+    if (!targetId) return;
     if (typeof onSelectPlayer === 'function') {
       onSelectPlayer(athlete);
       return;
     }
-    navigate(`/player/${athlete.id}`);
+    navigate(`/player/${targetId}`);
   };
 
   return (
@@ -67,9 +87,9 @@ export const LiveOnRushLineBand = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* LEFT / TOP: FEATURED ATHLETES (2x2 GRID) */}
+          {/* LEFT / TOP: FEATURED ATHLETES & COMPACT TOP-5 PULSE */}
           <div className="lg:col-span-7 min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
               <h3 className="text-2xl sm:text-3xl font-bold uppercase tracking-tight text-[#0A192F] font-display">
                 Featured Athletes
               </h3>
@@ -82,11 +102,54 @@ export const LiveOnRushLineBand = ({
               </Link>
             </div>
 
+            {/* LIVE HEADER STATS STRIP */}
+            <div
+              data-testid="leaderboard-header-stats"
+              className="mb-5 flex flex-wrap items-center gap-2.5"
+            >
+              {athletesLoading ? (
+                <div aria-hidden="true" className="flex flex-wrap items-center gap-2.5">
+                  <div className="h-8 w-36 rounded-lg bg-slate-200/80 animate-pulse" />
+                  <div className="h-8 w-28 rounded-lg bg-slate-200/80 animate-pulse" />
+                </div>
+              ) : headerTotalActive > 0 ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                    <span className="font-metric font-bold text-[#0A192F] tabular-nums">
+                      {headerTotalActive}
+                    </span>
+                    <span>Active Athletes</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                    <span className="font-metric font-bold text-[#007A99] tabular-nums">
+                      {headerVerifiedCount}
+                    </span>
+                    <span>Verified</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569] font-metric tabular-nums">
+                    {gradClassLabel}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                    <span className="font-bold text-[#0A192F]">National Rankings</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
+                    <span className="font-bold text-[#007A99]">RushLine Verified</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569] font-metric tabular-nums">
+                    {collegeCountLabel} College Programs
+                  </span>
+                </>
+              )}
+            </div>
+
             {athletesLoading ? (
               <div aria-hidden="true" className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 {[1, 2, 3, 4].map((n) => (
                   <div
-                    key={n}
+                    key={`featured-skeleton-${n}`}
                     className="p-5 rounded-2xl bg-white border border-slate-200/80 flex items-center gap-4 animate-pulse"
                   >
                     <div className="w-14 h-14 rounded-full bg-slate-200 shrink-0" />
@@ -97,6 +160,132 @@ export const LiveOnRushLineBand = ({
                     <div className="w-12 h-8 bg-slate-200 rounded-lg" />
                   </div>
                 ))}
+              </div>
+            ) : !isAuthenticated && topFivePreview.length > 0 ? (
+              /* LOGGED-OUT COMPACT TOP-5 TEASER CARD (ZERO RAW PLAYERS READS, ZERO #6+ DATA IN DOM) */
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+                <div className="divide-y divide-slate-200/80">
+                  {topFivePreview.map((entry, idx) => {
+                    const rankNum = Number(entry.rank) || idx + 1;
+                    const entryKey = entry.playerId || entry.id || `preview-${rankNum}-${idx}`;
+                    const displayName = entry.displayName || entry.name || 'RushLine Prospect';
+                    const verified = isPreviewEntryVerified(entry, leaderboardPreview);
+                    return (
+                      <div
+                        key={entryKey}
+                        data-testid="leaderboard-preview-row"
+                        onClick={() => handleOpenProfile(entry)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleOpenProfile(entry);
+                          }
+                        }}
+                        className="px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] cursor-pointer transition-colors group"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <span
+                            className={`w-7 text-center text-sm font-bold font-metric tabular-nums shrink-0 ${getRankColorClass(rankNum - 1)}`}
+                          >
+                            #{rankNum}
+                          </span>
+                          <AthleteAvatar
+                            src={entry.photoUrl}
+                            alt={displayName}
+                            sizeClass="w-11 h-11"
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[15px] font-bold text-[#0A192F] truncate group-hover:text-[#007A99] transition-colors">
+                              {displayName}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <VerificationBadge
+                                isVerified={verified}
+                                eventLabel={entry.verifiedEvent || ''}
+                                size="sm"
+                                variant="shield-compact"
+                              />
+                              <span className="text-xs font-medium text-[#475569] font-metric tabular-nums truncate">
+                                {entry.position || 'ATH'}
+                                {entry.gradYear ? ` • '${String(entry.gradYear).slice(-2)}` : ''}
+                                {entry.state ? ` • ${entry.state}` : ''}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span
+                            data-testid="locked-metric-cell"
+                            title={LOCKED_SPLIT_TOOLTIP}
+                            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-slate-200/80 text-xs font-semibold text-[#475569] select-none"
+                          >
+                            <Lock size={11} className="shrink-0" aria-hidden="true" />
+                            <span className="font-metric">Splits</span>
+                          </span>
+                          <div className="text-right bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-1">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                              Score
+                            </span>
+                            <span className="block text-lg font-bold text-[#007A99] font-metric tabular-nums leading-tight">
+                              {Number(entry.overallRating || 0).toFixed(1)}
+                            </span>
+                          </div>
+                          <ChevronRight
+                            size={16}
+                            className="text-slate-400 group-hover:text-[#007A99] transition-colors shrink-0"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* COMPACT SIGNUP GATE BAR */}
+                <div
+                  data-testid="leaderboard-signup-gate"
+                  className="bg-[#0A192F] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#132F4C]"
+                >
+                  <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                    <Lock size={15} className="text-[#00E5FF] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-white leading-snug">
+                      Create a free account to view all{' '}
+                      <span className="font-metric tabular-nums text-[#00E5FF]">{headerTotalActive}</span>{' '}
+                      ranked athletes and verified combine splits
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {typeof onOpenSignup === 'function' ? (
+                      <button
+                        type="button"
+                        onClick={onOpenSignup}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+                      >
+                        Create Free Account
+                      </button>
+                    ) : (
+                      <Link
+                        to="/signup?role=athlete"
+                        className="min-h-[40px] inline-flex items-center px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+                      >
+                        Create Free Account
+                      </Link>
+                    )}
+                    {typeof onOpenSignIn === 'function' && (
+                      <button
+                        type="button"
+                        onClick={onOpenSignIn}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#132F4C] hover:bg-[#132F4C]/80 border border-slate-600/60 text-white text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+                      >
+                        Sign In
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             ) : topFourAthletes.length === 0 ? (
               <div className="p-8 rounded-2xl bg-white border border-slate-200/80 text-center space-y-3">
@@ -112,10 +301,10 @@ export const LiveOnRushLineBand = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {topFourAthletes.map((athlete) => {
+                {topFourAthletes.map((athlete, idx) => {
                   const verified = isAuthenticated
                     ? isAthleteVerified(athlete)
-                    : isPreviewEntryVerified(athlete);
+                    : isPreviewEntryVerified(athlete, leaderboardPreview);
                   const displayName = athlete.name || athlete.displayName || 'RushLine Prospect';
                   const displayPos = athlete.primaryPos || athlete.position || 'ATH';
                   const photoSrc = athlete.photoUrl || athlete.avatar || athlete.photo || '';
@@ -125,10 +314,12 @@ export const LiveOnRushLineBand = ({
                     rawScore !== undefined && rawScore !== null && rawScore !== ''
                       ? Number(rawScore).toFixed(1)
                       : '—';
+                  const athleteKey =
+                    athlete.id || athlete.playerId || athlete.uid || `featured-${displayName}-${idx}`;
 
                   return (
                     <button
-                      key={athlete.id}
+                      key={athleteKey}
                       type="button"
                       data-testid="live-pulse-featured-card"
                       onClick={() => handleOpenProfile(athlete)}
@@ -208,14 +399,15 @@ export const LiveOnRushLineBand = ({
                   <p className="text-sm font-medium text-[#475569]">No approved news articles yet.</p>
                 </div>
               ) : (
-                topThreeNews.map((news) => {
+                topThreeNews.map((news, idx) => {
                   const category = normalizeCompactNewsCategory(news.category);
                   const dateLabel = formatNewsDate(news);
                   const articleUrl = safeHttpUrl(news.link || news.sourceUrl || news.source_url);
+                  const newsKey = news.id || news.sourceUrl || news.link || `news-${idx}`;
 
                   return (
                     <article
-                      key={news.id}
+                      key={newsKey}
                       data-testid="news-wire-item"
                       className="p-5 hover:bg-[#F8FAFC] transition-colors"
                     >
