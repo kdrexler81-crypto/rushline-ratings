@@ -4,8 +4,14 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import COLLEGES_JSON from '../data/colleges.json';
 import { setCachedCollegeCount } from './useCollegeCount';
 
+let ssrCollegesCache = null;
+
+export function setSsrColleges(records) {
+  ssrCollegesCache = Array.isArray(records) && records.length > 0 ? records : null;
+}
+
 export const useColleges = (db, appId, isFirebaseActive = true) => {
-  const [colleges, setColleges] = useState(COLLEGES_JSON);
+  const [colleges, setColleges] = useState(() => ssrCollegesCache || COLLEGES_JSON);
   const [loadingColleges, setLoadingColleges] = useState(true);
 
   useEffect(() => {

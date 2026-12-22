@@ -104,7 +104,7 @@
   { "id": "d3-20", "name": "East Texas Baptist", "nickname": "Tigers", "division": "NCAA DIII", "status": "Varsity", "conference": "American Southwest", "state": "TX", "coach": "TBA", "email": "" },
   { "id": "d3-21", "name": "Eastern University", "nickname": "Eagles", "division": "NCAA DIII", "status": "Varsity", "conference": "ECAC / Middle Atlantic", "state": "PA", "coach": "TBA", "email": "" },
   { "id": "d3-22", "name": "Eastern Connecticut State", "nickname": "Warriors", "division": "NCAA DIII", "status": "Varsity", "conference": "Independent", "state": "CT", "coach": "TBA", "email": "" },
-  { "id": "d3-23", "name": "Edgewood College", "nickname": "Eagles", "division": "NCAA DIII", "status": "Varsity ('27-'28)", "conference": "Northern Athletics", "state": "WI", "coach": "TBA", "email": "" },
+  { "id": "d3-23", "name": "Edgewood University", "nickname": "Eagles", "division": "NCAA DIII", "status": "Varsity ('27-'28)", "conference": "Northern Athletics", "state": "WI", "website": "https://www.edgewood.edu", "coach": "TBA", "email": "" },
   { "id": "d3-24", "name": "Elizabethtown College", "nickname": "Blue Jays", "division": "NCAA DIII", "status": "Varsity ('27-'28)", "conference": "Independent", "state": "PA", "coach": "TBA", "email": "" },
   { "id": "d3-25", "name": "Elmira College", "nickname": "Soaring Eagles", "division": "NCAA DIII", "status": "Varsity", "conference": "Empire 8", "state": "NY", "coach": "TBA", "email": "" },
   { "id": "d3-26", "name": "Eureka College", "nickname": "Red Devils", "division": "NCAA DIII", "status": "Varsity", "conference": "Independent", "state": "IL", "coach": "TBA", "email": "" },
@@ -315,5 +315,7 @@
   { "id": "uscaa-7", "name": "Bryant & Stratton - Syracuse", "nickname": "Bobcats", "division": "USCAA", "status": "Announced", "conference": "USCAA", "state": "NY", "coach": "TBA", "email": "" },
   { "id": "uscaa-8", "name": "Bucks County CC", "nickname": "Centurions", "division": "USCAA", "status": "Announced", "conference": "USCAA", "state": "PA", "coach": "TBA", "email": "" },
   { "id": "uscaa-9", "name": "Five Towns College", "nickname": "Sound", "division": "USCAA", "status": "Announced", "conference": "USCAA", "state": "NY", "coach": "TBA", "email": "" },
-  { "id": "uscaa-10", "name": "John Melvin University", "nickname": "Mohawks", "division": "USCAA", "status": "Announced", "conference": "USCAA", "state": "LA", "coach": "TBA", "email": "" }
+  { "id": "uscaa-10", "name": "John Melvin University", "nickname": "Mohawks", "division": "USCAA", "status": "Announced", "conference": "USCAA", "state": "LA", "coach": "TBA", "email": "" },
+  { "id": "d3-st-olaf", "name": "St. Olaf College", "nickname": "Oles", "division": "NCAA DIII", "status": "Launching 2027-28", "conference": "MIAC", "state": "MN", "website": "https://www.stolaf.edu", "coach": "TBA", "email": "" },
+  { "id": "d3-le-moyne", "name": "Le Moyne College", "nickname": "Dolphins", "division": "NCAA DIII", "status": "Announced", "conference": "NEC", "state": "NY", "website": "https://www.lemoyne.edu", "coach": "TBA", "email": "" }
 ]

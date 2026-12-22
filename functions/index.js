@@ -2818,7 +2818,46 @@ exports.adminImportClinicCodes = onCall(
   }
 );
 
-// --- 21. ADMIN-ONLY SERVER-SIDE VERCEL DEPLOY HOOK ON EVENT APPROVAL ---
+// --- SHARED SERVER-SIDE VERCEL DEPLOY HOOK TRIGGER (NEVER EXPOSED AS VITE_*) ---
+async function triggerVercelDeployHookServer({ reason = "admin_approval", entityId = "" } = {}) {
+  const hookUrl = String(process.env.VERCEL_DEPLOY_HOOK_URL || "").trim();
+  if (!hookUrl) {
+    logger.info("triggerVercelDeployHookServer skipped: VERCEL_DEPLOY_HOOK_URL not configured", {
+      reason,
+      entityId,
+    });
+    return { success: true, triggered: false, reason: "hook_not_configured" };
+  }
+
+  if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/[a-zA-Z0-9/_-]+$/.test(hookUrl)) {
+    logger.error("triggerVercelDeployHookServer invalid deploy hook URL format");
+    throw new HttpsError("failed-precondition", "Invalid Vercel deploy hook configuration.");
+  }
+
+  const upstream = await fetch(hookUrl, {
+    method: "POST",
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!upstream.ok) {
+    logger.error("triggerVercelDeployHookServer upstream failure", {
+      status: upstream.status,
+      entityId,
+      reason,
+    });
+    throw new HttpsError("unavailable", "Unable to trigger deploy hook right now.");
+  }
+
+  logger.info("triggerVercelDeployHookServer triggered successfully", {
+    status: upstream.status,
+    entityId,
+    reason,
+  });
+
+  return { success: true, triggered: true };
+}
+
+// --- 21. ADMIN-ONLY SERVER-SIDE VERCEL DEPLOY HOOK ON APPROVAL (EVENTS, COLLEGES, SANCTIONING) ---
 exports.adminTriggerEventDeployHook = onCall(
   {
     enforceAppCheck: true,
@@ -2830,48 +2869,107 @@ exports.adminTriggerEventDeployHook = onCall(
       const data = request.data || {};
       await assertAdmin(request, db, data.appId);
 
-      const hookUrl = String(process.env.VERCEL_DEPLOY_HOOK_URL || "").trim();
-      if (!hookUrl) {
-        logger.info("adminTriggerEventDeployHook skipped: VERCEL_DEPLOY_HOOK_URL not configured");
-        return { success: true, triggered: false, reason: "hook_not_configured" };
-      }
-
-      if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/[a-zA-Z0-9/_-]+$/.test(hookUrl)) {
-        logger.error("adminTriggerEventDeployHook invalid deploy hook URL format");
-        throw new HttpsError("failed-precondition", "Invalid Vercel deploy hook configuration.");
-      }
-
-      const eventId = sanitizeOptionalString(data.eventId, "eventId", 128);
+      const entityId = sanitizeOptionalString(data.eventId || data.entityId, "eventId", 128);
       const reason = sanitizeOptionalString(data.reason, "reason", 64) || "event_approved";
-
-      const upstream = await fetch(hookUrl, {
-        method: "POST",
-        signal: AbortSignal.timeout(10000),
-      });
-
-      if (!upstream.ok) {
-        logger.error("adminTriggerEventDeployHook upstream failure", {
-          status: upstream.status,
-          eventId,
-          reason,
-        });
-        throw new HttpsError("unavailable", "Unable to trigger deploy hook right now.");
-      }
-
-      logger.info("adminTriggerEventDeployHook triggered successfully", {
-        status: upstream.status,
-        eventId,
-        reason,
-      });
-
-      return { success: true, triggered: true };
+      return await triggerVercelDeployHookServer({ reason, entityId });
     } catch (err) {
       logger.error("adminTriggerEventDeployHook error", {
         code: err?.code || "internal",
         message: err?.message || "Unexpected error",
       });
       if (err instanceof HttpsError) throw err;
-      throw new HttpsError("internal", "Unable to trigger event deploy hook right now.");
+      throw new HttpsError("internal", "Unable to trigger deploy hook right now.");
     }
+  }
+);
+
+// --- 22. NIGHTLY STEP 2.8 EVENT LINK-HEALTH & AUTO-ARCHIVE JOB ---
+exports.scheduledEventLinkHealth = onSchedule(
+  {
+    schedule: "0 3 * * *",
+    timeZone: "America/New_York",
+    maxInstances: 1,
+    timeoutSeconds: 180,
+  },
+  async () => {
+    const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
+    const baseRef = db.collection("artifacts").doc(appId).collection("public").doc("data");
+    const campsSnap = await baseRef.collection("camps").get();
+    const todayStr = new Date().toISOString().split("T")[0];
+    const now = Date.now();
+
+    let archivedCount = 0;
+    let flaggedBrokenCount = 0;
+    let checkedCount = 0;
+
+    for (const docSnap of campsSnap.docs) {
+      const ev = docSnap.data() || {};
+      const status = String(ev.status || "active").trim().toLowerCase();
+      if (status === "archived") continue;
+
+      const cutoff = String(ev.endDate || ev.date || "").trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(cutoff) && cutoff < todayStr) {
+        await docSnap.ref.update({
+          status: "archived",
+          archivedAt: now,
+          updatedAt: now,
+        });
+        archivedCount++;
+        continue;
+      }
+
+      const regUrl = sanitizeExternalHttpUrl(ev.registrationUrl || "");
+      if (!regUrl) continue;
+      checkedCount++;
+      try {
+        const res = await fetch(regUrl, {
+          method: "HEAD",
+          redirect: "follow",
+          signal: AbortSignal.timeout(7000),
+        });
+        if (res.status === 404 || res.status === 410 || res.status >= 500) {
+          await docSnap.ref.update({
+            status: "needs_review",
+            linkHealthStatus: res.status,
+            lastHealthCheckAt: now,
+            updatedAt: now,
+          });
+          flaggedBrokenCount++;
+        }
+      } catch {
+        // Ignore transient network errors during nightly HEAD probe
+      }
+    }
+
+    await baseRef.collection("scannerMeta").doc("events").set(
+      {
+        lastRunAt: now,
+        lastRunStatus: "success",
+        archivedCount,
+        flaggedBrokenCount,
+        checkedCount,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+
+    if (archivedCount > 0 || flaggedBrokenCount > 0) {
+      try {
+        await triggerVercelDeployHookServer({
+          reason: "nightly_event_health",
+          entityId: `archived:${archivedCount},flagged:${flaggedBrokenCount}`,
+        });
+      } catch (hookErr) {
+        logger.error("scheduledEventLinkHealth deploy hook error", {
+          message: hookErr?.message || String(hookErr),
+        });
+      }
+    }
+
+    logger.info("scheduledEventLinkHealth completed", {
+      archivedCount,
+      flaggedBrokenCount,
+      checkedCount,
+    });
   }
 );

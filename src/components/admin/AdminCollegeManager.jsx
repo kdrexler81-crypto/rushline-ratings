@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
-  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, writeBatch, runTransaction
+  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../../context/AppContext';
@@ -107,6 +107,7 @@ export const AdminCollegeManager = ({ db, appId }) => {
   }));
   const [pendingUpdates, setPendingUpdates] = useState([]);
   const [collegeQueue, setCollegeQueue] = useState([]);
+  const [sanctioningQueue, setSanctioningQueue] = useState([]);
   const [queueDrafts, setQueueDrafts] = useState({});
   const [scannerMeta, setScannerMeta] = useState(null);
   const [metaReadError, setMetaReadError] = useState('');
@@ -240,10 +241,12 @@ const handleBatchFindLogos = async () => {
 
     const pendingPath = `artifacts/${appId}/public/data/pendingCollegeUpdates`;
     const queuePath = `artifacts/${appId}/public/data/collegeScanQueue`;
+    const sanctioningQueuePath = `artifacts/${appId}/public/data/sanctioningScanQueue`;
     const metaPath = `artifacts/${appId}/public/data/scannerMeta/colleges`;
 
     const pendingRef = collection(db, 'artifacts', appId, 'public', 'data', 'pendingCollegeUpdates');
     const queueRef = collection(db, 'artifacts', appId, 'public', 'data', 'collegeScanQueue');
+    const sanctioningQueueRef = collection(db, 'artifacts', appId, 'public', 'data', 'sanctioningScanQueue');
     const metaRef = doc(db, 'artifacts', appId, 'public', 'data', 'scannerMeta', 'colleges');
 
     const logPermissionContext = (label, firestorePath, err) => {
@@ -288,6 +291,20 @@ const handleBatchFindLogos = async () => {
       }
     );
 
+    const unsubSanctioningQueue = onSnapshot(
+      sanctioningQueueRef,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((item) => item.status === 'pending')
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setSanctioningQueue(items);
+      },
+      (err) => {
+        logPermissionContext('sanctioningScanQueue', sanctioningQueuePath, err);
+      }
+    );
+
     const unsubMeta = onSnapshot(
       metaRef,
       (snap) => {
@@ -303,6 +320,7 @@ const handleBatchFindLogos = async () => {
     return () => {
       unsubPending();
       unsubQueue();
+      unsubSanctioningQueue();
       unsubMeta();
     };
   }, [db, appId, isAdminSubscriptionsReady, activeAdminUser?.uid, activeAdminUser?.email]);
@@ -486,6 +504,14 @@ const handleBatchFindLogos = async () => {
         delete next[item.id];
         return next;
       });
+      if (app) {
+        try {
+          const hookFn = httpsCallable(getFunctions(app), 'adminTriggerEventDeployHook');
+          await hookFn({ appId, eventId: mergeResult.collegeId, reason: 'college_approved' });
+        } catch (hookErr) {
+          console.warn('Deploy hook skipped after college merge:', hookErr?.message || hookErr);
+        }
+      }
       setStatusMsg({
         type: 'success',
         text: `Approved & merged "${mergeResult.schoolName}" (${mergeResult.actionType} live directory record).`,
@@ -521,6 +547,78 @@ const handleBatchFindLogos = async () => {
       setStatusMsg({
         type: 'error',
         text: `Reject failed: ${err?.message || 'Unable to reject queue item.'}`,
+      });
+    } finally {
+      setBusyQueueId(null);
+    }
+  };
+
+  const handleApproveSanctioningItem = async (item) => {
+    if (!db || !item?.id || !item?.stateSlug) return;
+    setBusyQueueId(item.id);
+    setStatusMsg(null);
+    try {
+      const todayIso = new Date().toISOString().split('T')[0];
+      const now = Date.now();
+      const targetStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'state_sanctioning', item.stateSlug);
+      const stateUpdate = {
+        stateSlug: item.stateSlug,
+        stateCode: item.stateCode || '',
+        stateName: item.stateName || item.stateSlug,
+        status: item.proposedStatus || 'sanctioned',
+        lastUpdated: todayIso,
+        updatedAt: now,
+      };
+      if (item.proposedSanctionedYear) {
+        stateUpdate.sanctionedYear = Number(item.proposedSanctionedYear);
+      }
+      if (safeHttpUrl(item.sourceUrl)) {
+        stateUpdate.lastNewsUrl = safeHttpUrl(item.sourceUrl);
+      }
+      await setDoc(targetStateRef, stateUpdate, { merge: true });
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'sanctioningScanQueue', item.id),
+        { status: 'merged', mergedAt: now, updatedAt: now }
+      );
+      if (app) {
+        try {
+          const hookFn = httpsCallable(getFunctions(app), 'adminTriggerEventDeployHook');
+          await hookFn({ appId, eventId: item.stateSlug, reason: 'sanctioning_approved' });
+        } catch (hookErr) {
+          console.warn('Deploy hook skipped after sanctioning approval:', hookErr?.message || hookErr);
+        }
+      }
+      setStatusMsg({
+        type: 'success',
+        text: `Approved & updated high school sanctioning status for ${item.stateName}.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: `Sanctioning merge failed: ${err?.message || 'Unable to update state_sanctioning.'}`,
+      });
+    } finally {
+      setBusyQueueId(null);
+    }
+  };
+
+  const handleRejectSanctioningItem = async (item) => {
+    if (!db || !item?.id) return;
+    setBusyQueueId(item.id);
+    setStatusMsg(null);
+    try {
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'sanctioningScanQueue', item.id),
+        { status: 'rejected', rejectedAt: Date.now(), updatedAt: Date.now() }
+      );
+      setStatusMsg({
+        type: 'success',
+        text: `Rejected state sanctioning alert for ${item.stateName || item.stateSlug}.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: `Reject failed: ${err?.message || 'Unable to reject sanctioning item.'}`,
       });
     } finally {
       setBusyQueueId(null);
@@ -1165,6 +1263,62 @@ const handleBatchFindLogos = async () => {
           </p>
         )}
       </div>
+
+      {/* STATE SANCTIONING SCANNER QUEUE (sanctioningScanQueue) */}
+      {sanctioningQueue.length > 0 && (
+        <div
+          data-testid="sanctioning-scan-queue-section"
+          className="bg-emerald-50/40 border border-emerald-200/80 rounded-2xl p-5 space-y-3"
+        >
+          <h5 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+            High School State Sanctioning Queue ({sanctioningQueue.length})
+          </h5>
+          <div className="space-y-3">
+            {sanctioningQueue.map((item) => (
+              <div
+                key={item.id}
+                className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#0A192F]">
+                    {item.stateName} ({item.stateCode}) - Proposed: <span className="uppercase text-emerald-700">{item.proposedStatus}</span>
+                    {item.proposedSanctionedYear ? ` (${item.proposedSanctionedYear})` : ''}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5 truncate">{item.sourceTitle}</p>
+                  {safeHttpUrl(item.sourceUrl) && (
+                    <a
+                      href={safeHttpUrl(item.sourceUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#007A99] hover:underline mt-1"
+                    >
+                      Source Article <ExternalLink size={11} />
+                    </a>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyQueueId === item.id}
+                    onClick={() => handleApproveSanctioningItem(item)}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider"
+                  >
+                    Approve &amp; Merge
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyQueueId === item.id}
+                    onClick={() => handleRejectSanctioningItem(item)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 text-xs font-bold uppercase tracking-wider"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* SEPARATE QUEUE: COMMUNITY / MANUAL COLLEGE REPORTS (pendingCollegeUpdates) */}
       <div

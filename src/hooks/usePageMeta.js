@@ -14,6 +14,7 @@ export const usePageMeta = ({
   ogDescription,
   ogImage,
   canonicalPath,
+  robots,
   jsonLd,
 } = {}) => {
   const serializedJsonLd = jsonLd ? JSON.stringify(jsonLd) : '';
@@ -49,6 +50,13 @@ export const usePageMeta = ({
     setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', resolvedOgDescription);
     setMeta('meta[name="twitter:image"]', 'name', 'twitter:image', resolvedOgImage);
 
+    const existingRobots = document.querySelector('meta[name="robots"]');
+    if (robots) {
+      setMeta('meta[name="robots"]', 'name', 'robots', robots);
+    } else if (existingRobots) {
+      existingRobots.remove();
+    }
+
     let canonicalEl = document.querySelector('link[rel="canonical"]');
     if (!canonicalEl) {
       canonicalEl = document.createElement('link');
@@ -73,5 +81,5 @@ export const usePageMeta = ({
     return () => {
       document.title = DEFAULT_TITLE;
     };
-  }, [title, description, ogTitle, ogDescription, ogImage, canonicalPath, serializedJsonLd]);
+  }, [title, description, ogTitle, ogDescription, ogImage, canonicalPath, robots, serializedJsonLd]);
 };

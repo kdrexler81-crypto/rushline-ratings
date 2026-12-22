@@ -160,6 +160,18 @@ export const Footer = () => {
                 </button>
               </li>
               <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate('/high-school-flag-football-sanctioning-tracker');
+                    window.scrollTo(0, 0);
+                  }}
+                  className="hover:text-white transition-colors text-left"
+                >
+                  HS Sanctioning Tracker
+                </button>
+              </li>
+              <li>
                 <button onClick={() => navigate('/for-athletes')} className="hover:text-white transition-colors">
                   For Athletes
                 </button>

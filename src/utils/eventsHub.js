@@ -2,7 +2,7 @@
 // Pure helpers for the unified /events Hub (Camps, Combines & Showcases, and Tournaments),
 // 3-Tier EventCard visual resolution, filtering, and link health checks.
 
-import { safeHttpUrl } from './safeUrl';
+import { safeHttpUrl } from './safeUrl.js';
 
 export const EVENT_CATEGORY_PILLS = [
   { slug: 'all', label: 'All' },

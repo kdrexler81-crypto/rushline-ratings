@@ -1,0 +1,44 @@
+# RushLine Ratings (Powered by DNA Athletics)
+
+> Verified girls and women's flag football rankings, laser-timed combine testing, college program directory, events calendar, and 50-state high school sanctioning tracker.
+
+Last Updated: 2026-12-22
+Canonical URL: https://www.rushlineratings.com/
+
+## High School Girls Flag Football Sanctioning Status
+- Sanctioned States: 17 U.S. states officially sanction high school girls flag football.
+- Pilot States: 15 additional states operate formal high school pilot leagues.
+- Participating High Schools: 4,003+ high schools nationwide.
+- Flagship Milestone - New Jersey: On May 4, 2026, the NJSIAA voted to officially sanction high school girls flag football, setting up the inaugural Spring 2027 state championship.
+- Interactive 50-State Tracker: https://www.rushlineratings.com/high-school-flag-football-sanctioning-tracker
+
+## College Women's Flag Football Directory
+- Live Tracked Programs: 379+ college programs (scaling toward 439 programs across NCAA DI-DIII, NAIA, NJCAA, 3C2A, USCAA, and Club divisions).
+- NCAA Division I: 29 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d1)
+- NCAA Division II: 68 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d2)
+- NCAA Division III: 111 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d3)
+- NAIA: 82 tracked programs (https://www.rushlineratings.com/colleges/division/naia)
+- NJCAA (Junior College): 49 tracked programs (https://www.rushlineratings.com/colleges/division/njcaa)
+- 3C2A (California Community Colleges): 24 tracked programs (https://www.rushlineratings.com/colleges/division/3c2a)
+- USCAA: 14 tracked programs (https://www.rushlineratings.com/colleges/division/uscaa)
+- Collegiate Club: 0 tracked programs (https://www.rushlineratings.com/colleges/division/club)
+- Full Directory: https://www.rushlineratings.com/colleges
+
+## RushLine Score v2.1 Methodology
+- Composite 1.0-10.0 rating weighted 70-75% laser-timed athletic measurables (40-yd dash, 5-10-5 pro agility shuttle, L-drill / 3-cone) and 25-30% live clinic drills.
+- Max Speed (10m fly / MPH) is strictly display-only and never alters the composite RushLine Score.
+- Grades 6-8 athletes use grade-adjusted middle school scaling.
+- RushLine Verified profiles reflect staff-locked in-person laser combine measurements; Athlete Submitted profiles are free recruiting profiles prior to verification.
+- Methodology Guide: https://www.rushlineratings.com/guides/verification-standards
+
+## Verified Events & Prospect Days
+- All Upcoming Events: https://www.rushlineratings.com/events
+- College ID Camps: https://www.rushlineratings.com/events/college-id-camps
+- Combines & Showcases: https://www.rushlineratings.com/events/combines-showcases
+- Tournaments: https://www.rushlineratings.com/events/tournaments
+- Expired events (endDate < today) are automatically removed from sitemap.xml, stripped of SportsEvent schema, and marked noindex.
+
+## Read-Only JSON Endpoints (Zero PII)
+- State Sanctioning Feed: https://www.rushlineratings.com/data/sanctioning.json
+- College Directory Summary Feed: https://www.rushlineratings.com/data/colleges-summary.json
+- RushLine Score v2.1 Methodology Feed: https://www.rushlineratings.com/data/methodology.json

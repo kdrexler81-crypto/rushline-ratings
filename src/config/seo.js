@@ -1,7 +1,25 @@
 // src/config/seo.js
 // Single source of truth for per-route SEO metadata, canonical URLs, and JSON-LD structured data.
-import { SITE_URL as CANONICAL_ORIGIN, BRAND_NAME, SUPPORT_EMAIL } from './site';
-import { DEFAULT_COLLEGE_COUNT, formatCollegeCount } from './constants';
+import { SITE_URL as CANONICAL_ORIGIN, BRAND_NAME, SUPPORT_EMAIL } from './site.js';
+import { DEFAULT_COLLEGE_COUNT, formatCollegeCount } from './constants.js';
+import {
+  findDivisionHub,
+  findStateBySlug,
+  findStateByCode,
+  findEventCategoryHub,
+  getCollegeSlug,
+  getConferenceSlug,
+  getEventSlug,
+  isEventExpired,
+  getOfficialCollegeLink,
+  buildCollegeSummaryText,
+  buildEventSummaryText,
+  buildSanctioningSummaryText,
+  buildItemListJsonLd,
+  buildSportsEventJsonLd,
+} from '../utils/pseo.js';
+import { inferCategorySlug } from '../utils/eventsHub.js';
+import { STATE_SANCTIONING_DATA, SANCTIONING_STATUS_META } from '../data/stateSanctioning.js';
 
 export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/images/brand/og-image.webp`;
 export const DEFAULT_LOGO_URL = `${CANONICAL_ORIGIN}/images/brand/logo-dark.webp`;
@@ -356,6 +374,24 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
         isPartOf: { '@id': `${CANONICAL_ORIGIN}/#website` },
       },
     },
+    '/high-school-flag-football-sanctioning-tracker': {
+      title: 'High School Girls Flag Football Sanctioning Tracker (50 States) | RushLine Ratings',
+      description: buildSanctioningSummaryText(STATE_SANCTIONING_DATA),
+      ogTitle: '50-State High School Girls Flag Football Sanctioning Tracker - RushLine Ratings',
+      ogDescription:
+        'Live 50-state high school girls flag football sanctioning map, NJSIAA May 4, 2026 New Jersey spotlight, governing bodies, and school participation.',
+      canonicalPath: '/high-school-flag-football-sanctioning-tracker',
+      ogImage: DEFAULT_OG_IMAGE,
+      jsonLd: buildItemListJsonLd({
+        name: '50-State High School Girls Flag Football Sanctioning Tracker',
+        urlPath: '/high-school-flag-football-sanctioning-tracker',
+        description: buildSanctioningSummaryText(STATE_SANCTIONING_DATA),
+        items: STATE_SANCTIONING_DATA.map((s) => ({
+          name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
+          url: `/colleges/state/${s.stateSlug}`,
+        })),
+      }),
+    },
   };
 }
 
@@ -367,4 +403,287 @@ export function getSeoForPath(pathname = '/', collegeCount = DEFAULT_COLLEGE_COU
   const routes =
     collegeCount === DEFAULT_COLLEGE_COUNT ? ROUTE_SEO : buildRouteSeo(collegeCount);
   return routes[normalized] || routes['/'];
+}
+
+export function getDynamicSeoForPath(
+  pathname = '/',
+  { collegeCount = DEFAULT_COLLEGE_COUNT, colleges = [], events = [], stateSanctioning = [] } = {}
+) {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : '/';
+  const staticRoutes = buildRouteSeo(collegeCount);
+  const states =
+    Array.isArray(stateSanctioning) && stateSanctioning.length > 0
+      ? stateSanctioning
+      : STATE_SANCTIONING_DATA;
+
+  if (normalized === '/colleges') {
+    const base = staticRoutes['/colleges'];
+    return {
+      ...base,
+      jsonLd: buildItemListJsonLd({
+        name: "College Women's Flag Football Directory",
+        urlPath: '/colleges',
+        description: base.description,
+        items: (colleges || []).slice(0, 50).map((c) => ({
+          name: c.name,
+          url: `/colleges/program/${getCollegeSlug(c)}`,
+        })),
+      }),
+    };
+  }
+
+  if (normalized === '/events') {
+    const base = staticRoutes['/events'];
+    const activeEvents = (events || []).filter((e) => !isEventExpired(e));
+    const itemList = buildItemListJsonLd({
+      name: 'Upcoming Girls Flag Football Events, Camps & Combines',
+      urlPath: '/events',
+      description: base.description,
+      items: activeEvents.slice(0, 50).map((ev) => ({
+        name: ev.title,
+        url: `/events/${getEventSlug(ev)}`,
+      })),
+    });
+    const { '@context': _ctx1, ...sportsEventNode } = base.jsonLd || {};
+    const { '@context': _ctx2, ...itemListNode } = itemList;
+    void _ctx1;
+    void _ctx2;
+    return {
+      ...base,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [sportsEventNode, itemListNode],
+      },
+    };
+  }
+
+  if (normalized === '/high-school-flag-football-sanctioning-tracker') {
+    const summary = buildSanctioningSummaryText(states);
+    return {
+      ...staticRoutes['/high-school-flag-football-sanctioning-tracker'],
+      description: summary,
+      jsonLd: buildItemListJsonLd({
+        name: '50-State High School Girls Flag Football Sanctioning Tracker',
+        urlPath: '/high-school-flag-football-sanctioning-tracker',
+        description: summary,
+        items: states.map((s) => ({
+          name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
+          url: `/colleges/state/${s.stateSlug}`,
+        })),
+      }),
+    };
+  }
+
+  if (staticRoutes[normalized]) {
+    return staticRoutes[normalized];
+  }
+
+  // /colleges/division/:divisionSlug
+  const divMatch = normalized.match(/^\/colleges\/division\/([^/]+)$/);
+  if (divMatch) {
+    const hub = findDivisionHub(divMatch[1]);
+    if (hub) {
+      const matching = (colleges || []).filter((c) => hub.matchRegex.test(String(c.division || '')));
+      const summary = buildCollegeSummaryText({
+        scopeLabel: hub.label,
+        colleges: matching,
+        totalTrackedCount: collegeCount,
+      });
+      return {
+        title: `${hub.label} Women’s Flag Football Colleges (${matching.length}) | RushLine Ratings`,
+        description: summary,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        jsonLd: buildItemListJsonLd({
+          name: `${hub.label} Women’s Flag Football Programs`,
+          urlPath: normalized,
+          description: summary,
+          items: matching.map((c) => ({
+            name: c.name,
+            url: `/colleges/program/${getCollegeSlug(c)}`,
+          })),
+        }),
+      };
+    }
+  }
+
+  // /colleges/state/:stateSlug
+  const collegeStateMatch = normalized.match(/^\/colleges\/state\/([^/]+)$/);
+  if (collegeStateMatch) {
+    const st =
+      states.find((s) => s.stateSlug === collegeStateMatch[1].toLowerCase()) ||
+      findStateBySlug(collegeStateMatch[1]);
+    if (st) {
+      const matching = (colleges || []).filter(
+        (c) => String(c.state || '').trim().toUpperCase() === st.stateCode
+      );
+      const summary = buildCollegeSummaryText({
+        scopeLabel: st.stateName,
+        colleges: matching,
+        totalTrackedCount: collegeCount,
+        stateRecord: st,
+      });
+      return {
+        title: `${st.stateName} Women’s Flag Football Colleges & Recruiting | RushLine Ratings`,
+        description: summary,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        jsonLd: buildItemListJsonLd({
+          name: `${st.stateName} Women’s Flag Football College Programs`,
+          urlPath: normalized,
+          description: summary,
+          items: matching.map((c) => ({
+            name: c.name,
+            url: `/colleges/program/${getCollegeSlug(c)}`,
+          })),
+        }),
+      };
+    }
+  }
+
+  // /colleges/conference/:conferenceSlug
+  const confMatch = normalized.match(/^\/colleges\/conference\/([^/]+)$/);
+  if (confMatch) {
+    const slug = confMatch[1].toLowerCase();
+    const matching = (colleges || []).filter((c) => getConferenceSlug(c.conference || '') === slug);
+    const confName =
+      matching[0]?.conference ||
+      slug
+        .split('-')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+        .join(' ');
+    const summary = buildCollegeSummaryText({
+      scopeLabel: confName,
+      colleges: matching,
+      totalTrackedCount: collegeCount,
+    });
+    return {
+      title: `${confName} Women’s Flag Football Programs | RushLine Ratings`,
+      description: summary,
+      canonicalPath: normalized,
+      ogImage: DEFAULT_OG_IMAGE,
+      jsonLd: buildItemListJsonLd({
+        name: `${confName} Women’s Flag Football Programs`,
+        urlPath: normalized,
+        description: summary,
+        items: matching.map((c) => ({
+          name: c.name,
+          url: `/colleges/program/${getCollegeSlug(c)}`,
+        })),
+      }),
+    };
+  }
+
+  // /colleges/program/:slug
+  const progMatch = normalized.match(/^\/colleges\/program\/([^/]+)$/);
+  if (progMatch) {
+    const slug = progMatch[1].toLowerCase();
+    const college = (colleges || []).find((c) => getCollegeSlug(c) === slug);
+    if (college) {
+      const st = findStateByCode(college.state);
+      return {
+        title: `${college.name} Women’s Flag Football | RushLine Ratings`,
+        description: `${college.name} (${college.division || 'College'} Women’s Flag Football${
+          st ? `, ${st.stateName}` : ''
+        }): division, conference, official recruiting link, and state pathway on RushLine Ratings.`,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'CollegeOrUniversity',
+          name: college.name,
+          url: getOfficialCollegeLink(college) || `${CANONICAL_ORIGIN}${normalized}`,
+          address: {
+            '@type': 'PostalAddress',
+            addressRegion: college.state || '',
+            addressCountry: 'US',
+          },
+        },
+      };
+    }
+  }
+
+  // /events/state/:stateSlug
+  const eventStateMatch = normalized.match(/^\/events\/state\/([^/]+)$/);
+  if (eventStateMatch) {
+    const st =
+      states.find((s) => s.stateSlug === eventStateMatch[1].toLowerCase()) ||
+      findStateBySlug(eventStateMatch[1]);
+    if (st) {
+      const matching = (events || []).filter(
+        (ev) => !isEventExpired(ev) && String(ev.state || '').trim().toUpperCase() === st.stateCode
+      );
+      const summary = buildEventSummaryText({
+        scopeLabel: st.stateName,
+        upcomingEvents: matching,
+        stateRecord: st,
+      });
+      return {
+        title: `${st.stateName} Girls Flag Football Events, Camps & Combines | RushLine Ratings`,
+        description: summary,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        jsonLd: buildItemListJsonLd({
+          name: `${st.stateName} Girls Flag Football Events`,
+          urlPath: normalized,
+          description: summary,
+          items: matching.map((ev) => ({
+            name: ev.title,
+            url: `/events/${getEventSlug(ev)}`,
+          })),
+        }),
+      };
+    }
+  }
+
+  // /events/:slug (category hub OR individual event detail)
+  const eventMatch = normalized.match(/^\/events\/([^/]+)$/);
+  if (eventMatch) {
+    const slug = eventMatch[1].toLowerCase();
+    const catHub = findEventCategoryHub(slug);
+    if (catHub) {
+      const matching = (events || []).filter(
+        (ev) => !isEventExpired(ev) && inferCategorySlug(ev) === catHub.categorySlug
+      );
+      const summary = buildEventSummaryText({
+        scopeLabel: catHub.shortLabel,
+        upcomingEvents: matching,
+      });
+      return {
+        title: `${catHub.label} — Girls Flag Football | RushLine Ratings`,
+        description: summary,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        jsonLd: buildItemListJsonLd({
+          name: catHub.label,
+          urlPath: normalized,
+          description: summary,
+          items: matching.map((ev) => ({
+            name: ev.title,
+            url: `/events/${getEventSlug(ev)}`,
+          })),
+        }),
+      };
+    }
+
+    const ev = (events || []).find(
+      (item) => getEventSlug(item) === slug || String(item.id || '').toLowerCase() === slug
+    );
+    if (ev) {
+      const expired = isEventExpired(ev);
+      const st = findStateByCode(ev.state);
+      return {
+        title: `${ev.title}${st ? ` (${st.stateCode})` : ''} | RushLine Ratings`,
+        description: expired
+          ? `${ev.title} has completed. Browse upcoming girls flag football events in ${st ? st.stateName : 'your area'} on RushLine Ratings.`
+          : `${ev.title} on ${ev.date || 'Upcoming Date'} in ${ev.city || ''}, ${ev.state || ''}. Verified registration details on RushLine Ratings.`,
+        canonicalPath: normalized,
+        ogImage: DEFAULT_OG_IMAGE,
+        robots: expired ? 'noindex' : undefined,
+        jsonLd: expired ? null : buildSportsEventJsonLd(ev, slug),
+      };
+    }
+  }
+
+  return staticRoutes['/'];
 }

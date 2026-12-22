@@ -1958,5 +1958,88 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       await assertSucceeds(getDoc(doc(adminDb, ...dataPath('news', 'news-rejected-1'))));
       await assertSucceeds(getDocs(collection(adminDb, ...dataPath('news'))));
     });
+
+    it('ENFORCES public-read / admin-write-only on state_sanctioning and admin-only on sanctioningScanQueue', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey')), {
+          stateSlug: 'new-jersey',
+          stateCode: 'NJ',
+          stateName: 'New Jersey',
+          status: 'sanctioned',
+          sanctionedYear: 2026,
+          governingBody: 'NJSIAA',
+          participatingSchools: 165,
+          sourceUrl: 'https://www.njsiaa.org/',
+          lastUpdated: '2026-12-21',
+        });
+        await setDoc(doc(db, ...dataPath('sanctioningScanQueue', 'sq-1')), {
+          stateSlug: 'texas',
+          stateName: 'Texas',
+          proposedStatus: 'sanctioned',
+          status: 'pending',
+          createdAt: Date.now(),
+        });
+      });
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true })
+        .firestore();
+      const claimAdminDb = testEnv
+        .authenticatedContext('uid-claim-admin-sanction', {
+          email: 'claimadmin@test.com',
+          email_verified: true,
+          admin: true,
+        })
+        .firestore();
+
+      // state_sanctioning: public-read allowed, non-admin writes denied
+      for (const db of [unauthDb, athleteDb, parentDb, scoutDb]) {
+        await assertSucceeds(getDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey'))));
+        await assertSucceeds(getDocs(collection(db, ...dataPath('state_sanctioning'))));
+        await assertFails(
+          setDoc(doc(db, ...dataPath('state_sanctioning', 'texas')), {
+            stateSlug: 'texas',
+            status: 'sanctioned',
+          })
+        );
+        await assertFails(
+          updateDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey')), { status: 'club' })
+        );
+        await assertFails(deleteDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey'))));
+
+        // sanctioningScanQueue: non-admin reads and writes strictly denied
+        await assertFails(getDoc(doc(db, ...dataPath('sanctioningScanQueue', 'sq-1'))));
+        await assertFails(getDocs(collection(db, ...dataPath('sanctioningScanQueue'))));
+        await assertFails(
+          setDoc(doc(db, ...dataPath('sanctioningScanQueue', 'sq-hack')), { status: 'pending' })
+        );
+      }
+
+      // Admin (allowlist + custom claim) can read & write both state_sanctioning and sanctioningScanQueue
+      for (const db of [adminDb, claimAdminDb]) {
+        await assertSucceeds(getDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey'))));
+        await assertSucceeds(
+          updateDoc(doc(db, ...dataPath('state_sanctioning', 'new-jersey')), {
+            participatingSchools: 170,
+          })
+        );
+        await assertSucceeds(getDoc(doc(db, ...dataPath('sanctioningScanQueue', 'sq-1'))));
+        await assertSucceeds(
+          updateDoc(doc(db, ...dataPath('sanctioningScanQueue', 'sq-1')), { status: 'merged' })
+        );
+      }
+      await assertSucceeds(deleteDoc(doc(adminDb, ...dataPath('sanctioningScanQueue', 'sq-1'))));
+    });
   });
 });

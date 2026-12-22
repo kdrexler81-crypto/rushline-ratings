@@ -74,6 +74,10 @@ rules_version = '2';
 // Collection: /artifacts/{appId}/public/data/scannerMeta/{docId} (Admin-only read/write; docs: news, colleges)
 //   Fields: lastRunAt, lastRunStatus, lastRunError, lastRunBy, newStagedCount,
 //     scannedCount, skippedDuplicates, skippedIrrelevant, warnings, updatedAt
+// Collection: /artifacts/{appId}/public/data/state_sanctioning/{stateSlug} (Public-read, Admin-write only)
+//   Fields: stateSlug, stateCode, stateName, status, sanctionedYear, governingBody,
+//     participatingSchools, sourceUrl, lastUpdated, inauguralChampionship, notes
+// Collection: /artifacts/{appId}/public/data/sanctioningScanQueue/{docId} (Admin-only read/write)
 // Collection: families/{uid}, parents/{uid}, athletes/{uid}, admins/{uid}
 // ===============================================================
 
@@ -707,13 +711,23 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // --- 13. COLLEGE SCAN QUEUE & SCANNER METADATA -- ADMIN ONLY ---
+      // --- 13. COLLEGE SCAN QUEUE, SANCTIONING QUEUE & SCANNER METADATA -- ADMIN ONLY ---
       match /collegeScanQueue/{docId} {
+        allow read, write: if isAdmin();
+      }
+
+      match /sanctioningScanQueue/{docId} {
         allow read, write: if isAdmin();
       }
 
       match /scannerMeta/{docId} {
         allow read, write: if isAdmin();
+      }
+
+      // --- 14. HIGH SCHOOL STATE SANCTIONING TRACKER -- PUBLIC READ, ADMIN WRITE ONLY ---
+      match /state_sanctioning/{stateSlug} {
+        allow read: if true;
+        allow write: if isAdmin();
       }
       }
     }

@@ -3,6 +3,7 @@
 // with 3-Tier EventCard visuals, broken-link reporting, and free event/tournament intake.
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { collection, query, orderBy, onSnapshot, addDoc, doc, updateDoc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -19,6 +20,7 @@ import { useApp } from '../context/AppContext';
 import { useColleges } from '../hooks/useColleges';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
+import { EVENT_CATEGORY_HUBS, buildItemListJsonLd, getEventSlug } from '../utils/pseo';
 import { safeHttpUrl } from '../utils/safeUrl';
 import { EventCard } from '../components/EventCard';
 import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
@@ -74,8 +76,6 @@ const EMPTY_FORM = {
 };
 
 export const CampCalendar = () => {
-  usePageMeta(getSeoForPath('/events'));
-
   const { app, db, storage, appId, isFirebaseActive, authRole } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
   const isAdmin = authRole === 'admin';
@@ -162,6 +162,31 @@ export const CampCalendar = () => {
         return (a.date || '').localeCompare(b.date || '');
       });
   }, [events, todayStr]);
+
+  const eventsSeo = useMemo(() => {
+    const base = getSeoForPath('/events');
+    const itemList = buildItemListJsonLd({
+      name: 'Upcoming Girls Flag Football Events, Camps & Combines',
+      urlPath: '/events',
+      description: base.description,
+      items: upcomingEvents.slice(0, 50).map((ev) => ({
+        name: ev.title,
+        url: `/events/${getEventSlug(ev)}`,
+      })),
+    });
+    const { '@context': _c1, ...sportsEventNode } = base.jsonLd || {};
+    const { '@context': _c2, ...itemListNode } = itemList;
+    void _c1;
+    void _c2;
+    return {
+      ...base,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [sportsEventNode, itemListNode],
+      },
+    };
+  }, [upcomingEvents]);
+  usePageMeta(eventsSeo);
 
   const availableStates = useMemo(() => {
     const set = new Set(upcomingEvents.map((e) => e.state).filter(Boolean));
@@ -669,6 +694,50 @@ export const CampCalendar = () => {
             ))}
           </div>
         )}
+
+        {/* DEDICATED CATEGORY HUB LINKS & FREE PROFILE CTA */}
+        <div className="mt-12 pt-8 border-t border-slate-200/80 space-y-8">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {EVENT_CATEGORY_HUBS.map((hub) => (
+              <Link
+                key={hub.slug}
+                to={`/events/${hub.slug}`}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-[#007A99] text-sm font-semibold text-[#0A192F] transition-colors"
+              >
+                {hub.shortLabel} →
+              </Link>
+            ))}
+            <Link
+              to="/high-school-flag-football-sanctioning-tracker"
+              className="px-4 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] border border-[#132F4C] text-sm font-bold transition-colors"
+            >
+              50-State HS Sanctioning Tracker →
+            </Link>
+          </div>
+
+          <div
+            data-testid="pseo-conversion-cta"
+            className="bg-[#0A192F] text-white rounded-2xl border border-[#132F4C] p-6 md:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+          >
+            <div className="max-w-2xl">
+              <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
+                Free Athlete Recruiting Profile
+              </span>
+              <h3 className="text-2xl font-bold uppercase tracking-tight text-white font-display mt-1">
+                Bring Your Verified Profile to Every Camp &amp; Combine
+              </h3>
+              <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-2 leading-relaxed">
+                Create a free RushLine profile so college coaches evaluating at combines and prospect days can view your verified times, GPA, and highlight film immediately.
+              </p>
+            </div>
+            <Link
+              to="/signup?role=athlete"
+              className="min-h-[48px] px-6 py-3 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0"
+            >
+              Create Free Profile →
+            </Link>
+          </div>
+        </div>
 
         {/* ATMOSPHERIC VERIFIED EVENT FILM & COMBINES PROMO BAND */}
         <div className="mt-16 md:mt-20">

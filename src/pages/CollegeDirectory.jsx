@@ -1,6 +1,6 @@
 // src/pages/CollegeDirectory.jsx
 import React, { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   Search, MapPin, GraduationCap, Lock, Mail, User, Phone, ClipboardList,
   ExternalLink, Building2, Filter, ArrowLeft, Eye, EyeOff, Star, Flag,
@@ -16,6 +16,7 @@ import { CoachEmailModal } from '../components/CoachEmailModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
+import { DIVISION_HUBS, buildItemListJsonLd, getCollegeSlug } from '../utils/pseo';
 
 const DIVISIONS = [
   { value: 'All', label: 'All Divisions' },
@@ -40,7 +41,22 @@ export const CollegeDirectory = ({ onBack }) => {
   const { db, appId, isFirebaseActive, authUser, authRole, players, playerPiiById, familyData, user } = useApp();
   const { colleges: COLLEGES_DB } = useColleges(db, appId, isFirebaseActive);
   const { collegeCount, collegeCountExact, collegeCountLabel } = useCollegeCount(COLLEGES_DB.length);
-  usePageMeta(getSeoForPath('/colleges', collegeCount));
+  const directorySeo = useMemo(() => {
+    const base = getSeoForPath('/colleges', collegeCount);
+    return {
+      ...base,
+      jsonLd: buildItemListJsonLd({
+        name: "College Women's Flag Football Directory",
+        urlPath: '/colleges',
+        description: base.description,
+        items: COLLEGES_DB.slice(0, 50).map((c) => ({
+          name: c.name,
+          url: `/colleges/program/${getCollegeSlug(c)}`,
+        })),
+      }),
+    };
+  }, [collegeCount, COLLEGES_DB]);
+  usePageMeta(directorySeo);
 
   // Find the logged-in family/athlete's linked player profile (for Target Schools & Email Template)
   const activeEmail = (familyData?.email || authUser?.email || user?.email || '').toLowerCase();
@@ -346,6 +362,54 @@ export const CollegeDirectory = ({ onBack }) => {
             ))}
           </div>
         )}
+        {/* DIVISION HUB QUICK LINKS + FREE PROFILE CTA */}
+        <div className="mt-12 pt-8 border-t border-slate-200/80 space-y-8">
+          <div>
+            <h2 className="text-base font-bold uppercase tracking-wider text-[#0A192F] font-display mb-3">
+              Browse Dedicated Division &amp; State Hubs
+            </h2>
+            <div className="flex flex-wrap gap-2.5">
+              {DIVISION_HUBS.map((div) => (
+                <Link
+                  key={div.slug}
+                  to={`/colleges/division/${div.slug}`}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-[#007A99] text-sm font-semibold text-[#0A192F] transition-colors"
+                >
+                  {div.shortLabel}
+                </Link>
+              ))}
+              <Link
+                to="/high-school-flag-football-sanctioning-tracker"
+                className="px-3.5 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] border border-[#132F4C] text-sm font-bold transition-colors"
+              >
+                50-State HS Sanctioning Tracker →
+              </Link>
+            </div>
+          </div>
+
+          <div
+            data-testid="pseo-conversion-cta"
+            className="bg-[#0A192F] text-white rounded-2xl border border-[#132F4C] p-6 md:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+          >
+            <div className="max-w-2xl">
+              <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00E5FF]">
+                Free Recruiting Profile
+              </span>
+              <h3 className="text-2xl font-bold uppercase tracking-tight text-white font-display mt-1">
+                Build Your Target List Across All {collegeCountLabel} Programs
+              </h3>
+              <p className="text-sm sm:text-[15px] text-[#B8C4D0] mt-2 leading-relaxed">
+                Sign up free to star target colleges, unlock direct recruiting email templates, and share verified laser-timed metrics with college flag coaches.
+              </p>
+            </div>
+            <Link
+              to="/signup?role=athlete"
+              className="min-h-[48px] px-6 py-3 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0"
+            >
+              Create Free Profile →
+            </Link>
+          </div>
+        </div>
       </div>
 
       <CoachEmailModal

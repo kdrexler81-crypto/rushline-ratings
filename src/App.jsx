@@ -12,7 +12,10 @@ import { ProfilePage } from './pages/ProfilePage';
 import { PublicHub } from './pages/PublicHub';
 import { AboutPage } from './pages/AboutPage';
 import { CollegeDirectory } from './pages/CollegeDirectory';
+import { CollegeHubPage } from './pages/CollegeHubPage';
 import { CampCalendar } from './pages/CampCalendar';
+import { EventHubPage } from './pages/EventHubPage';
+import { SanctioningTrackerPage } from './pages/SanctioningTrackerPage';
 import { AccountManagement } from './pages/AccountManagement';
 import { SignupPage } from './pages/SignupPage';
 import { ForAthletesPage } from './pages/ForAthletesPage';
@@ -654,8 +657,17 @@ export default function App() {
           <Route path="/athlete" element={authLoading ? <div className="py-24 flex justify-center"><Loader2 className="animate-spin text-slate-400" size={28} /></div> : (authUser && authRole === 'athlete' ? <FamilyDashboard viewMode="athlete" onLogout={handleLogout} /> : <Navigate to="/" replace />)} />
           <Route path="/account" element={authLoading ? <div className="py-24 flex justify-center"><Loader2 className="animate-spin text-slate-400" size={28} /></div> : (authUser && authRole ? <AccountManagement onLogout={handleLogout} /> : <Navigate to="/" replace />)} />
           <Route path="/colleges" element={<CollegeDirectory />} />
+          <Route path="/colleges/division/:divisionSlug" element={<CollegeHubPage mode="division" />} />
+          <Route path="/colleges/state/:stateSlug" element={<CollegeHubPage mode="state" />} />
+          <Route path="/colleges/conference/:conferenceSlug" element={<CollegeHubPage mode="conference" />} />
+          <Route path="/colleges/program/:slug" element={<CollegeHubPage mode="program" />} />
           <Route path="/events" element={<CampCalendar />} />
-          <Route path="/events/*" element={<CampCalendar />} />
+          <Route path="/events/college-id-camps" element={<EventHubPage mode="category" categorySlugProp="college-id-camps" />} />
+          <Route path="/events/combines-showcases" element={<EventHubPage mode="category" categorySlugProp="combines-showcases" />} />
+          <Route path="/events/tournaments" element={<EventHubPage mode="category" categorySlugProp="tournaments" />} />
+          <Route path="/events/state/:stateSlug" element={<EventHubPage mode="state" />} />
+          <Route path="/events/:slug" element={<EventHubPage mode="detail" />} />
+          <Route path="/high-school-flag-football-sanctioning-tracker" element={<SanctioningTrackerPage />} />
           <Route path="/camps" element={<Navigate to="/events" replace />} />
           <Route path="/camps/*" element={<Navigate to="/events" replace />} />
         </Routes>

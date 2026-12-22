@@ -3,7 +3,7 @@
 
 const DEFAULT_SITE_URL = 'https://www.rushlineratings.com';
 
-export const SITE_URL = (import.meta.env.VITE_SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
+export const SITE_URL = (import.meta.env?.VITE_SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
 export const SITE_DISPLAY_DOMAIN = SITE_URL.replace(/^https?:\/\//, '');
 
 export const BRAND_NAME = 'RushLine Ratings';
@@ -23,9 +23,9 @@ export function getPlayerProfileUrl(playerId) {
 }
 
 export function getCloudFunctionUrl(functionName) {
-  if (import.meta.env.VITE_USE_EMULATOR === 'true') {
+  if (import.meta.env?.VITE_USE_EMULATOR === 'true') {
     return `http://127.0.0.1:5001/demo-dna-test/us-central1/${functionName}`;
   }
-  const projectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'dna-ranking-app').trim();
+  const projectId = (import.meta.env?.VITE_FIREBASE_PROJECT_ID || 'dna-ranking-app').trim();
   return `https://us-central1-${projectId}.cloudfunctions.net/${functionName}`;
 }

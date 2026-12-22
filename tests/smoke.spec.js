@@ -1918,4 +1918,155 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('pSEO Hub Tree, 50-State Sanctioning Tracker (NJ Flagship), Expired Event noindex, JSON-LD, Agent Feeds & 390x844 Mobile Zero-Overflow', async ({ page, request }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    // 1. Verify Agent-Readable Endpoints & Sitemap (HTTP 200, valid JSON, zero emails / zero PII)
+    const llmsRes = await request.get('/llms.txt');
+    expect(llmsRes.status()).toBe(200);
+    const llmsText = await llmsRes.text();
+    expect(llmsText).toContain('New Jersey');
+    expect(llmsText).toContain('May 4, 2026');
+    expect(llmsText).toContain('Spring 2027');
+    expect(llmsText).toContain('439');
+    expect(llmsText).toContain('Max Speed');
+    expect(llmsText).not.toMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+    expect(llmsText).not.toMatch(/\b320\s*\+/);
+
+    for (const feedPath of [
+      '/data/sanctioning.json',
+      '/data/colleges-summary.json',
+      '/data/methodology.json',
+    ]) {
+      const res = await request.get(feedPath);
+      expect(res.status(), `Expected HTTP 200 for ${feedPath}`).toBe(200);
+      const raw = await res.text();
+      expect(raw, `Email leaked into ${feedPath}`).not.toMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+      const parsed = JSON.parse(raw);
+      expect(parsed).toBeTruthy();
+      if (feedPath.includes('sanctioning')) {
+        expect(parsed.states).toHaveLength(50);
+        expect(parsed.flagshipHighlight.voteDate).toBe('May 4, 2026');
+      }
+      if (feedPath.includes('colleges-summary')) {
+        expect(parsed.scalingTargetPrograms).toBe(439);
+        expect(parsed.trackedProgramsCount).toBeGreaterThanOrEqual(378);
+      }
+      if (feedPath.includes('methodology')) {
+        expect(parsed.scoreVersion).toBe('2.1');
+        expect(parsed.invariants.maxSpeedDisplayOnly).toBe(true);
+      }
+    }
+
+    const sitemapRes = await request.get('/sitemap.xml');
+    expect(sitemapRes.status()).toBe(200);
+    const sitemapText = await sitemapRes.text();
+    expect(sitemapText).toContain('/high-school-flag-football-sanctioning-tracker');
+    expect(sitemapText).toContain('/colleges/state/new-jersey');
+    expect(sitemapText).toContain('/events/state/new-jersey');
+    expect(sitemapText).toContain('/events/college-id-camps');
+    // Expired event MUST be excluded from sitemap.xml
+    expect(sitemapText).not.toContain('nj-fall-verification-combine-2025');
+
+    // 2. Verify pre-rendered expired event static HTML sets noindex and strips SportsEvent JSON-LD
+    const expiredRes = await request.get('/events/nj-fall-verification-combine-2025/index.html');
+    expect(expiredRes.status()).toBe(200);
+    const expiredHtml = await expiredRes.text();
+    expect(expiredHtml).toContain('name="robots" content="noindex"');
+    expect(expiredHtml).not.toContain('"@type":"SportsEvent"');
+    expect(expiredHtml).toContain('Event Completed');
+
+    // 3. Verify Sanctioning Tracker, NJ Flagship, State Cross-Links, Expired Event Banner, and JSON-LD across Desktop & Mobile
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+
+      // /high-school-flag-football-sanctioning-tracker
+      await page.goto('/high-school-flag-football-sanctioning-tracker', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('sanctioning-hero')).toBeVisible();
+      await expect(page.getByTestId('pseo-data-summary')).toBeVisible();
+      await expect(page.getByTestId('last-updated-badge')).toBeVisible();
+      const njShowcase = page.getByTestId('nj-flagship-showcase');
+      await expect(njShowcase).toBeVisible();
+      await expect(njShowcase).toContainText(/May 4, 2026/i);
+      await expect(njShowcase).toContainText(/NJSIAA/i);
+      await expect(njShowcase).toContainText(/Spring 2027/i);
+      await expect(page.getByTestId('us-sanctioning-map')).toBeVisible();
+      await expect(page.getByTestId('sanctioning-state-table').locator('tbody tr')).toHaveCount(50);
+      await expect(page.getByTestId('pseo-conversion-cta')).toBeVisible();
+
+      const trackerMeta = await page.evaluate(() => {
+        const ld = document.querySelector('script[data-rushline-jsonld="true"]')?.textContent || '';
+        return {
+          ld,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          hasStale320: /\b320\s*\+/.test(document.body.innerText || ''),
+        };
+      });
+      expect(trackerMeta.ld).toContain('"@type":"ItemList"');
+      expect(trackerMeta.hasStale320).toBe(false);
+      expect(
+        trackerMeta.scrollWidth,
+        `Overflow on /high-school-flag-football-sanctioning-tracker at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(trackerMeta.innerWidth);
+
+      // /colleges/state/new-jersey cross-links to /events/state/new-jersey
+      await page.goto('/colleges/state/new-jersey', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('pseo-data-summary')).toBeVisible();
+      await expect(page.getByTestId('crosslink-state-events')).toHaveAttribute('href', '/events/state/new-jersey');
+      await expect(page.getByTestId('pseo-conversion-cta')).toBeVisible();
+      const njCollegesAudit = await page.evaluate(() => ({
+        ld: document.querySelector('script[data-rushline-jsonld="true"]')?.textContent || '',
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(njCollegesAudit.ld).toContain('"@type":"ItemList"');
+      expect(njCollegesAudit.scrollWidth).toBeLessThanOrEqual(njCollegesAudit.innerWidth);
+
+      // /events/state/new-jersey cross-links back to /colleges/state/new-jersey
+      await page.goto('/events/state/new-jersey', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('crosslink-state-colleges')).toHaveAttribute('href', '/colleges/state/new-jersey');
+      const njEventsOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(njEventsOverflow.scrollWidth).toBeLessThanOrEqual(njEventsOverflow.innerWidth);
+
+      // Empty state fallback on state with 0 upcoming events (/events/state/wyoming)
+      await page.goto('/events/state/wyoming', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('nearby-regional-events')).toBeVisible();
+      await expect(page.getByTestId('submit-event-cta')).toBeVisible();
+
+      // Expired event detail page shows completion banner, sets noindex, and strips SportsEvent JSON-LD
+      await page.goto('/events/nj-fall-verification-combine-2025', { waitUntil: 'domcontentloaded' });
+      const expiredBanner = page.getByTestId('expired-event-banner');
+      await expect(expiredBanner).toBeVisible();
+      await expect(expiredBanner).toContainText(/Event Completed — See Upcoming Events in New Jersey/i);
+      const expiredDomCheck = await page.evaluate(() => ({
+        robots: document.querySelector('meta[name="robots"]')?.getAttribute('content') || '',
+        ld: document.querySelector('script[data-rushline-jsonld="true"]')?.textContent || '',
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(expiredDomCheck.robots).toBe('noindex');
+      expect(expiredDomCheck.ld).not.toContain('SportsEvent');
+      expect(expiredDomCheck.scrollWidth).toBeLessThanOrEqual(expiredDomCheck.innerWidth);
+    }
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  });
 });

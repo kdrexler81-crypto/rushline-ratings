@@ -86,7 +86,93 @@ const DEFAULT_COLLEGE_RSS_FEEDS = [
     name: "Google News - Coach Hires",
     url: "https://news.google.com/rss/search?q=%22flag+football%22+(%22head+coach%22+OR+%22named+head+coach%22+OR+%22hires%22)+(university+OR+college)&hl=en-US&gl=US&ceid=US:en",
   },
+  {
+    type: "STATE_SANCTIONING",
+    name: "Google News - High School State Sanctioning",
+    url: "https://news.google.com/rss/search?q=%22girls+flag+football%22+(%22sanctioned%22+OR+%22sanctioning%22+OR+%22NJSIAA%22+OR+%22NFHS%22+OR+%22state+championship%22)&hl=en-US&gl=US&ceid=US:en",
+  },
 ];
+
+const US_STATE_NAME_TO_SLUG = {
+  alabama: { stateSlug: "alabama", stateCode: "AL", stateName: "Alabama" },
+  alaska: { stateSlug: "alaska", stateCode: "AK", stateName: "Alaska" },
+  arizona: { stateSlug: "arizona", stateCode: "AZ", stateName: "Arizona" },
+  arkansas: { stateSlug: "arkansas", stateCode: "AR", stateName: "Arkansas" },
+  california: { stateSlug: "california", stateCode: "CA", stateName: "California" },
+  colorado: { stateSlug: "colorado", stateCode: "CO", stateName: "Colorado" },
+  connecticut: { stateSlug: "connecticut", stateCode: "CT", stateName: "Connecticut" },
+  delaware: { stateSlug: "delaware", stateCode: "DE", stateName: "Delaware" },
+  florida: { stateSlug: "florida", stateCode: "FL", stateName: "Florida" },
+  georgia: { stateSlug: "georgia", stateCode: "GA", stateName: "Georgia" },
+  hawaii: { stateSlug: "hawaii", stateCode: "HI", stateName: "Hawaii" },
+  idaho: { stateSlug: "idaho", stateCode: "ID", stateName: "Idaho" },
+  illinois: { stateSlug: "illinois", stateCode: "IL", stateName: "Illinois" },
+  indiana: { stateSlug: "indiana", stateCode: "IN", stateName: "Indiana" },
+  iowa: { stateSlug: "iowa", stateCode: "IA", stateName: "Iowa" },
+  kansas: { stateSlug: "kansas", stateCode: "KS", stateName: "Kansas" },
+  kentucky: { stateSlug: "kentucky", stateCode: "KY", stateName: "Kentucky" },
+  louisiana: { stateSlug: "louisiana", stateCode: "LA", stateName: "Louisiana" },
+  maine: { stateSlug: "maine", stateCode: "ME", stateName: "Maine" },
+  maryland: { stateSlug: "maryland", stateCode: "MD", stateName: "Maryland" },
+  massachusetts: { stateSlug: "massachusetts", stateCode: "MA", stateName: "Massachusetts" },
+  michigan: { stateSlug: "michigan", stateCode: "MI", stateName: "Michigan" },
+  minnesota: { stateSlug: "minnesota", stateCode: "MN", stateName: "Minnesota" },
+  mississippi: { stateSlug: "mississippi", stateCode: "MS", stateName: "Mississippi" },
+  missouri: { stateSlug: "missouri", stateCode: "MO", stateName: "Missouri" },
+  montana: { stateSlug: "montana", stateCode: "MT", stateName: "Montana" },
+  nebraska: { stateSlug: "nebraska", stateCode: "NE", stateName: "Nebraska" },
+  nevada: { stateSlug: "nevada", stateCode: "NV", stateName: "Nevada" },
+  "new hampshire": { stateSlug: "new-hampshire", stateCode: "NH", stateName: "New Hampshire" },
+  "new jersey": { stateSlug: "new-jersey", stateCode: "NJ", stateName: "New Jersey" },
+  "new mexico": { stateSlug: "new-mexico", stateCode: "NM", stateName: "New Mexico" },
+  "new york": { stateSlug: "new-york", stateCode: "NY", stateName: "New York" },
+  "north carolina": { stateSlug: "north-carolina", stateCode: "NC", stateName: "North Carolina" },
+  "north dakota": { stateSlug: "north-dakota", stateCode: "ND", stateName: "North Dakota" },
+  ohio: { stateSlug: "ohio", stateCode: "OH", stateName: "Ohio" },
+  oklahoma: { stateSlug: "oklahoma", stateCode: "OK", stateName: "Oklahoma" },
+  oregon: { stateSlug: "oregon", stateCode: "OR", stateName: "Oregon" },
+  pennsylvania: { stateSlug: "pennsylvania", stateCode: "PA", stateName: "Pennsylvania" },
+  "rhode island": { stateSlug: "rhode-island", stateCode: "RI", stateName: "Rhode Island" },
+  "south carolina": { stateSlug: "south-carolina", stateCode: "SC", stateName: "South Carolina" },
+  "south dakota": { stateSlug: "south-dakota", stateCode: "SD", stateName: "South Dakota" },
+  tennessee: { stateSlug: "tennessee", stateCode: "TN", stateName: "Tennessee" },
+  texas: { stateSlug: "texas", stateCode: "TX", stateName: "Texas" },
+  utah: { stateSlug: "utah", stateCode: "UT", stateName: "Utah" },
+  vermont: { stateSlug: "vermont", stateCode: "VT", stateName: "Vermont" },
+  virginia: { stateSlug: "virginia", stateCode: "VA", stateName: "Virginia" },
+  washington: { stateSlug: "washington", stateCode: "WA", stateName: "Washington" },
+  "west virginia": { stateSlug: "west-virginia", stateCode: "WV", stateName: "West Virginia" },
+  wisconsin: { stateSlug: "wisconsin", stateCode: "WI", stateName: "Wisconsin" },
+  wyoming: { stateSlug: "wyoming", stateCode: "WY", stateName: "Wyoming" },
+};
+
+function extractSanctioningProposalFromHeadline(title = "", snippet = "") {
+  const combined = `${title || ""} ${snippet || ""}`;
+  if (!/\bflag football\b/i.test(combined)) return null;
+  if (!/\b(sanction|sanctioned|sanctioning|pilot|state championship|varsity sport|njsiaa|nfhs|hsaa|iaa|saa)\b/i.test(combined)) {
+    return null;
+  }
+
+  const lower = combined.toLowerCase();
+  let matchedState = null;
+  for (const [nameKey, meta] of Object.entries(US_STATE_NAME_TO_SLUG)) {
+    if (new RegExp(`\\b${nameKey.replace(/\s+/g, "\\s+")}\\b`, "i").test(lower)) {
+      matchedState = meta;
+      break;
+    }
+  }
+  if (!matchedState) return null;
+
+  const isSanctioned = /\b(officially\s+sanction|votes?\s+to\s+sanction|sanctions\s+girls|approved\s+as\s+a\s+sanctioned|sanctioned\s+varsity)\b/i.test(combined);
+  const isPilot = !isSanctioned && /\bpilot\b/i.test(combined);
+  const yearMatch = combined.match(/\b(202[4-9]|203\d)\b/);
+
+  return {
+    ...matchedState,
+    proposedStatus: isSanctioned ? "sanctioned" : isPilot ? "pilot" : "emerging",
+    proposedSanctionedYear: isSanctioned && yearMatch ? Number(yearMatch[1]) : null,
+  };
+}
 
 const COLLEGE_MAX_ITEMS_PER_FEED = 20;
 
@@ -597,10 +683,12 @@ async function runCollegeScan({
     .doc("data");
   const collegesCol = baseDataRef.collection("colleges");
   const queueCol = baseDataRef.collection("collegeScanQueue");
+  const sanctioningQueueCol = baseDataRef.collection("sanctioningScanQueue");
   const metaRef = baseDataRef.collection("scannerMeta").doc("colleges");
 
   let scannedCount = 0;
   let newStagedCount = 0;
+  let newSanctioningStagedCount = 0;
   let skippedDuplicates = 0;
   let skippedIrrelevant = 0;
   let feedsSucceeded = 0;
@@ -608,9 +696,10 @@ async function runCollegeScan({
   let fatalError = null;
 
   try {
-    const [collegesSnap, queueSnap] = await Promise.all([
+    const [collegesSnap, queueSnap, sanctioningQueueSnap] = await Promise.all([
       collegesCol.get(),
       queueCol.get(),
+      sanctioningQueueCol.get(),
     ]);
 
     const existingColleges = [];
@@ -630,6 +719,15 @@ async function runCollegeScan({
       }
     });
 
+    const existingSanctioningUrls = new Set();
+    if (sanctioningQueueSnap && typeof sanctioningQueueSnap.forEach === "function") {
+      sanctioningQueueSnap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        const normUrl = normalizeSourceUrl(d.normalizedSourceUrl || d.sourceUrl || "");
+        if (normUrl) existingSanctioningUrls.add(normUrl);
+      });
+    }
+
     for (const feedConfig of feeds) {
       try {
         const feed = await parser.parseURL(feedConfig.url);
@@ -640,6 +738,40 @@ async function runCollegeScan({
           scannedCount++;
           const cleanTitle = String(item?.title || "").replace(/\s+/g, " ").trim();
           if (!cleanTitle) continue;
+
+          // State Sanctioning human-in-the-loop staging (never writes directly to state_sanctioning)
+          if (feedConfig.type === "STATE_SANCTIONING") {
+            const safeSanctionUrl = sanitizeExternalHttpUrl(item?.link || "");
+            const normSanctionUrl = normalizeSourceUrl(safeSanctionUrl);
+            if (!safeSanctionUrl || !normSanctionUrl || isAggregatorUrl(safeSanctionUrl)) continue;
+            if (existingSanctioningUrls.has(normSanctionUrl)) {
+              skippedDuplicates++;
+              continue;
+            }
+            const snippet = String(item?.contentSnippet || item?.content || "").trim();
+            const proposal = extractSanctioningProposalFromHeadline(cleanTitle, snippet);
+            if (!proposal) {
+              skippedIrrelevant++;
+              continue;
+            }
+            await sanctioningQueueCol.add({
+              stateSlug: proposal.stateSlug,
+              stateCode: proposal.stateCode,
+              stateName: proposal.stateName,
+              proposedStatus: proposal.proposedStatus,
+              proposedSanctionedYear: proposal.proposedSanctionedYear,
+              sourceUrl: safeSanctionUrl,
+              normalizedSourceUrl: normSanctionUrl,
+              sourceTitle: cleanTitle.slice(0, 300),
+              summary: snippet.slice(0, 400),
+              status: "pending",
+              createdAt: now,
+              updatedAt: now,
+            });
+            existingSanctioningUrls.add(normSanctionUrl);
+            newSanctioningStagedCount++;
+            continue;
+          }
 
           // Fast pre-filter for clearly high school-only stories
           if (
@@ -827,6 +959,7 @@ async function runCollegeScan({
   return {
     success: lastRunStatus !== "error",
     newStagedCount,
+    newSanctioningStagedCount,
     skippedDuplicates,
     skippedIrrelevant,
     scannedCount,
@@ -859,5 +992,6 @@ module.exports = {
   computeCollegeDiff,
   findMatchingCollege,
   extractProposedFieldsFromHeadline,
+  extractSanctioningProposalFromHeadline,
   runCollegeScan,
 };

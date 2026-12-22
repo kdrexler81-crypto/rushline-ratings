@@ -1,0 +1,43 @@
+{
+  "source": "RushLine Ratings (Powered by DNA Athletics)",
+  "canonicalUrl": "https://www.rushlineratings.com/guides/verification-standards",
+  "lastUpdated": "2026-12-22",
+  "scoreVersion": "2.1",
+  "scale": {
+    "min": 1,
+    "max": 10
+  },
+  "weighting": {
+    "laserTimedMeasurablesPercent": "70-75%",
+    "liveClinicDrillsPercent": "25-30%",
+    "positions": {
+      "ATH_WR_DB": {
+        "measurables": 0.7,
+        "drills": 0.3
+      },
+      "QB": {
+        "measurables": 0.7,
+        "drills": 0.3
+      },
+      "RUSHER": {
+        "measurables": 0.75,
+        "drills": 0.25
+      }
+    }
+  },
+  "invariants": {
+    "maxSpeedDisplayOnly": true,
+    "maxSpeedNote": "Max Speed (10m fly / MPH) is recorded and displayed for scouting context only and never alters the composite RushLine Score v2.1.",
+    "middleSchoolScaling": "Grades 6-8 athletes are evaluated against grade-adjusted youth benchmarks rather than high school benchmarks.",
+    "handTimedAdjustment": "Stopwatch-timed entries carry a verification penalty compared to electronic laser-gate timings."
+  },
+  "verificationTiers": {
+    "rushLineVerified": "Staff-locked, in-person laser-timed combine and clinic metrics verified by DNA Athletics / RushLine Ratings.",
+    "athleteSubmitted": "Free self-created recruiting profiles with athlete-reported film, GPA, and target schools pending combine verification."
+  },
+  "privacyAndSafety": {
+    "minorPiiIsolated": true,
+    "parentModeratedMessaging": true,
+    "recruiterEduVerificationRequired": true
+  }
+}

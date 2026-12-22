@@ -21,12 +21,13 @@ const appTree = (
 );
 
 const prerenderedPath = rootEl?.getAttribute('data-prerender-path') || '';
+const isDynamicSsr = rootEl?.getAttribute('data-ssr-dynamic') === 'true';
 const currentPath =
   window.location.pathname.length > 1
     ? window.location.pathname.replace(/\/+$/, '')
     : '/';
 
-if (rootEl && rootEl.hasChildNodes() && prerenderedPath === currentPath) {
+if (rootEl && rootEl.hasChildNodes() && prerenderedPath === currentPath && !isDynamicSsr) {
   ReactDOM.hydrateRoot(rootEl, appTree);
 } else if (rootEl) {
   ReactDOM.createRoot(rootEl).render(appTree);
