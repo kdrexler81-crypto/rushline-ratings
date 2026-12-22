@@ -2863,6 +2863,7 @@ exports.adminTriggerEventDeployHook = onCall(
     enforceAppCheck: true,
     cors: ALLOWED_ORIGINS,
     maxInstances: 10,
+    secrets: ["VERCEL_DEPLOY_HOOK_URL"],
   },
   async (request) => {
     try {
@@ -2890,6 +2891,7 @@ exports.scheduledEventLinkHealth = onSchedule(
     timeZone: "America/New_York",
     maxInstances: 1,
     timeoutSeconds: 180,
+    secrets: ["VERCEL_DEPLOY_HOOK_URL"],
   },
   async () => {
     const appId = process.env.DNA_APP_ID || COLLEGE_APP_ID;
