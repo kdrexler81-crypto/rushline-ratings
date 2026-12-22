@@ -6,17 +6,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Share2, X, Check } from 'lucide-react';
 import {
   TIER_DEFINITIONS,
-  toBenchmarkScore,
-  getTierProgress,
   getAgeGradeBand,
+  resolveAthleteRatingForDisplay,
 } from '../utils/ratingBenchmarks';
 import { getBestEverMetrics } from '../utils/bestMetrics';
-import {
-  isAthleteVerified,
-  getVerifiedEventAttribution,
-  VERIFIED_BADGE_LABEL,
-  UNVERIFIED_BADGE_LABEL,
-} from '../config/verification';
+import { getVerifiedEventAttribution } from '../config/verification';
 import { normalizeSpotlightHonor } from './SpotlightBadge';
 
 const CARD_WIDTH = 1080;
@@ -112,32 +106,31 @@ export function extractPublicCardData(
   const stateCode =
     typeof safePlayer.state === 'string' ? safePlayer.state.trim().toUpperCase() : '';
 
-  const rawScoreCandidate = best.dnaScore ?? safePlayer.dnaScore ?? safePlayer.overallRating ?? null;
-  const numericRawScore =
-    rawScoreCandidate !== null && rawScoreCandidate !== '' && Number.isFinite(Number(rawScoreCandidate))
-      ? Number(rawScoreCandidate)
-      : null;
-  const hasScore = numericRawScore !== null && numericRawScore > 0;
-  const benchmarkScore = hasScore ? toBenchmarkScore(numericRawScore) : null;
-  const tierProgress = getTierProgress(benchmarkScore ?? 0);
+  const rating = resolveAthleteRatingForDisplay(safePlayer);
+  const hasScore = rating.score !== null && rating.score > 0;
+  const numericRawScore = hasScore ? rating.score : null;
+  const benchmarkScore = rating.benchmarkScore;
+  const tierProgress = rating.tierProgress;
 
-  const verified = isAthleteVerified(safePlayer);
-  const verificationLabel = verified ? VERIFIED_BADGE_LABEL : UNVERIFIED_BADGE_LABEL;
+  const verified = rating.isVerified;
+  const ratingSource = rating.source;
+  const verificationLabel = rating.badgeLabel;
+  const timingNote = rating.timingNote;
 
-  const eventAttribution = getVerifiedEventAttribution(safePlayer);
+  const eventAttribution = verified ? getVerifiedEventAttribution(safePlayer) : '';
   const cohortFallback =
-    typeof safePlayer.clinicCohortName === 'string' && safePlayer.clinicCohortName.trim()
+    verified && typeof safePlayer.clinicCohortName === 'string' && safePlayer.clinicCohortName.trim()
       ? safePlayer.clinicCohortName.trim()
-      : typeof safePlayer.clinicCohortId === 'string' && safePlayer.clinicCohortId.trim()
+      : verified && typeof safePlayer.clinicCohortId === 'string' && safePlayer.clinicCohortId.trim()
       ? safePlayer.clinicCohortId.trim()
       : '';
-  const clinicCohort = eventAttribution || cohortFallback || '';
+  const clinicCohort = verified ? eventAttribution || cohortFallback || '' : '';
 
   const band = getAgeGradeBand(safePlayer);
   const spotlightHonor = normalizeSpotlightHonor(safePlayer.spotlightHonor);
 
   const rawPercentileVal =
-    percentileResult && typeof percentileResult === 'object'
+    verified && percentileResult && typeof percentileResult === 'object'
       ? (Number.isFinite(percentileResult.percentileBetterThan)
           ? percentileResult.percentileBetterThan
           : Number.isFinite(percentileResult.percentile)
@@ -150,7 +143,7 @@ export function extractPublicCardData(
     (Number.isFinite(percentileResult.sampleSize) && percentileResult.sampleSize >= 5);
 
   const validPercentile =
-    rawPercentileVal !== null && hasValidSample
+    verified && rawPercentileVal !== null && hasValidSample
       ? {
           percentileBetterThan: Math.max(0, Math.min(99, Math.round(rawPercentileVal))),
           topPercent: Number.isFinite(percentileResult.topPercent)
@@ -163,8 +156,17 @@ export function extractPublicCardData(
         }
       : null;
 
-  // Max Speed is strictly display-only and never shown when profile metrics are gated
-  const displayMaxSpeed = allowDisplaySpeed && best.mph ? best.mph : null;
+  const selfMphVal =
+    !verified &&
+    safePlayer.selfReportedMetrics &&
+    typeof safePlayer.selfReportedMetrics.mph === 'number' &&
+    Number.isFinite(safePlayer.selfReportedMetrics.mph) &&
+    safePlayer.selfReportedMetrics.mph > 0
+      ? `${Number(safePlayer.selfReportedMetrics.mph.toFixed(1))} mph`
+      : null;
+
+  // Max Speed is never shown when profile metrics are gated
+  const displayMaxSpeed = allowDisplaySpeed ? best.mph || selfMphVal || null : null;
 
   return {
     name,
@@ -180,7 +182,9 @@ export function extractPublicCardData(
     benchmarkScore,
     tierProgress,
     verified,
+    ratingSource,
     verificationLabel,
+    timingNote,
     clinicCohort,
     divisionLabel: band.isMS ? 'Middle School (6th–8th)' : 'High School (9th–12th)',
     spotlightHonor,
@@ -483,6 +487,7 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   ctx.stroke();
 
   // Left column inside hero: RushLine Score
+  const dividerX = heroX + Math.round(heroW * 0.54);
   ctx.fillStyle = CYAN_ELECTRIC;
   ctx.font = `800 22px ${bodyFont}`;
   ctx.fillText('RUSHLINE SCORE', heroX + 44, heroY + 62);
@@ -501,15 +506,22 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   if (data.benchmarkScore !== null) {
     ctx.fillStyle = SILVER;
     ctx.font = `700 21px ${bodyFont}`;
-    ctx.fillText(`Tier Index: ${data.benchmarkScore.toFixed(1)} / 100`, heroX + 44, heroY + 236);
+    const indexCaption =
+      data.ratingSource === 'self_reported' && data.timingNote
+        ? `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100  •  ${data.timingNote.toUpperCase()}`
+        : `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100`;
+    ctx.fillText(truncateToWidth(ctx, indexCaption, dividerX - heroX - 60), heroX + 44, heroY + 236);
   } else {
     ctx.fillStyle = SILVER;
     ctx.font = `600 21px ${bodyFont}`;
-    ctx.fillText('Awaiting Verified Combine Score', heroX + 44, heroY + 236);
+    ctx.fillText(
+      data.verified ? 'Awaiting Verified Combine Score' : 'Submit Metrics to Generate Score',
+      heroX + 44,
+      heroY + 236
+    );
   }
 
   // Vertical divider inside hero
-  const dividerX = heroX + Math.round(heroW * 0.54);
   ctx.strokeStyle = 'rgba(184, 196, 208, 0.2)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -678,7 +690,11 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   } else {
     ctx.fillStyle = CYAN_ELECTRIC;
     ctx.font = `800 20px ${bodyFont}`;
-    ctx.fillText('VERIFIED SCOUTING CREDENTIALS', heroX + 40, lowerY + 54);
+    ctx.fillText(
+      data.verified ? 'VERIFIED SCOUTING CREDENTIALS' : 'ATHLETE SUBMITTED PROFILE',
+      heroX + 40,
+      lowerY + 54
+    );
 
     ctx.fillStyle = SILVER;
     ctx.font = `600 22px ${bodyFont}`;
@@ -932,15 +948,40 @@ export const RatingCardThumbnail = ({
   return (
     <section
       data-testid="rating-card-thumbnail"
+      data-rating-source={cardData.ratingSource}
+      data-rating-score={cardData.rawScoreDisplay}
+      data-rating-tier={cardData.tierProgress.currentTier}
+      data-verification-label={cardData.verificationLabel}
       className={`w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between gap-3 ${className}`}
     >
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F]">
-          Share Rating Card
-        </h3>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 font-metric">
-          4:5 IG Ready
-        </span>
+      <div className="space-y-2 pb-2.5 border-b border-slate-100">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F]">
+            Share Rating Card
+          </h3>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 font-metric">
+            4:5 IG Ready
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span
+            data-testid="thumbnail-verification-badge"
+            className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+              cardData.verified
+                ? 'bg-[#0A192F] text-[#00E5FF] border border-[#00E5FF]/40'
+                : 'bg-slate-100 text-slate-700 border border-[#B8C4D0]'
+            }`}
+          >
+            {cardData.verificationLabel}
+          </span>
+          <span className="text-xs font-bold text-[#0A192F] font-metric tabular-nums">
+            <span data-testid="thumbnail-rating-score">{cardData.rawScoreDisplay}</span>
+            <span className="text-slate-300 mx-1.5">&middot;</span>
+            <span data-testid="thumbnail-rating-tier" className="text-[#007A99]">
+              {cardData.tierProgress.currentTier}
+            </span>
+          </span>
+        </div>
       </div>
 
       {/* Live scaled-down 4:5 Canvas 2D thumbnail preview */}

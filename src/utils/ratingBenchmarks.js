@@ -4,6 +4,12 @@
 
 import { getGradeFromGradYear, isMiddleSchool } from './dnaScore';
 import { getBestEverMetrics, parsePositiveNumber, parseBroadJumpInches } from './bestMetrics';
+import { calculateSelfReportedDNAScore } from './selfReportedMetrics';
+import {
+  isAthleteVerified,
+  VERIFIED_BADGE_LABEL,
+  UNVERIFIED_BADGE_LABEL,
+} from '../config/verification';
 
 /**
  * Locked Tier Thresholds (0–100 benchmark scale):
@@ -405,27 +411,163 @@ export function getAgeGradeBand(player) {
 }
 
 /**
+ * Single shared resolver for athlete score, tier, and verification badge across
+ * Tier Progress & Standing, Percentile Standing, and Share Rating Card.
+ *
+ * - Verified athletes (`isAthleteVerified(player)`): strictly preserve official verified score
+ *   (never overridden by `selfReportedMetrics`).
+ * - Unverified athletes with valid `selfReportedMetrics`: hand-timed adjusted score via
+ *   `calculateSelfReportedDNAScore(player)` badged `Athlete Submitted` + `Hand-Timed Adjusted`.
+ * - Neither: `{ source: 'none', score: null, tier: null, ... }`.
+ */
+export function resolveAthleteRatingForDisplay(player) {
+  if (!player || typeof player !== 'object') {
+    return {
+      source: 'none',
+      score: null,
+      benchmarkScore: null,
+      tier: null,
+      tierProgress: getTierProgress(0),
+      badgeLabel: UNVERIFIED_BADGE_LABEL,
+      timingNote: null,
+      isVerified: false,
+      isSelfReported: false,
+      weightCoverage: 0,
+    };
+  }
+
+  const verified = isAthleteVerified(player);
+  const best = getBestEverMetrics(player);
+  const officialRaw = best.dnaScore ?? player.dnaScore ?? player.overallRating ?? null;
+  const officialNum = parseFiniteNumber(officialRaw);
+  const hasOfficialScore = officialNum !== null && officialNum > 0;
+
+  if (verified) {
+    if (!hasOfficialScore) {
+      return {
+        source: 'none',
+        score: null,
+        benchmarkScore: null,
+        tier: null,
+        tierProgress: getTierProgress(0),
+        badgeLabel: VERIFIED_BADGE_LABEL,
+        timingNote: null,
+        isVerified: true,
+        isSelfReported: false,
+        weightCoverage: 0,
+      };
+    }
+    const score = Number(officialNum.toFixed(1));
+    const benchmarkScore = toBenchmarkScore(score);
+    const tierProgress = getTierProgress(benchmarkScore ?? 0);
+    return {
+      source: 'verified',
+      score,
+      benchmarkScore,
+      tier: tierProgress.currentTier,
+      tierProgress,
+      badgeLabel: VERIFIED_BADGE_LABEL,
+      timingNote: null,
+      isVerified: true,
+      isSelfReported: false,
+      weightCoverage: 1,
+    };
+  }
+
+  const selfScore = calculateSelfReportedDNAScore(player);
+  if (selfScore.isUnverifiedPreview && selfScore.score > 0) {
+    const score = Number(selfScore.score.toFixed(1));
+    const benchmarkScore = toBenchmarkScore(score);
+    const tierProgress = getTierProgress(benchmarkScore ?? 0);
+    return {
+      source: 'self_reported',
+      score,
+      benchmarkScore,
+      tier: tierProgress.currentTier,
+      tierProgress,
+      badgeLabel: UNVERIFIED_BADGE_LABEL,
+      timingNote: 'Hand-Timed Adjusted',
+      isVerified: false,
+      isSelfReported: true,
+      weightCoverage: selfScore.weightCoverage,
+      divisionTierLabel: selfScore.tierLabel,
+      isMS: selfScore.isMS,
+      grade: selfScore.grade,
+    };
+  }
+
+  if (hasOfficialScore) {
+    const score = Number(officialNum.toFixed(1));
+    const benchmarkScore = toBenchmarkScore(score);
+    const tierProgress = getTierProgress(benchmarkScore ?? 0);
+    return {
+      source: 'unverified_legacy',
+      score,
+      benchmarkScore,
+      tier: tierProgress.currentTier,
+      tierProgress,
+      badgeLabel: UNVERIFIED_BADGE_LABEL,
+      timingNote: null,
+      isVerified: false,
+      isSelfReported: false,
+      weightCoverage: 1,
+    };
+  }
+
+  return {
+    source: 'none',
+    score: null,
+    benchmarkScore: null,
+    tier: null,
+    tierProgress: getTierProgress(0),
+    badgeLabel: UNVERIFIED_BADGE_LABEL,
+    timingNote: null,
+    isVerified: false,
+    isSelfReported: false,
+    weightCoverage: 0,
+  };
+}
+
+/**
  * Extracts a numeric metric value for a player without ever modifying dnaScore math.
- * - `dnaScore` strictly reads dnaScore / overallRating (never Max Speed).
- * - Other metrics read from getBestEverMetrics(player).numeric.
+ * - `dnaScore` reads from resolveAthleteRatingForDisplay(player) (never Max Speed).
+ * - Other metrics read from getBestEverMetrics(player).numeric, falling back to
+ *   selfReportedMetrics for unverified athletes when no verified clinic mark exists.
  */
 export function extractPlayerMetricValue(player, metricKey) {
   if (!player || typeof player !== 'object') return null;
 
   if (metricKey === 'dnaScore') {
-    const raw = player.dnaScore ?? player.overallRating;
-    const direct = parsePositiveNumber(raw);
-    if (direct !== null) return direct;
-    const best = getBestEverMetrics(player);
-    return best.numeric.dnaScore;
+    return resolveAthleteRatingForDisplay(player).score;
   }
 
   const best = getBestEverMetrics(player);
-  if (metricKey === 'broad') return best.numeric.broadInches;
-  if (metricKey === 'sprint') return best.numeric.sprint;
-  if (metricKey === 'mph') return best.numeric.mph;
-  if (metricKey === 'shuttle') return best.numeric.shuttle;
-  if (metricKey === 'lDrill') return best.numeric.lDrill;
+  const verifiedVal =
+    metricKey === 'broad'
+      ? best.numeric.broadInches
+      : metricKey === 'sprint'
+      ? best.numeric.sprint
+      : metricKey === 'mph'
+      ? best.numeric.mph
+      : metricKey === 'shuttle'
+      ? best.numeric.shuttle
+      : metricKey === 'lDrill'
+      ? best.numeric.lDrill
+      : null;
+
+  if (verifiedVal !== null) return verifiedVal;
+
+  if (
+    !isAthleteVerified(player) &&
+    player.selfReportedMetrics &&
+    typeof player.selfReportedMetrics === 'object'
+  ) {
+    const selfVal = parseFiniteNumber(player.selfReportedMetrics[metricKey]);
+    if (selfVal !== null && selfVal > 0) {
+      return selfVal;
+    }
+  }
+
   return null;
 }
 
@@ -541,13 +683,12 @@ export function buildSelectedGroupLabel(gradeFilter = 'all', positionFilter = 'a
 }
 
 /**
- * Extracts a player's benchmark score (0–100 scale) strictly from dnaScore / overallRating.
+ * Extracts a player's benchmark score (0–100 scale) via resolveAthleteRatingForDisplay.
  * Explicitly ignores Max Speed (mph / maxSpeed / fly10m).
  */
 function extractPlayerBenchmarkScore(player) {
   if (!player || typeof player !== 'object') return null;
-  const raw = player.dnaScore ?? player.overallRating;
-  return toBenchmarkScore(raw);
+  return resolveAthleteRatingForDisplay(player).benchmarkScore;
 }
 
 /**

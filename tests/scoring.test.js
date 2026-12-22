@@ -10,6 +10,7 @@ import {
 } from '../src/utils/dnaScore.js';
 import { getBestEverMetrics } from '../src/utils/bestMetrics.js';
 import { calculateSelfReportedDNAScore } from '../src/utils/selfReportedMetrics.js';
+import { resolveAthleteRatingForDisplay } from '../src/utils/ratingBenchmarks.js';
 
 describe('DNA Score v2.1 — Weighting & Scale Invariants', () => {
   it('weights timed measurables at 70-75% and clinic drills at 25-30% for standard positions (ATH, WR_DB, RUSHER)', () => {
@@ -441,5 +442,54 @@ describe('DNA Score v2.1 — Athlete-Submitted (Hand-Timed Adjusted) Scoring', (
     expect(verifiedSkip.skippedBecauseVerified).toBe(true);
     expect(verifiedSkip.isUnverifiedPreview).toBe(false);
     expect(verifiedSkip.dnaScore).toBeNull();
+  });
+
+  it('resolveAthleteRatingForDisplay returns verified data when verified, hand-timed self-reported data when unverified, and null when neither exists', () => {
+    // 1. Verified athlete (even with selfReportedMetrics present) -> strictly verified score & badge
+    const verifiedRes = resolveAthleteRatingForDisplay({
+      isVerified: true,
+      dnaScore: 8.6,
+      primaryPos: 'QB',
+      grade: 10,
+      metrics: { sprint: '4.92s', shuttle: '4.35s' },
+      selfReportedMetrics: { sprint: 4.5, shuttle: 4.2, lDrill: 6.8, throwing: 99, catching: 99, flag: 99 },
+    });
+    expect(verifiedRes.source).toBe('verified');
+    expect(verifiedRes.score).toBe(8.6);
+    expect(verifiedRes.benchmarkScore).toBe(86);
+    expect(verifiedRes.tier).toBe('Excellent');
+    expect(verifiedRes.badgeLabel).toBe('RushLine Verified');
+    expect(verifiedRes.timingNote).toBeNull();
+    expect(verifiedRes.isVerified).toBe(true);
+
+    // 2. Unverified athlete with populated selfReportedMetrics -> hand-timed adjusted score & tier
+    const selfRes = resolveAthleteRatingForDisplay({
+      isVerified: false,
+      primaryPos: 'WR',
+      grade: 10,
+      metrics: {},
+      combineHistory: [],
+      selfReportedMetrics: { sprint: 5.44, shuttle: 4.84, lDrill: 7.74, catching: 91, flag: 76, mph: 19.2 },
+    });
+    expect(selfRes.source).toBe('self_reported');
+    expect(selfRes.score).toBe(7.1);
+    expect(selfRes.benchmarkScore).toBe(71);
+    expect(selfRes.tier).toBe('Good');
+    expect(selfRes.badgeLabel).toBe('Athlete Submitted');
+    expect(selfRes.timingNote).toBe('Hand-Timed Adjusted');
+    expect(selfRes.isVerified).toBe(false);
+
+    // 3. Athlete with neither verified score nor scoreable selfReportedMetrics -> source: 'none', null score/tier
+    const noneRes = resolveAthleteRatingForDisplay({
+      isVerified: false,
+      primaryPos: 'WR',
+      grade: 10,
+      metrics: {},
+      selfReportedMetrics: { sprint: null, mph: 18.0 },
+    });
+    expect(noneRes.source).toBe('none');
+    expect(noneRes.score).toBeNull();
+    expect(noneRes.benchmarkScore).toBeNull();
+    expect(noneRes.tier).toBeNull();
   });
 });

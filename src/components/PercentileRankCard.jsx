@@ -221,7 +221,7 @@ export function usePercentileRankState({ player, roster = [], isLocked = false }
 /**
  * Compact interior body for embedding seamlessly inside the unified Tier Progress & Standing card.
  */
-export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
+export const PercentileRankBody = ({ player, state, isOwnProfile = false, isSelfReported = false }) => {
   const {
     availableMetrics,
     hasAnyRankableMetric,
@@ -260,12 +260,19 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false }) => {
     <div data-testid="percentile-rank-card" className="pt-4 border-t border-slate-200/80 space-y-3.5">
       {/* Compact Headline + One-Line Summary */}
       <div className="space-y-1">
-        <h4
-          data-testid="percentile-rank-headline"
-          className="text-base font-bold tracking-tight text-[#0A192F] font-display uppercase"
-        >
-          {headlineText}
-        </h4>
+        <div className="flex flex-wrap items-center gap-2">
+          <h4
+            data-testid="percentile-rank-headline"
+            className="text-base font-bold tracking-tight text-[#0A192F] font-display uppercase"
+          >
+            {headlineText}
+          </h4>
+          {isSelfReported && (
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-[#B8C4D0]">
+              Athlete Submitted
+            </span>
+          )}
+        </div>
         {rankResult ? (
           <p
             data-testid="percentile-rank-summary"

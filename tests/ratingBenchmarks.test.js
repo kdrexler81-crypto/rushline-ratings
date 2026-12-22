@@ -444,4 +444,41 @@ describe('RatingCardGenerator — Public-Safe Data Extraction', () => {
     expect(withDataImage.photoUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(withDataImage.initials).toBe('AL');
   });
+
+  it('resolves hand-timed self-reported score, tier, and ATHLETE SUBMITTED badge for unverified athletes without leaking cohort text', () => {
+    const unverifiedSelfCard = extractPublicCardData(
+      {
+        name: 'Casey Prospect',
+        gradYear: 2029,
+        grade: 10,
+        primaryPos: 'WR',
+        state: 'NJ',
+        isVerified: false,
+        metrics: {},
+        selfReportedMetrics: {
+          sprint: 5.44,
+          shuttle: 4.84,
+          lDrill: 7.74,
+          catching: 91,
+          flag: 76,
+          mph: 18.4,
+        },
+      },
+      {
+        percentileResult: { percentile: 70, sampleSize: 20, cohortLabel: 'High School WR / DB' },
+        allowDisplaySpeed: true,
+      }
+    );
+
+    expect(unverifiedSelfCard.ratingSource).toBe('self_reported');
+    expect(unverifiedSelfCard.verified).toBe(false);
+    expect(unverifiedSelfCard.verificationLabel).toBe('Athlete Submitted');
+    expect(unverifiedSelfCard.timingNote).toBe('Hand-Timed Adjusted');
+    expect(unverifiedSelfCard.rawScoreDisplay).toBe('7.1');
+    expect(unverifiedSelfCard.benchmarkScore).toBe(71);
+    expect(unverifiedSelfCard.tierProgress.currentTier).toBe('Good');
+    expect(unverifiedSelfCard.displayMaxSpeed).toBe('18.4 mph');
+    expect(unverifiedSelfCard.clinicCohort).toBe('');
+    expect(unverifiedSelfCard.percentileResult).toBeNull();
+  });
 });

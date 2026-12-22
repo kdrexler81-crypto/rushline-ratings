@@ -3245,10 +3245,45 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
     await expect(page.getByTestId('profile-header-unverified-score-badge')).toContainText(/Unverified/i);
 
-    // Reload and confirm computed unverified score persists while Firestore dnaScore/isVerified remain untouched
+    // Tier Progress & Standing renders hand-timed score (7.1 -> Index 71.0 / Good) with Athlete Submitted badge
+    const tierSection = page.getByTestId('tier-progress-section');
+    await tierSection.scrollIntoViewIfNeeded();
+    await expect(tierSection).toBeVisible();
+    await expect(tierSection).toHaveAttribute('data-rating-source', 'self_reported');
+    await expect(tierSection.getByTestId('tier-progress-current-tier')).toHaveText('Good');
+    await expect(tierSection.getByTestId('tier-progress-source-badge')).toContainText(/Athlete Submitted/i);
+    await expect(tierSection.getByTestId('tier-progress-score-value')).toHaveText('7.1');
+    await expect(tierSection.getByTestId('tier-progress-index-value')).toContainText('Index 71.0 / 100');
+
+    // Share Rating Card thumbnail renders hand-timed score (7.1 / Good) with Athlete Submitted badge and non-blank canvas
+    const ratingCardThumb = page.getByTestId('rating-card-thumbnail');
+    await ratingCardThumb.scrollIntoViewIfNeeded();
+    await expect(ratingCardThumb).toBeVisible();
+    await expect(ratingCardThumb).toHaveAttribute('data-rating-source', 'self_reported');
+    await expect(ratingCardThumb.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
+    await expect(ratingCardThumb.getByTestId('thumbnail-rating-score')).toHaveText('7.1');
+    await expect(ratingCardThumb.getByTestId('thumbnail-rating-tier')).toHaveText('Good');
+    const thumbHasPixels = await ratingCardThumb
+      .getByTestId('rating-card-thumbnail-canvas')
+      .evaluate((canvas) => {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let nonZero = 0;
+        for (let i = 3; i < data.length; i += 400) {
+          if (data[i] > 0) nonZero += 1;
+        }
+        return canvas.width === 1080 && canvas.height === 1350 && nonZero > 10;
+      });
+    expect(thumbHasPixels).toBe(true);
+
+    // Reload and confirm computed unverified score persists across Profile, Tier Progress, and Share Rating Card
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('self-reported-score-value')).toHaveText('7.1', { timeout: 15000 });
     await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
+    await expect(page.getByTestId('tier-progress-score-value')).toHaveText('7.1');
+    await expect(page.getByTestId('thumbnail-rating-score')).toHaveText('7.1');
+    await expect(page.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
     const unverifiedDoc = await getFirestoreDoc('players', 'player-disposable');
     expect(unverifiedDoc.data?.isVerified).toBe(false);
     expect(unverifiedDoc.data?.dnaScore).toBeUndefined();
