@@ -1,7 +1,13 @@
 // src/utils/selfReportedMetrics.js
-// Schema, validation, sanity bounds, and display formatting for athlete-submitted
-// (self-reported, unverified) metrics. Strictly isolated from staff-verified combine
-// metrics (`metrics`, `verifiedMetrics`, `combineHistory`) and `dnaScore`.
+// Schema, validation, sanity bounds, display formatting, and hand-timed
+// RushLine Score calculation for athlete-submitted (self-reported, unverified) metrics.
+// Strictly isolated from staff-verified combine metrics (`metrics`, `verifiedMetrics`,
+// `combineHistory`) and official verified `dnaScore`.
+
+import { calculateDNAScore, HAND_TIME_PENALTY } from './dnaScore';
+import { isAthleteVerified } from '../config/verification';
+
+export { HAND_TIME_PENALTY };
 
 export const SELF_REPORTED_METRIC_FIELDS = Object.freeze([
   {
@@ -270,4 +276,128 @@ export function formatSelfReportedMetricValue(key, rawValue) {
     return `${Number(rawValue.toFixed(1))}%`;
   }
   return String(rawValue);
+}
+
+/**
+ * Map self-reported metric keys (`sprint`, `shuttle`, `lDrill`, `flag`, `catching`,
+ * `throwing`) to the canonical v2.1 `calculateDNAScore` keys.
+ * Max Speed (`mph`) is intentionally omitted — it remains strictly display-only.
+ */
+export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
+  if (!rawMetrics || typeof rawMetrics !== 'object') {
+    return {
+      forty: null,
+      shuttle: null,
+      threeCone: null,
+      flagPull: null,
+      catching: null,
+      throwing: null,
+    };
+  }
+
+  const toFiniteNum = (val, allowZero = false) => {
+    if (val === null || val === undefined || val === '' || typeof val === 'boolean') {
+      return null;
+    }
+    const n = Number(val);
+    if (!Number.isFinite(n)) return null;
+    if (allowZero ? n < 0 : n <= 0) return null;
+    return n;
+  };
+
+  return {
+    forty: toFiniteNum(rawMetrics.sprint ?? rawMetrics.forty ?? rawMetrics.fortyYd),
+    shuttle: toFiniteNum(rawMetrics.shuttle ?? rawMetrics.proShuttle),
+    threeCone: toFiniteNum(rawMetrics.lDrill ?? rawMetrics.threeCone ?? rawMetrics.ldrill),
+    flagPull: toFiniteNum(rawMetrics.flag ?? rawMetrics.flagPull ?? rawMetrics.flagPullPct, true),
+    catching: toFiniteNum(rawMetrics.catching ?? rawMetrics.catchingPct, true),
+    throwing: toFiniteNum(rawMetrics.throwing ?? rawMetrics.throwingPct, true),
+  };
+}
+
+/**
+ * Calculate an unverified RushLine Score preview from athlete-submitted metrics
+ * using v2.1 `calculateDNAScore` with hand-timed adjustment penalties explicitly applied
+ * (+0.25s 40-yd, +0.20s 5-10-5 shuttle, +0.15s L-drill / 3-cone).
+ *
+ * Never overrides or computes a replacement score for a RushLine Verified athlete
+ * (`isVerified: true` or verified clinic history).
+ */
+export function calculateSelfReportedDNAScore(playerOrOptions = {}) {
+  const looksLikePlayerDoc =
+    Boolean(playerOrOptions) &&
+    typeof playerOrOptions === 'object' &&
+    !('player' in playerOrOptions) &&
+    ('selfReportedMetrics' in playerOrOptions ||
+      'isVerified' in playerOrOptions ||
+      'combineHistory' in playerOrOptions ||
+      'primaryPos' in playerOrOptions);
+
+  const isOptionsObj =
+    Boolean(playerOrOptions) &&
+    typeof playerOrOptions === 'object' &&
+    !looksLikePlayerDoc &&
+    ('metrics' in playerOrOptions || 'player' in playerOrOptions);
+
+  const player = isOptionsObj
+    ? playerOrOptions.player || null
+    : playerOrOptions && typeof playerOrOptions === 'object'
+    ? playerOrOptions
+    : null;
+
+  if (player && isAthleteVerified(player)) {
+    return {
+      score: 0,
+      dnaScore: null,
+      tier: 'Verified Official',
+      tierLabel: 'Verified Official',
+      grade: null,
+      isMS: false,
+      division: 'HS',
+      weightCoverage: 0,
+      subScores: {},
+      timingMethod: 'laser',
+      isUnverifiedPreview: false,
+      isHandTimedAdjusted: false,
+      skippedBecauseVerified: true,
+    };
+  }
+
+  const rawSelfMetrics =
+    (isOptionsObj
+      ? playerOrOptions.metrics ?? player?.selfReportedMetrics
+      : player?.selfReportedMetrics) || {};
+
+  const mappedMetrics = mapSelfReportedToScoringMetrics(rawSelfMetrics);
+  const position =
+    (isOptionsObj
+      ? playerOrOptions.position || player?.primaryPos || player?.pos
+      : player?.primaryPos || player?.pos) || 'ATH';
+  const gradYear = isOptionsObj
+    ? playerOrOptions.gradYear ?? player?.gradYear
+    : player?.gradYear;
+  const grade = isOptionsObj
+    ? playerOrOptions.grade ?? player?.grade
+    : player?.grade;
+
+  const result = calculateDNAScore({
+    metrics: mappedMetrics,
+    position,
+    gradYear,
+    ...(grade !== undefined && grade !== null ? { grade } : {}),
+    timingMethod: 'hand',
+    isHandTimed: true,
+    speedVerifications: {
+      sprint: 'stopwatch',
+      shuttle: 'stopwatch',
+      lDrill: 'stopwatch',
+    },
+  });
+
+  return {
+    ...result,
+    isUnverifiedPreview: result.score > 0,
+    isHandTimedAdjusted: true,
+    skippedBecauseVerified: false,
+  };
 }

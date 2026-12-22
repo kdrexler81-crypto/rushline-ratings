@@ -20,6 +20,7 @@ import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
 import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool } from '../utils/dnaScore';
+import { calculateSelfReportedDNAScore } from '../utils/selfReportedMetrics';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { SpotlightBadge } from '../components/SpotlightBadge';
 import {
@@ -805,6 +806,23 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
   const bestMetrics = getBestEverMetrics(player);
   const displayLDrill = bestMetrics.lDrill || 'N/A';
 
+  // For unverified athletes with self-reported metrics, compute hand-timed preview score
+  // without ever overriding a RushLine Verified athlete's official dnaScore.
+  const isVerifiedProfile = isAthleteVerified(player);
+  const selfReportedScore =
+    !isLocked && !isVerifiedProfile ? calculateSelfReportedDNAScore(player) : null;
+  const showUnverifiedHeaderScore = Boolean(
+    !isLocked && !isVerifiedProfile && selfReportedScore?.isUnverifiedPreview
+  );
+  const officialHeaderScore =
+    bestMetrics.dnaScore || (Number(player.dnaScore) > 0 ? Number(player.dnaScore).toFixed(1) : null);
+  const headerScoreDisplay = showUnverifiedHeaderScore
+    ? selfReportedScore.score.toFixed(1)
+    : officialHeaderScore || '0.0';
+  const headerTierDisplay = showUnverifiedHeaderScore
+    ? selfReportedScore.tierLabel
+    : tierLabel;
+
   const isScoutUser = (authRole === 'recruiter' || authRole === 'scout') && !isEmbedded;
 
   const hasSocialLinks = Boolean(
@@ -1094,15 +1112,30 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
             {/* Right: RushLine Score + National & State Rank Boxes */}
             <div className="grid grid-cols-3 gap-3 w-full lg:w-auto lg:shrink-0 min-w-0">
               {/* RushLine Score Box */}
-              <div className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] overflow-hidden shadow-xs">
+              <div
+                data-testid="profile-header-score-box"
+                className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] overflow-hidden shadow-xs"
+              >
                 <span className="block text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wider truncate">
                   {isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5">
-                  {bestMetrics.dnaScore || player.dnaScore || '0.0'}
+                <span
+                  data-testid="profile-header-score-value"
+                  className="block text-2xl sm:text-3xl font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5"
+                >
+                  {headerScoreDisplay}
                 </span>
-                <span className="block text-[11px] font-semibold text-[#B8C4D0] truncate max-w-full sm:max-w-[120px] mx-auto mt-0.5" title={tierLabel}>
-                  {tierLabel}
+                {showUnverifiedHeaderScore && (
+                  <span
+                    data-testid="profile-header-unverified-score-badge"
+                    className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#132F4C] border border-[#B8C4D0]/40 text-[9px] font-extrabold uppercase tracking-wider text-[#B8C4D0]"
+                    title="Unverified / Athlete Submitted score with hand-timed adjustments applied"
+                  >
+                    Unverified &bull; Hand-Timed
+                  </span>
+                )}
+                <span className="block text-[11px] font-semibold text-[#B8C4D0] truncate max-w-full sm:max-w-[120px] mx-auto mt-0.5" title={headerTierDisplay}>
+                  {headerTierDisplay}
                 </span>
               </div>
 

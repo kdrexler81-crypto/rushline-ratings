@@ -9,6 +9,7 @@ import {
   isMiddleSchool,
 } from '../src/utils/dnaScore.js';
 import { getBestEverMetrics } from '../src/utils/bestMetrics.js';
+import { calculateSelfReportedDNAScore } from '../src/utils/selfReportedMetrics.js';
 
 describe('DNA Score v2.1 — Weighting & Scale Invariants', () => {
   it('weights timed measurables at 70-75% and clinic drills at 25-30% for standard positions (ATH, WR_DB, RUSHER)', () => {
@@ -308,5 +309,137 @@ describe('DNA Score v2.1 — Edge Cases, Missing Stations & Safeguards', () => {
     expect(best.lDrill).toBe('7.85s');
     expect(best.catching).toBe('92%');
     expect(best.mph).toBe('17.4 mph');
+  });
+});
+
+describe('DNA Score v2.1 — Athlete-Submitted (Hand-Timed Adjusted) Scoring', () => {
+  it('scores identical raw times lower when athlete-submitted (hand-timed) than when laser-timed verified', () => {
+    const rawMetrics = {
+      sprint: 5.44,
+      shuttle: 4.84,
+      lDrill: 7.74,
+      flag: 76,
+      catching: 91,
+    };
+
+    const laserVerified = calculateDNAScore(
+      { forty: 5.44, shuttle: 4.84, threeCone: 7.74, flagPull: 76, catching: 91 },
+      'WR',
+      'laser',
+      10
+    );
+    const handExpected = calculateDNAScore(
+      { forty: 5.44, shuttle: 4.84, threeCone: 7.74, flagPull: 76, catching: 91 },
+      'WR',
+      'hand',
+      10
+    );
+    const athleteSubmitted = calculateSelfReportedDNAScore({
+      isVerified: false,
+      primaryPos: 'WR',
+      grade: 10,
+      metrics: {}, // Real Firestore self-signup docs include empty `metrics: {}`
+      combineHistory: [],
+      selfReportedMetrics: rawMetrics,
+    });
+
+    expect(laserVerified.score).toBe(8.0);
+    expect(athleteSubmitted.isUnverifiedPreview).toBe(true);
+    expect(athleteSubmitted.isHandTimedAdjusted).toBe(true);
+    expect(athleteSubmitted.timingMethod).toBe('hand');
+    expect(athleteSubmitted.score).toBeLessThan(laserVerified.score);
+    expect(athleteSubmitted.score).toBe(handExpected.score);
+  });
+
+  it('keeps Max Speed strictly display-only for athlete-submitted metrics', () => {
+    const base = {
+      isVerified: false,
+      primaryPos: 'ATH',
+      grade: 10,
+      selfReportedMetrics: { sprint: 5.62, shuttle: 4.97, lDrill: 7.92, flag: 69, catching: 87 },
+    };
+
+    const noSpeed = calculateSelfReportedDNAScore(base);
+    const slowSpeed = calculateSelfReportedDNAScore({
+      ...base,
+      selfReportedMetrics: { ...base.selfReportedMetrics, mph: 11.5 },
+    });
+    const fastSpeed = calculateSelfReportedDNAScore({
+      ...base,
+      selfReportedMetrics: { ...base.selfReportedMetrics, mph: 22.4 },
+    });
+
+    expect(slowSpeed.score).toBe(noSpeed.score);
+    expect(fastSpeed.score).toBe(noSpeed.score);
+    expect(fastSpeed.subScores).toEqual(noSpeed.subScores);
+  });
+
+  it('re-normalizes missing/blank athlete-submitted stations cleanly without NaN and handles empty/non-weighted inputs', () => {
+    // Partial stations (shuttle + sprint only; rest null/blank)
+    const partial = calculateSelfReportedDNAScore({
+      isVerified: false,
+      primaryPos: 'ATH',
+      grade: 10,
+      selfReportedMetrics: {
+        sprint: 5.54, // +0.25 -> 5.79 (6.0)
+        shuttle: 4.64, // +0.20 -> 4.84 (8.0)
+        lDrill: null,
+        flag: null,
+        catching: null,
+        throwing: null,
+        mph: 18.2,
+      },
+    });
+    expect(Number.isFinite(partial.score)).toBe(true);
+    expect(Number.isNaN(partial.score)).toBe(false);
+    expect(partial.weightCoverage).toBe(0.5);
+    expect(partial.score).toBe(7.4);
+
+    // Only non-weighted fields (mph, broad, vertical) or all-null -> safe 0 / null, never NaN
+    for (const emptyCase of [
+      calculateSelfReportedDNAScore({ isVerified: false, selfReportedMetrics: {} }),
+      calculateSelfReportedDNAScore({
+        isVerified: false,
+        selfReportedMetrics: { sprint: null, shuttle: null, mph: 18.5, broad: 84, vertical: 24 },
+      }),
+      calculateSelfReportedDNAScore(null),
+    ]) {
+      expect(Number.isNaN(emptyCase.score)).toBe(false);
+      expect(emptyCase.score).toBe(0);
+      expect(emptyCase.dnaScore).toBeNull();
+      expect(emptyCase.isUnverifiedPreview).toBe(false);
+      expect(emptyCase.weightCoverage).toBe(0);
+    }
+  });
+
+  it('preserves 6th-8th grade middle school scaling for unverified athlete-submitted metrics and never overrides verified athletes', () => {
+    const raw = { sprint: 5.95, shuttle: 5.25, lDrill: 8.32, flag: 56, catching: 79 };
+    const msGrade7 = calculateSelfReportedDNAScore({
+      isVerified: false,
+      primaryPos: 'ATH',
+      grade: 7,
+      selfReportedMetrics: raw,
+    });
+    const hsGrade10 = calculateSelfReportedDNAScore({
+      isVerified: false,
+      primaryPos: 'ATH',
+      grade: 10,
+      selfReportedMetrics: raw,
+    });
+
+    expect(msGrade7.isMS).toBe(true);
+    expect(msGrade7.score).toBeGreaterThan(hsGrade10.score);
+
+    // Verified athlete must NEVER have official dnaScore overridden by selfReportedMetrics
+    const verifiedSkip = calculateSelfReportedDNAScore({
+      isVerified: true,
+      dnaScore: 8.6,
+      primaryPos: 'QB',
+      grade: 10,
+      selfReportedMetrics: { sprint: 4.5, shuttle: 4.2, lDrill: 6.8, throwing: 98, catching: 98, flag: 98 },
+    });
+    expect(verifiedSkip.skippedBecauseVerified).toBe(true);
+    expect(verifiedSkip.isUnverifiedPreview).toBe(false);
+    expect(verifiedSkip.dnaScore).toBeNull();
   });
 });

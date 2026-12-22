@@ -3192,6 +3192,66 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(scoutSection.getByTestId('self-reported-unverified-badge')).toBeVisible();
     await expect(scoutSection.getByTestId('self-reported-value-sprint')).toHaveText('5.14s');
     await expect(scoutSection.getByTestId('edit-self-reported-metrics-btn')).toHaveCount(0);
+    // Verified athlete's official RushLine Score (8.6) must remain unchanged and NOT show unverified score card
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('8.6');
+    await expect(page.getByTestId('profile-header-unverified-score-badge')).toHaveCount(0);
+    await expect(scoutSection.getByTestId('self-reported-score-card')).toHaveCount(0);
+
+    // 5. Unverified athlete (isVerified: false) submitting self-reported metrics displays hand-timed adjusted score
+    await setFirestoreDoc('players', 'player-disposable', {
+      name: CREDENTIALS.disposable.name,
+      primaryPos: 'WR',
+      gradYear: 2029,
+      grade: 10,
+      city: 'Dover',
+      state: 'NJ',
+      gpa: '3.70',
+      isVerified: false,
+      metrics: {},
+      athleteUid: seeded.disposableUser.uid,
+      isHidden: false,
+      views: 2,
+      createdAt: Date.now() - 86400000,
+    });
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: CREDENTIALS.disposable.email,
+      password: CREDENTIALS.disposable.password,
+    });
+    await expect(page).toHaveURL(/\/athlete$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    const unverifiedSection = page.getByTestId('athlete-submitted-metrics-section');
+    await expect(unverifiedSection).toBeVisible({ timeout: 10000 });
+    await unverifiedSection.getByTestId('edit-self-reported-metrics-btn').click();
+    const unverifiedModal = page.getByTestId('self-reported-metrics-modal');
+    await expect(unverifiedModal).toBeVisible();
+
+    // 8.0 laser anchors -> hand-timed adjustment yields 7.1 (strictly lower than laser 8.0)
+    await unverifiedModal.getByTestId('self-metric-input-sprint').fill('5.44');
+    await unverifiedModal.getByTestId('self-metric-input-shuttle').fill('4.84');
+    await unverifiedModal.getByTestId('self-metric-input-lDrill').fill('7.74');
+    await unverifiedModal.getByTestId('self-metric-input-catching').fill('91');
+    await unverifiedModal.getByTestId('self-metric-input-flag').fill('76');
+    await unverifiedModal.getByTestId('self-metric-input-mph').fill('19.2');
+    await expect(unverifiedModal.getByTestId('self-reported-modal-score-preview')).toContainText('7.1');
+    await unverifiedModal.getByTestId('self-reported-metrics-save-btn').click();
+    await expect(unverifiedModal).toBeHidden({ timeout: 10000 });
+
+    await expect(unverifiedSection.getByTestId('self-reported-score-card')).toBeVisible();
+    await expect(unverifiedSection.getByTestId('self-reported-score-value')).toHaveText('7.1');
+    await expect(unverifiedSection.getByTestId('self-reported-hand-timed-note')).toContainText(/Hand-timed/i);
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
+    await expect(page.getByTestId('profile-header-unverified-score-badge')).toContainText(/Unverified/i);
+
+    // Reload and confirm computed unverified score persists while Firestore dnaScore/isVerified remain untouched
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('self-reported-score-value')).toHaveText('7.1', { timeout: 15000 });
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
+    const unverifiedDoc = await getFirestoreDoc('players', 'player-disposable');
+    expect(unverifiedDoc.data?.isVerified).toBe(false);
+    expect(unverifiedDoc.data?.dnaScore).toBeUndefined();
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });

@@ -3,16 +3,19 @@
 // to submit/update strictly allowlisted self-reported athletic metrics while
 // keeping verified combine metrics, dnaScore, isVerified, isHidden, and playerPii locked.
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { Edit3, X, Save, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import {
   SELF_REPORTED_METRIC_FIELDS,
+  HAND_TIME_PENALTY,
   buildSelfReportedFormState,
   validateSelfReportedMetricsForm,
   hasAnySelfReportedMetrics,
   formatSelfReportedMetricValue,
+  calculateSelfReportedDNAScore,
 } from '../utils/selfReportedMetrics';
+import { isAthleteVerified } from '../config/verification';
 
 const CATEGORY_GROUPS = [
   { id: 'speed', title: 'Speed & Agility' },
@@ -35,6 +38,22 @@ export const AthleteSubmittedMetricsSection = ({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const hasMetrics = hasAnySelfReportedMetrics(player);
+  const isVerifiedProfile = isAthleteVerified(player);
+  const savedScoreResult = useMemo(
+    () => calculateSelfReportedDNAScore(player),
+    [player]
+  );
+
+  const liveModalScoreResult = useMemo(() => {
+    if (!isModalOpen || isVerifiedProfile) return null;
+    const { payload } = validateSelfReportedMetricsForm(formState);
+    return calculateSelfReportedDNAScore({
+      metrics: payload,
+      position: player?.primaryPos || player?.pos || 'ATH',
+      gradYear: player?.gradYear,
+      grade: player?.grade,
+    });
+  }, [isModalOpen, isVerifiedProfile, formState, player?.primaryPos, player?.pos, player?.gradYear, player?.grade]);
 
   useEffect(() => {
     if (!isModalOpen) {
@@ -148,7 +167,9 @@ export const AthleteSubmittedMetricsSection = ({
             </span>
           </div>
           <p className="text-xs font-medium text-[#475569] leading-relaxed">
-            Self-reported baseline numbers entered by the athlete or parent. Separate from staff-locked laser combine results and excluded from official RushLine Score calculations.
+            {isVerifiedProfile
+              ? 'Self-reported baseline numbers entered by the athlete or parent. Your official RushLine Verified score and staff-locked laser combine results remain unchanged.'
+              : `Self-reported baseline numbers entered by the athlete or parent. Unverified RushLine Scores apply hand-timed adjustments (+${HAND_TIME_PENALTY.forty.toFixed(2)}s 40-yd, +${HAND_TIME_PENALTY.shuttle.toFixed(2)}s 5-10-5, +${HAND_TIME_PENALTY.threeCone.toFixed(2)}s L-drill) and keep Max Speed display-only.`}
           </p>
         </div>
 
@@ -173,6 +194,57 @@ export const AthleteSubmittedMetricsSection = ({
         >
           <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
           <span>Athlete-submitted metrics saved. Values display as Unverified / Athlete Submitted.</span>
+        </div>
+      )}
+
+      {/* Unverified Hand-Timed RushLine Score Preview (unverified athletes only) */}
+      {!isVerifiedProfile && savedScoreResult.isUnverifiedPreview && (
+        <div
+          data-testid="self-reported-score-card"
+          className="mb-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A192F] font-display">
+                {savedScoreResult.isMS
+                  ? `Estimated MS Grade ${savedScoreResult.grade} RushLine Score`
+                  : 'Estimated RushLine Score'}
+              </span>
+              <span className="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 border border-[#B8C4D0]">
+                Unverified / Athlete Submitted
+              </span>
+              <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                Hand-Timed Adjusted
+              </span>
+            </div>
+            <p
+              data-testid="self-reported-hand-timed-note"
+              className="text-xs text-[#475569] leading-relaxed"
+            >
+              Hand-timed penalties applied (+{HAND_TIME_PENALTY.forty.toFixed(2)}s 40-yd, +{HAND_TIME_PENALTY.shuttle.toFixed(2)}s 5-10-5, +{HAND_TIME_PENALTY.threeCone.toFixed(2)}s L-drill). Max Speed is display-only.{' '}
+              <span className="font-semibold text-[#0A192F] font-metric tabular-nums">
+                {Math.round(savedScoreResult.weightCoverage * 100)}% station weight coverage.
+              </span>
+            </p>
+          </div>
+          <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center gap-2 shrink-0 bg-white border border-slate-200 rounded-xl px-4 py-2.5">
+            <div className="flex items-baseline gap-1">
+              <span
+                data-testid="self-reported-score-value"
+                className="text-2xl sm:text-3xl font-extrabold text-[#0A192F] font-metric tabular-nums leading-none"
+              >
+                {savedScoreResult.score.toFixed(1)}
+              </span>
+              <span className="text-xs font-bold text-slate-400 font-metric tabular-nums">/ 10.0</span>
+            </div>
+            <span
+              data-testid="self-reported-score-tier"
+              className="text-[11px] font-bold text-[#007A99] text-right truncate max-w-[200px]"
+              title={savedScoreResult.tierLabel}
+            >
+              {savedScoreResult.tierLabel}
+            </span>
+          </div>
         </div>
       )}
 
@@ -252,6 +324,34 @@ export const AthleteSubmittedMetricsSection = ({
 
             {/* Modal Form */}
             <form onSubmit={handleSubmit} noValidate className="p-5 sm:p-6 max-h-[75vh] overflow-y-auto space-y-6">
+              {!isVerifiedProfile && liveModalScoreResult && (
+                <div
+                  data-testid="self-reported-modal-score-preview"
+                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#0A192F]">
+                      Live Preview &bull; Unverified / Athlete Submitted (Hand-Timed Adj.)
+                    </span>
+                    <span className="block text-[11px] text-[#475569] mt-0.5">
+                      Hand-timed penalties (+{HAND_TIME_PENALTY.forty.toFixed(2)}s / +{HAND_TIME_PENALTY.shuttle.toFixed(2)}s / +{HAND_TIME_PENALTY.threeCone.toFixed(2)}s) apply automatically. Max Speed is display-only.
+                    </span>
+                  </div>
+                  <div className="shrink-0 text-left sm:text-right">
+                    <span className="text-xl font-extrabold text-[#0A192F] font-metric tabular-nums">
+                      {liveModalScoreResult.isUnverifiedPreview
+                        ? liveModalScoreResult.score.toFixed(1)
+                        : '—'}
+                    </span>
+                    <span className="block text-[10px] font-bold text-[#007A99]">
+                      {liveModalScoreResult.isUnverifiedPreview
+                        ? liveModalScoreResult.tierLabel
+                        : 'Enter timed or drill marks'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {submitError && (
                 <div
                   role="alert"
