@@ -1232,7 +1232,7 @@ export const AdminPanel = ({ onBack }) => {
                 {/* BASIC IDENTITY */}
                 <div className="flex flex-col sm:flex-row items-center gap-8 bg-slate-50/70 p-6 rounded-2xl border border-slate-200">
                   <div className="relative w-36 h-36 bg-white rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center overflow-hidden shrink-0 group hover:border-[#007A99] transition-colors cursor-pointer">
-                     {photoPreview ? <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" /> : <div className="text-center p-2"><Camera className="w-8 h-8 mx-auto text-slate-300 mb-2 group-hover:text-[#007A99] transition-colors" /></div>}
+                     {photoPreview ? <img src={photoPreview} alt="Athlete photo preview" className="w-full h-full object-cover" /> : <div className="text-center p-2"><Camera className="w-8 h-8 mx-auto text-slate-300 mb-2 group-hover:text-[#007A99] transition-colors" /></div>}
                      <input type="file" accept="image/*" onChange={handlePhotoCapture} className="absolute inset-0 opacity-0 cursor-pointer" />
                   </div>
                   <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-5">

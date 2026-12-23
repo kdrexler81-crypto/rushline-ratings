@@ -346,6 +346,7 @@ export const CodedUiPreviewCards = () => {
                   surface="dark"
                   sizeClass="w-14 h-14"
                   className="border-2 border-[#00E5FF]"
+                  aria-hidden="true"
                 />
                 <div className="min-w-0">
                   <p className="text-xl font-bold text-[#0A192F] font-display uppercase tracking-tight truncate">

@@ -54,7 +54,7 @@ export const HubScreenshotFrame = ({
           <div className="w-full aspect-[16/10] bg-[#F8FAFC] border-b border-slate-200/80 overflow-hidden">
             <img
               src={src}
-              alt={alt}
+              alt={typeof alt === 'string' ? alt : (label || caption || 'RushLine Ratings platform preview')}
               width={width}
               height={height}
               loading="lazy"

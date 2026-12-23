@@ -33,11 +33,16 @@ export const AthleteAvatar = ({
 
   const useMonogram = !cleanSrc || failed;
   const monogramSrc = surface === 'dark' ? MONOGRAM_DARK_SRC : MONOGRAM_LIGHT_SRC;
-  const resolvedAlt = useMonogram
-    ? (keepAltOnFallback && (alt || name)
-        ? (alt || name)
-        : 'RushLine Ratings athlete profile placeholder')
-    : (alt || name || 'Athlete profile photo');
+  const isExplicitlyDecorative =
+    rest['aria-hidden'] === true || rest['aria-hidden'] === 'true';
+  const isDecorativeMonogram = useMonogram && !keepAltOnFallback;
+  const isDecorative = isExplicitlyDecorative || isDecorativeMonogram;
+  const resolvedAlt = isDecorative
+    ? ''
+    : useMonogram
+      ? (alt || name || 'RushLine Ratings athlete profile placeholder')
+      : (alt || name || 'Athlete profile photo');
+  const resolvedAriaHidden = isDecorative ? 'true' : rest['aria-hidden'];
 
   if (useMonogram) {
     const surfaceClasses =
@@ -54,6 +59,7 @@ export const AthleteAvatar = ({
         className={`${sizeClass} ${shapeClass} object-contain ${surfaceClasses} ${paddingClass} shrink-0 ${className}`.trim()}
         loading={loading}
         {...rest}
+        aria-hidden={resolvedAriaHidden}
       />
     );
   }
@@ -67,6 +73,7 @@ export const AthleteAvatar = ({
       className={`${sizeClass} ${shapeClass} object-cover object-top bg-slate-100 border border-slate-200/80 shrink-0 ${className}`.trim()}
       loading={loading}
       {...rest}
+      aria-hidden={resolvedAriaHidden}
     />
   );
 };

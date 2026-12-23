@@ -2311,4 +2311,71 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Accessibility & SEO Gate: zero <img> elements missing alt across public routes and pre-rendered dist HTML', async ({ page }) => {
+    const publicRoutes = [
+      { path: '/', readySelector: '[data-testid="live-on-rushline-band"]' },
+      { path: '/leaderboard', readySelector: '[data-testid="leaderboard-preview-row"]' },
+      { path: '/colleges', readySelector: '[data-testid="college-trading-card"]' },
+      { path: '/events', readySelector: '[data-testid="event-card"]' },
+      { path: '/for-athletes', readySelector: 'h1' },
+      { path: '/for-parents', readySelector: 'h1' },
+      { path: '/for-recruiters', readySelector: 'h1' },
+      { path: '/high-school-flag-football-sanctioning-tracker', readySelector: '[data-testid="sanctioning-hero"]' },
+      { path: '/about', readySelector: 'h1' },
+      { path: '/guides/film-guide', readySelector: 'h1' },
+    ];
+
+    for (const route of publicRoutes) {
+      await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator(route.readySelector).first()).toBeVisible({ timeout: 15000 });
+
+      const missingAltCount = await page.locator('img:not([alt])').count();
+      expect(
+        missingAltCount,
+        `Found ${missingAltCount} <img> element(s) missing an alt attribute on ${route.path}`
+      ).toBe(0);
+
+      // Any empty alt="" must belong to a decorative element marked aria-hidden="true"
+      const nonDecorativeEmptyAlts = await page.evaluate(() => {
+        const imgs = Array.from(document.querySelectorAll('img[alt=""]'));
+        return imgs
+          .filter((img) => !img.closest('[aria-hidden="true"]'))
+          .map((img) => img.getAttribute('src') || img.outerHTML.slice(0, 120));
+      });
+      expect(
+        nonDecorativeEmptyAlts,
+        `Found empty alt="" without aria-hidden="true" on ${route.path}: ${nonDecorativeEmptyAlts.join(', ')}`
+      ).toEqual([]);
+    }
+
+    // Also verify every pre-rendered HTML file in dist/ has zero <img> tags missing alt=
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const htmlFiles = [];
+    const walkDist = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkDist(fullPath);
+        else if (entry.name.endsWith('.html')) htmlFiles.push(fullPath);
+      }
+    };
+    walkDist(distDir);
+    expect(htmlFiles.length).toBeGreaterThan(10);
+
+    const distMissingAlt = [];
+    const imgTagRegex = /<img\b[^>]*>/gi;
+    for (const file of htmlFiles) {
+      const html = fs.readFileSync(file, 'utf8');
+      let match;
+      while ((match = imgTagRegex.exec(html)) !== null) {
+        if (!/\balt\s*=/i.test(match[0])) {
+          distMissingAlt.push(`${path.relative(distDir, file)}: ${match[0].slice(0, 140)}`);
+        }
+      }
+    }
+    expect(
+      distMissingAlt,
+      `Pre-rendered dist HTML contains <img> tags missing alt=: ${distMissingAlt.slice(0, 10).join(' | ')}`
+    ).toEqual([]);
+  });
 });

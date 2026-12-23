@@ -601,7 +601,7 @@ export const AdminCampManager = () => {
                       {mediaPreview && (
                         <img
                           src={mediaPreview}
-                          alt="Uploaded preview"
+                          alt="Uploaded event media preview"
                           className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50"
                         />
                       )}

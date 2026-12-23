@@ -56,6 +56,7 @@ export const PhoneFrame = ({
                 surface="dark"
                 sizeClass="w-11 h-11"
                 className="border-2 border-[#00E5FF]"
+                aria-hidden="true"
               />
               <img
                 src="/images/brand/verified-badge.webp"

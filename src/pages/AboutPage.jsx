@@ -247,7 +247,7 @@ export const AboutPage = () => {
                   <div className="bg-white p-2 sm:p-3">
                     <img
                       src={item.image}
-                      alt={item.alt}
+                      alt={item.alt || item.title || 'RushLine Ratings platform screenshot'}
                       loading="lazy"
                       className="w-full h-auto rounded-xl border border-slate-100 object-cover group-hover:scale-[1.01] transition-transform duration-300"
                     />
@@ -433,7 +433,7 @@ export const AboutPage = () => {
             <div className="p-2 sm:p-4 bg-white max-h-[82vh] overflow-y-auto">
               <img
                 src={lightboxImage.src}
-                alt={lightboxImage.alt}
+                alt={lightboxImage.alt || lightboxImage.title || 'RushLine Ratings platform screenshot'}
                 className="w-full h-auto rounded-lg"
               />
             </div>

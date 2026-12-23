@@ -93,7 +93,7 @@ export const FilmCameraAngleExamples = () => {
                 <div className="w-full bg-slate-100 rounded-lg overflow-hidden border border-slate-200/80">
                   <img
                     src={card.src}
-                    alt={card.alt}
+                    alt={card.alt || card.title || 'Girls flag football camera angle example'}
                     width={800}
                     height={450}
                     loading="lazy"

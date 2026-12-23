@@ -143,7 +143,7 @@ export const EventCard = ({
                   <div className="w-14 h-14 rounded-2xl bg-white border border-white/20 p-1.5 shadow-md flex items-center justify-center overflow-hidden">
                     <img
                       src={visual.logoUrl}
-                      alt={`${event.host || event.title} logo`}
+                      alt={`${event.host || event.title || 'Event'} logo`}
                       loading="lazy"
                       onError={() => setImageFailed(true)}
                       className="w-full h-full object-contain"
@@ -225,7 +225,8 @@ export const EventCard = ({
                 {isOfficial && (
                   <img
                     src="/images/brand/rl-monogram-dark.webp"
-                    alt="RushLine"
+                    alt=""
+                    aria-hidden="true"
                     width={40}
                     height={40}
                     loading="lazy"
