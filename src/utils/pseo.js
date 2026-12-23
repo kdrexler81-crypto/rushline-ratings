@@ -155,6 +155,265 @@ export function getEventSlug(event = {}) {
   return datePart ? `${base}-${datePart}` : base;
 }
 
+export const DEFAULT_EVENT_IMAGE_URL = `${SITE_URL}/images/brand/og-image.webp`;
+
+export const AGGREGATOR_BLOCKLIST_DOMAINS = [
+  'fieldlevel.com',
+  'ncsasports.org',
+  'sportsrecruits.com',
+  'berecruited.com',
+  'captainu.com',
+  'news.google.com',
+];
+
+const MONTH_NAME_TO_NUM = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+function isValidCalendarDate(year, month, day) {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+function pad2(num) {
+  return String(num).padStart(2, '0');
+}
+
+/**
+ * Validates that a string is strictly an ISO-8601 calendar date (YYYY-MM-DD)
+ * or full ISO-8601 timestamp with timezone (YYYY-MM-DDTHH:MM(:SS(.sss)?)?(Z|[+-]HH:MM)).
+ */
+export function isStrictIso8601Date(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+
+  const dateOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    return isValidCalendarDate(Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3]));
+  }
+
+  const dateTime = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/
+  );
+  if (!dateTime) return false;
+
+  const year = Number(dateTime[1]);
+  const month = Number(dateTime[2]);
+  const day = Number(dateTime[3]);
+  const hour = Number(dateTime[4]);
+  const minute = Number(dateTime[5]);
+  const second = dateTime[6] !== undefined ? Number(dateTime[6]) : 0;
+  if (!isValidCalendarDate(year, month, day)) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+
+  if (dateTime[7] !== 'Z') {
+    const offH = Number(dateTime[9]);
+    const offM = Number(dateTime[10]);
+    if (offH > 23 || offM > 59) return false;
+  }
+
+  return !Number.isNaN(Date.parse(trimmed));
+}
+
+/**
+ * Normalizes an event date (ISO string, YYYY/MM/DD, MM/DD/YYYY, "Month D, YYYY", Date,
+ * epoch ms, or Firestore Timestamp) into a strict ISO-8601 date or timestamp.
+ * Returns null if missing, ambiguous, or unparseable (fail-closed).
+ */
+export function normalizeIsoEventDate(rawValue) {
+  if (rawValue === null || rawValue === undefined) return null;
+
+  if (rawValue instanceof Date) {
+    return Number.isNaN(rawValue.getTime()) ? null : rawValue.toISOString().slice(0, 10);
+  }
+
+  if (typeof rawValue === 'number') {
+    if (!Number.isFinite(rawValue) || rawValue < 946684800000) return null; // >= 2000-01-01 epoch ms
+    const dt = new Date(rawValue);
+    return Number.isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
+  }
+
+  if (typeof rawValue === 'object') {
+    if (typeof rawValue.toDate === 'function') {
+      return normalizeIsoEventDate(rawValue.toDate());
+    }
+    const sec =
+      typeof rawValue.seconds === 'number'
+        ? rawValue.seconds
+        : typeof rawValue._seconds === 'number'
+        ? rawValue._seconds
+        : null;
+    if (sec !== null && Number.isFinite(sec)) {
+      const dt = new Date(sec * 1000);
+      return Number.isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
+    }
+    return null;
+  }
+
+  if (typeof rawValue !== 'string') return null;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+
+  if (isStrictIso8601Date(trimmed)) {
+    return trimmed;
+  }
+
+  // YYYY-M-D or YYYY/M/D
+  const ymd = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (ymd) {
+    const y = Number(ymd[1]);
+    const m = Number(ymd[2]);
+    const d = Number(ymd[3]);
+    return isValidCalendarDate(y, m, d) ? `${y}-${pad2(m)}-${pad2(d)}` : null;
+  }
+
+  // M/D/YYYY
+  const mdy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (mdy) {
+    const m = Number(mdy[1]);
+    const d = Number(mdy[2]);
+    const y = Number(mdy[3]);
+    return isValidCalendarDate(y, m, d) ? `${y}-${pad2(m)}-${pad2(d)}` : null;
+  }
+
+  // "Month D, YYYY" (e.g. "March 20, 2027" or "Apr 18 2027")
+  const named = trimmed.match(
+    /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/
+  );
+  if (named) {
+    const m = MONTH_NAME_TO_NUM[named[1].toLowerCase()];
+    const d = Number(named[2]);
+    const y = Number(named[3]);
+    return m && isValidCalendarDate(y, m, d) ? `${y}-${pad2(m)}-${pad2(d)}` : null;
+  }
+
+  return null;
+}
+
+export function isAggregatorRegistrationUrl(rawUrl) {
+  const safe = safeHttpUrl(rawUrl);
+  if (!safe) return false;
+  try {
+    const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, '');
+    return AGGREGATOR_BLOCKLIST_DOMAINS.some(
+      (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getPrimaryEventRegistrationUrl(event = {}) {
+  const safe = safeHttpUrl(event?.registrationUrl);
+  if (!safe) return null;
+  if (isAggregatorRegistrationUrl(safe)) return null;
+  return safe;
+}
+
+/**
+ * Resolves an absolute HTTPS image URL for SportsEvent JSON-LD from Tier-1/Tier-2
+ * event media, falling back to the default RushLine .webp brand image.
+ */
+export function resolveEventSchemaImage(event = {}) {
+  const candidates = [
+    event?.bannerUrl,
+    event?.uploadedBannerUrl,
+    event?.logoUrl,
+    event?.uploadedLogoUrl,
+    event?.ogImageUrl,
+  ];
+
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+      const resolved = safeHttpUrl(`${SITE_URL}${trimmed}`);
+      if (resolved && resolved.startsWith('https://')) return resolved;
+      continue;
+    }
+
+    const safe = safeHttpUrl(trimmed);
+    if (safe && safe.startsWith('https://')) {
+      return safe;
+    }
+  }
+
+  return DEFAULT_EVENT_IMAGE_URL;
+}
+
+/**
+ * Extracts a numeric USD price from an event fee/cost value without fabricating unknown prices.
+ * Returns 0 for explicit "Free" events, a finite number for unambiguous prices (e.g. "$95",
+ * "$61.21", "$495/team"), or null when unknown, ambiguous, or a range (e.g. "See Link", "$75-$125").
+ */
+export function parseEventPrice(rawCost) {
+  if (typeof rawCost === 'number') {
+    return Number.isFinite(rawCost) && rawCost >= 0 ? rawCost : null;
+  }
+  if (typeof rawCost !== 'string') return null;
+
+  const trimmed = rawCost.trim();
+  if (!trimmed) return null;
+
+  if (/^free\b/i.test(trimmed)) return 0;
+
+  // Reject price ranges like "$75-$125" or "$75 to $125" rather than guessing
+  if (/\$?\d+(?:,\d{3})*(?:\.\d{1,2})?\s*(?:-|–|—|\bto\b)\s*\$?\d+/i.test(trimmed)) {
+    return null;
+  }
+
+  const match = trimmed.match(
+    /^\$?\s*(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{1,2}))?(?:\s*(?:\/|\bper\b)\s*[a-z0-9\s.-]+)?$/i
+  );
+  if (!match) return null;
+
+  const num = Number(`${match[1].replace(/,/g, '')}${match[2] ? `.${match[2]}` : ''}`);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
 export function getTodayIsoDate() {
   return new Date().toISOString().split('T')[0];
 }
@@ -162,9 +421,11 @@ export function getTodayIsoDate() {
 export function isEventExpired(event = {}, todayStr = getTodayIsoDate()) {
   if (!event) return false;
   if (String(event.status || '').trim().toLowerCase() === 'archived') return true;
-  const end = String(event.endDate || event.date || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return false;
-  return end < todayStr;
+  const end =
+    normalizeIsoEventDate(event.endDate) ||
+    normalizeIsoEventDate(event.startDate || event.date);
+  if (!end) return false;
+  return end.slice(0, 10) < todayStr;
 }
 
 export function getOfficialCollegeLink(college = {}) {
@@ -321,47 +582,67 @@ export function buildItemListJsonLd({ name, urlPath, description, items = [] }) 
 }
 
 /**
- * Schema.org SportsEvent JSON-LD strictly for ACTIVE events (stripped completely when expired).
+ * Schema.org SportsEvent JSON-LD strictly for ACTIVE events with a valid ISO-8601 startDate.
+ * Fail-closed: returns null when expired OR when startDate is missing/unparseable.
  */
 export function buildSportsEventJsonLd(event, slug) {
   if (!event || isEventExpired(event)) return null;
+
+  const startDate = normalizeIsoEventDate(event.startDate || event.date);
+  if (!startDate) return null;
+
+  const normalizedEnd = normalizeIsoEventDate(event.endDate);
+  const endDate =
+    normalizedEnd && normalizedEnd.slice(0, 10) >= startDate.slice(0, 10)
+      ? normalizedEnd
+      : startDate;
+
   const eventUrl = `${SITE_URL}/events/${slug || getEventSlug(event)}`;
-  const startDate = String(event.date || '').trim();
-  const endDate = String(event.endDate || event.date || '').trim();
-  const regUrl = safeHttpUrl(event.registrationUrl);
+  const image = resolveEventSchemaImage(event);
+  const primaryRegUrl = getPrimaryEventRegistrationUrl(event);
+  const numericPrice = parseEventPrice(event.price ?? event.cost);
+  const hostName = String(event.host || '').trim();
+  const organizerName = String(event.organizer || '').trim();
+  const performerName = hostName || organizerName || BRAND_NAME;
 
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'SportsEvent',
-    name: event.title || 'Girls Flag Football Event',
+    name: String(event.title || '').trim() || 'Girls Flag Football Event',
     sport: 'Girls Flag Football',
     url: eventUrl,
+    startDate,
+    endDate,
+    image,
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     eventStatus: 'https://schema.org/EventScheduled',
     location: {
       '@type': 'Place',
-      name: event.host || `${event.city || 'Regional'} Venue`,
+      name: hostName || `${String(event.city || '').trim() || 'Regional'} Venue`,
       address: {
         '@type': 'PostalAddress',
-        addressLocality: event.city || '',
-        addressRegion: event.state || '',
+        addressLocality: String(event.city || '').trim(),
+        addressRegion: String(event.state || '').trim(),
         addressCountry: 'US',
       },
     },
     organizer: {
       '@type': 'Organization',
-      name: event.host || BRAND_NAME,
-      url: regUrl || SITE_URL,
+      name: organizerName || hostName || BRAND_NAME,
+      url: primaryRegUrl || SITE_URL,
+    },
+    performer: {
+      '@type': 'Organization',
+      name: performerName,
     },
   };
 
-  if (startDate) schema.startDate = startDate;
-  if (endDate) schema.endDate = endDate;
-  if (regUrl) {
+  if (primaryRegUrl) {
     schema.offers = {
       '@type': 'Offer',
-      url: regUrl,
+      url: primaryRegUrl,
       availability: 'https://schema.org/InStock',
+      ...(numericPrice !== null ? { price: numericPrice, priceCurrency: 'USD' } : {}),
     };
   }
 

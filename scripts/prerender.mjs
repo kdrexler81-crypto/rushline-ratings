@@ -21,6 +21,7 @@ import {
   getOfficialCollegeLink,
   getTodayIsoDate,
   isEventExpired,
+  isStrictIso8601Date,
   formatLastUpdatedDate,
 } from '../src/utils/pseo.js';
 import { normalizeEventRecord } from '../src/utils/eventsHub.js';
@@ -218,8 +219,10 @@ function sanitizeEventForPublic(raw = {}) {
     title: normalized.title || '',
     categorySlug: normalized.categorySlug || 'college_id_camp',
     host: normalized.host || '',
+    organizer: normalized.organizer || '',
     collegeId: normalized.collegeId || '',
     date: normalized.date || '',
+    startDate: normalized.startDate || '',
     endDate: normalized.endDate || normalized.date || '',
     city: normalized.city || '',
     state: normalized.state || '',
@@ -227,12 +230,13 @@ function sanitizeEventForPublic(raw = {}) {
     division: normalized.division || '',
     grades: normalized.grades || '',
     cost: normalized.cost || '',
+    price: normalized.price ?? null,
     registrationUrl: normalized.registrationUrl || '',
     status: normalized.status || 'active',
     isRushLineVerified: Boolean(normalized.isRushLineVerified),
     isDnaFeatured: Boolean(normalized.isDnaFeatured),
-    bannerUrl: normalized.bannerUrl || '',
-    logoUrl: normalized.logoUrl || '',
+    bannerUrl: normalized.bannerUrl || normalized.uploadedBannerUrl || '',
+    logoUrl: normalized.logoUrl || normalized.uploadedLogoUrl || '',
     ogImageUrl: normalized.ogImageUrl || '',
     lastUpdated: formatLastUpdatedDate(normalized.lastUpdated || normalized.updatedAt),
   };
@@ -622,7 +626,10 @@ async function run() {
     );
 
     const allRenderRoutes = Array.from(new Set([...indexableRoutes, ...expiredEventRoutes]));
+    const activeEventRouteSet = new Set(activeEventRoutes);
     const expiredRouteSet = new Set(expiredEventRoutes);
+    let sportsEventJsonLdCount = 0;
+    let sportsEventJsonLdSkippedCount = 0;
 
     const renderOptions = {
       collegeCount,
@@ -660,6 +667,38 @@ async function run() {
         }
         if (pageHtml.includes('"@type":"SportsEvent"')) {
           throw new Error(`Expired event route ${route} leaked SportsEvent JSON-LD.`);
+        }
+      }
+
+      const jsonLdNodes = seo?.jsonLd
+        ? Array.isArray(seo.jsonLd['@graph'])
+          ? seo.jsonLd['@graph']
+          : [seo.jsonLd]
+        : [];
+      const sportsEventNodes = jsonLdNodes.filter(
+        (node) =>
+          node &&
+          (node['@type'] === 'SportsEvent' ||
+            (Array.isArray(node['@type']) && node['@type'].includes('SportsEvent')))
+      );
+      for (const node of sportsEventNodes) {
+        if (!isStrictIso8601Date(node.startDate) || !isStrictIso8601Date(node.endDate)) {
+          throw new Error(
+            `Route ${route} emitted SportsEvent JSON-LD with invalid startDate/endDate (${node.startDate} / ${node.endDate}).`
+          );
+        }
+        if (typeof node.image !== 'string' || !node.image.startsWith('https://')) {
+          throw new Error(`Route ${route} emitted SportsEvent JSON-LD without valid HTTPS image.`);
+        }
+        if (!node.performer?.name) {
+          throw new Error(`Route ${route} emitted SportsEvent JSON-LD without performer.`);
+        }
+      }
+      if (activeEventRouteSet.has(route)) {
+        if (sportsEventNodes.length > 0) {
+          sportsEventJsonLdCount += 1;
+        } else {
+          sportsEventJsonLdSkippedCount += 1;
         }
       }
 
@@ -707,6 +746,9 @@ async function run() {
 
     console.log(
       `[prerender] Pre-rendered ${allRenderRoutes.length} routes (${indexableRoutes.length} indexed in sitemap.xml, ${expiredEventRoutes.length} expired noindex) | colleges=${colleges.length} (collegeCount=${collegeCount}, source=${countRes.source}) | states=${stateSanctioning.length} | conferences=${conferences.length} | events=${eventsForRender.length}`
+    );
+    console.log(
+      `[prerender] Valid SportsEvent JSON-LD emitted on ${sportsEventJsonLdCount}/${activeEventRoutes.length} active /events/[slug] pages (${sportsEventJsonLdSkippedCount} skipped without valid startDate, ${expiredEventRoutes.length} expired omitted)`
     );
     console.log(
       '[prerender] Generated public/sitemap.xml, public/llms.txt, public/data/sanctioning.json, public/data/colleges-summary.json, public/data/methodology.json'

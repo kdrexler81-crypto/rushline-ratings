@@ -176,27 +176,12 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
       ogImage: DEFAULT_OG_IMAGE,
       jsonLd: {
         '@context': 'https://schema.org',
-        '@type': 'SportsEvent',
+        '@type': 'CollectionPage',
         name: 'RushLine Ratings Verified Girls Flag Football Combines & College Prospect Days',
-        sport: 'Girls Flag Football',
         url: `${CANONICAL_ORIGIN}/events`,
-        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-        eventStatus: 'https://schema.org/EventScheduled',
         description:
           'Official laser-timed RushLine verification combines, college ID camps, and prospect days for high school and middle school girls flag football athletes.',
-        location: {
-          '@type': 'Place',
-          name: 'National Combine & College Campus Venues',
-          address: {
-            '@type': 'PostalAddress',
-            addressCountry: 'US',
-          },
-        },
-        organizer: {
-          '@type': 'Organization',
-          name: 'RushLine Ratings (Powered by DNA Athletics)',
-          url: `${CANONICAL_ORIGIN}/`,
-        },
+        isPartOf: { '@id': `${CANONICAL_ORIGIN}/#website` },
       },
     },
     '/for-athletes': {
@@ -444,7 +429,7 @@ export function getDynamicSeoForPath(
         url: `/events/${getEventSlug(ev)}`,
       })),
     });
-    const { '@context': _ctx1, ...sportsEventNode } = base.jsonLd || {};
+    const { '@context': _ctx1, ...collectionPageNode } = base.jsonLd || {};
     const { '@context': _ctx2, ...itemListNode } = itemList;
     void _ctx1;
     void _ctx2;
@@ -452,7 +437,7 @@ export function getDynamicSeoForPath(
       ...base,
       jsonLd: {
         '@context': 'https://schema.org',
-        '@graph': [sportsEventNode, itemListNode],
+        '@graph': [collectionPageNode, itemListNode],
       },
     };
   }

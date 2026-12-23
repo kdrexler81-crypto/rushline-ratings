@@ -170,7 +170,7 @@ export const CampCalendar = () => {
         url: `/events/${getEventSlug(ev)}`,
       })),
     });
-    const { '@context': _c1, ...sportsEventNode } = base.jsonLd || {};
+    const { '@context': _c1, ...collectionPageNode } = base.jsonLd || {};
     const { '@context': _c2, ...itemListNode } = itemList;
     void _c1;
     void _c2;
@@ -178,7 +178,7 @@ export const CampCalendar = () => {
       ...base,
       jsonLd: {
         '@context': 'https://schema.org',
-        '@graph': [sportsEventNode, itemListNode],
+        '@graph': [collectionPageNode, itemListNode],
       },
     };
   }, [upcomingEvents]);

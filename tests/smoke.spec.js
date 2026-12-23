@@ -1443,7 +1443,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     // 4. Verify JSON-LD structured data on /, /events, and /guides/film-guide
     for (const check of [
       { route: '/', expectedTypes: ['Organization', 'WebSite'] },
-      { route: '/events', expectedTypes: ['SportsEvent'] },
+      { route: '/events', expectedTypes: ['CollectionPage', 'ItemList'] },
       { route: '/guides/film-guide', expectedTypes: ['Article', 'FAQPage'] },
     ]) {
       await page.goto(check.route, { waitUntil: 'domcontentloaded' });
@@ -2376,6 +2376,191 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     expect(
       distMissingAlt,
       `Pre-rendered dist HTML contains <img> tags missing alt=: ${distMissingAlt.slice(0, 10).join(' | ')}`
+    ).toEqual([]);
+  });
+
+  test('SEO Structured Data Gate: all pre-rendered SportsEvent JSON-LD blocks in dist/**/*.html have valid ISO-8601 startDate, endDate, image, performer, and clean offers', async () => {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const htmlFiles = [];
+    const walkDist = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkDist(fullPath);
+        else if (entry.name.endsWith('.html')) htmlFiles.push(fullPath);
+      }
+    };
+    walkDist(distDir);
+    expect(htmlFiles.length).toBeGreaterThan(10);
+
+    const aggregatorBlocklist = [
+      'fieldlevel.com',
+      'ncsasports.org',
+      'sportsrecruits.com',
+      'berecruited.com',
+      'captainu.com',
+      'news.google.com',
+    ];
+
+    const isValidCalendarDate = (y, m, d) => {
+      if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d;
+    };
+
+    const isStrictIso8601 = (val) => {
+      if (typeof val !== 'string') return false;
+      const trimmed = val.trim();
+      const dateOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (dateOnly) {
+        return isValidCalendarDate(Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3]));
+      }
+      const dateTime = trimmed.match(
+        /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/
+      );
+      if (!dateTime) return false;
+      const validCal = isValidCalendarDate(
+        Number(dateTime[1]),
+        Number(dateTime[2]),
+        Number(dateTime[3])
+      );
+      const hh = Number(dateTime[4]);
+      const mm = Number(dateTime[5]);
+      const ss = dateTime[6] !== undefined ? Number(dateTime[6]) : 0;
+      if (!validCal || hh > 23 || mm > 59 || ss > 59) return false;
+      if (dateTime[7] !== 'Z' && (Number(dateTime[9]) > 23 || Number(dateTime[10]) > 59)) {
+        return false;
+      }
+      return !Number.isNaN(Date.parse(trimmed));
+    };
+
+    const extractSportsEvents = (node, out = []) => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) {
+        for (const item of node) extractSportsEvents(item, out);
+        return out;
+      }
+      const nodeType = node['@type'];
+      if (nodeType === 'SportsEvent' || (Array.isArray(nodeType) && nodeType.includes('SportsEvent'))) {
+        out.push(node);
+      }
+      if (Array.isArray(node['@graph'])) {
+        for (const child of node['@graph']) extractSportsEvents(child, out);
+      }
+      return out;
+    };
+
+    const scriptRegex = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+    let totalSportsEventBlocks = 0;
+    const violations = [];
+
+    for (const file of htmlFiles) {
+      const rel = path.relative(distDir, file).replace(/\\/g, '/');
+      const html = fs.readFileSync(file, 'utf8');
+      const isNoindex = /<meta\s+name="robots"\s+content="noindex"/i.test(html);
+
+      let match;
+      while ((match = scriptRegex.exec(html)) !== null) {
+        let parsed;
+        try {
+          parsed = JSON.parse(match[1]);
+        } catch (err) {
+          violations.push(`${rel}: invalid JSON-LD (${err.message})`);
+          continue;
+        }
+
+        const sportsEvents = extractSportsEvents(parsed);
+        for (const ev of sportsEvents) {
+          totalSportsEventBlocks += 1;
+
+          if (rel === 'events/index.html') {
+            violations.push(`${rel}: /events directory hub must not emit SportsEvent JSON-LD`);
+          }
+          if (isNoindex) {
+            violations.push(`${rel}: noindex/expired page leaked SportsEvent JSON-LD`);
+          }
+
+          // Critical: valid strict ISO-8601 startDate
+          if (!isStrictIso8601(ev.startDate)) {
+            violations.push(`${rel}: missing or invalid ISO-8601 startDate (${JSON.stringify(ev.startDate)})`);
+          }
+
+          // Recommended: valid strict ISO-8601 endDate >= startDate
+          if (!isStrictIso8601(ev.endDate)) {
+            violations.push(`${rel}: missing or invalid ISO-8601 endDate (${JSON.stringify(ev.endDate)})`);
+          } else if (
+            isStrictIso8601(ev.startDate) &&
+            ev.endDate.slice(0, 10) < ev.startDate.slice(0, 10)
+          ) {
+            violations.push(`${rel}: endDate (${ev.endDate}) precedes startDate (${ev.startDate})`);
+          }
+
+          // Recommended: absolute HTTPS image URL
+          const images = Array.isArray(ev.image) ? ev.image : [ev.image];
+          const validHttpsImages = images.filter((img) => {
+            if (typeof img !== 'string' || !img.startsWith('https://')) return false;
+            try {
+              return new URL(img).protocol === 'https:';
+            } catch {
+              return false;
+            }
+          });
+          if (validHttpsImages.length === 0) {
+            violations.push(`${rel}: missing or non-HTTPS image (${JSON.stringify(ev.image)})`);
+          }
+
+          // Recommended: performer Organization with non-empty name
+          if (
+            !ev.performer ||
+            ev.performer['@type'] !== 'Organization' ||
+            typeof ev.performer.name !== 'string' ||
+            !ev.performer.name.trim()
+          ) {
+            violations.push(`${rel}: missing or invalid performer (${JSON.stringify(ev.performer)})`);
+          }
+
+          // Optional offers (only when primary non-aggregator registration URL exists)
+          if (ev.offers !== undefined) {
+            if (!ev.offers || ev.offers['@type'] !== 'Offer') {
+              violations.push(`${rel}: invalid offers @type (${JSON.stringify(ev.offers)})`);
+            } else {
+              if (ev.offers.availability !== 'https://schema.org/InStock') {
+                violations.push(`${rel}: unexpected offers.availability (${JSON.stringify(ev.offers.availability)})`);
+              }
+              try {
+                const offerParsed = new URL(ev.offers.url);
+                if (offerParsed.protocol !== 'https:' && offerParsed.protocol !== 'http:') {
+                  violations.push(`${rel}: non-HTTP offers.url (${ev.offers.url})`);
+                }
+                const host = offerParsed.hostname.toLowerCase().replace(/^www\./, '');
+                if (aggregatorBlocklist.some((b) => host === b || host.endsWith(`.${b}`))) {
+                  violations.push(`${rel}: offers.url uses blocked aggregator domain (${ev.offers.url})`);
+                }
+              } catch {
+                violations.push(`${rel}: invalid offers.url (${JSON.stringify(ev.offers.url)})`);
+              }
+              if (ev.offers.price !== undefined) {
+                if (typeof ev.offers.price !== 'number' || !Number.isFinite(ev.offers.price) || ev.offers.price < 0) {
+                  violations.push(`${rel}: invalid numeric offers.price (${JSON.stringify(ev.offers.price)})`);
+                }
+                if (ev.offers.priceCurrency !== 'USD') {
+                  violations.push(`${rel}: missing USD offers.priceCurrency when price is set`);
+                }
+              } else if (ev.offers.priceCurrency !== undefined) {
+                violations.push(`${rel}: offers.priceCurrency emitted without numeric price`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(
+      totalSportsEventBlocks,
+      'Expected at least 1 pre-rendered /events/[slug] page with valid SportsEvent JSON-LD in dist/'
+    ).toBeGreaterThan(0);
+    expect(
+      violations,
+      `SportsEvent JSON-LD schema gate violations:\n${violations.slice(0, 15).join('\n')}`
     ).toEqual([]);
   });
 });
