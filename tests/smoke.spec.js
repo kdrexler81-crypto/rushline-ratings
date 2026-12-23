@@ -2197,6 +2197,110 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       expect(filteredBySearchCount).toBeLessThan(totalVisible);
       await searchInput.fill('');
 
+      // Tiered cascading (Division + State) -> Conference filter & stale-selection auto-reset
+      const divSelect = page.getByTestId('college-division-filter');
+      const stateSelect = page.getByTestId('college-state-filter');
+      await expect(divSelect).toBeVisible();
+      await expect(stateSelect).toBeVisible();
+
+      const getRenderedCardConferences = async () => {
+        const labels = await page.locator('[data-testid="college-card-conference"]').allInnerTexts();
+        return [...new Set(labels.map((s) => s.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      };
+
+      // 2a. Selecting Division alone narrows Conference options strictly to matching schools
+      await divSelect.selectOption('NCAA DI');
+      const d1ConfOptions = await confSelect.locator('option').allInnerTexts();
+      expect(d1ConfOptions[0]).toBe('All Conferences');
+      const d1Confs = d1ConfOptions.slice(1);
+      expect(d1Confs.length).toBeGreaterThan(0);
+      expect(d1Confs.length).toBeLessThan(nonAllConfs.length);
+      expect(d1Confs).toEqual([...d1Confs].sort((a, b) => a.localeCompare(b)));
+      expect(d1Confs).toEqual(await getRenderedCardConferences());
+
+      // Pick a D1-specific conference (e.g. MEAC or Big South) that is not in NAIA
+      const d1SpecificConf =
+        d1Confs.find((c) => /^(MEAC|Big South|ECAC)$/i.test(c)) ||
+        d1Confs.find((c) => !/^Independent$/i.test(c)) ||
+        d1Confs[0];
+      await confSelect.selectOption(d1SpecificConf);
+      await expect(confSelect).toHaveValue(d1SpecificConf);
+      expect(await collegeCards.count()).toBeGreaterThan(0);
+
+      // Switching Division to NAIA must auto-reset the incompatible D1 conference back to "All"
+      await divSelect.selectOption('NAIA');
+      await expect(confSelect).toHaveValue('All');
+      const naiaConfOptions = await confSelect.locator('option').allInnerTexts();
+      expect(naiaConfOptions[0]).toBe('All Conferences');
+      expect(naiaConfOptions.slice(1)).not.toContain(d1SpecificConf);
+      expect(await collegeCards.count()).toBeGreaterThan(0);
+
+      // 2b. Selecting State alone narrows Conference options strictly to matching schools
+      await divSelect.selectOption('All');
+      await stateSelect.selectOption('NC');
+      const ncConfOptions = await confSelect.locator('option').allInnerTexts();
+      expect(ncConfOptions[0]).toBe('All Conferences');
+      const ncConfs = ncConfOptions.slice(1);
+      expect(ncConfs.length).toBeGreaterThan(0);
+      expect(ncConfs.length).toBeLessThan(nonAllConfs.length);
+      expect(ncConfs).toEqual([...ncConfs].sort((a, b) => a.localeCompare(b)));
+      expect(ncConfs).toEqual(await getRenderedCardConferences());
+
+      // 2c. Combining Division + State further narrows Conference options strictly to matching schools
+      await divSelect.selectOption('NCAA DI');
+      const d1NcConfOptions = await confSelect.locator('option').allInnerTexts();
+      expect(d1NcConfOptions[0]).toBe('All Conferences');
+      const d1NcConfs = d1NcConfOptions.slice(1);
+      expect(d1NcConfs.length).toBeGreaterThan(0);
+      expect(d1NcConfs.length).toBeLessThan(d1Confs.length);
+      expect(d1NcConfs.length).toBeLessThan(ncConfs.length);
+      expect(d1NcConfs).toEqual([...d1NcConfs].sort((a, b) => a.localeCompare(b)));
+      expect(d1NcConfs).toEqual(await getRenderedCardConferences());
+
+      // Pick a conference in (NCAA DI + NC), then switch State to CA -> stale selection must auto-reset to "All"
+      const d1NcConf = d1NcConfs.find((c) => /^(MEAC|Big South)$/i.test(c)) || d1NcConfs[0];
+      await confSelect.selectOption(d1NcConf);
+      await expect(confSelect).toHaveValue(d1NcConf);
+      expect(await collegeCards.count()).toBeGreaterThan(0);
+
+      await stateSelect.selectOption('CA');
+      await expect(confSelect).toHaveValue('All');
+      const d1CaConfOptions = await confSelect.locator('option').allInnerTexts();
+      expect(d1CaConfOptions[0]).toBe('All Conferences');
+      expect(d1CaConfOptions.slice(1)).not.toContain(d1NcConf);
+      expect(d1CaConfOptions.slice(1)).toEqual(await getRenderedCardConferences());
+
+      // 2d. Switching State alone with Division = "All" also resets an incompatible Conference selection
+      await divSelect.selectOption('All');
+      await stateSelect.selectOption('PA');
+      const paConfs = (await confSelect.locator('option').allInnerTexts()).slice(1);
+      const paSpecificConf =
+        paConfs.find((c) => /^(ECAC|Middle Atlantic|Central Atlantic|Atlantic East)$/i.test(c)) ||
+        paConfs.find((c) => !/^(Independent|Club)$/i.test(c)) ||
+        paConfs[0];
+      await confSelect.selectOption(paSpecificConf);
+      await expect(confSelect).toHaveValue(paSpecificConf);
+
+      await stateSelect.selectOption('CA');
+      await expect(confSelect).toHaveValue('All');
+      const caConfs = (await confSelect.locator('option').allInnerTexts()).slice(1);
+      expect(caConfs).not.toContain(paSpecificConf);
+      expect(caConfs).toEqual(await getRenderedCardConferences());
+
+      // 2e. Division + State combo with 0 conferences shows only "All Conferences" (disabled, zero crash)
+      await divSelect.selectOption('3C2A');
+      await stateSelect.selectOption('NY');
+      await expect(confSelect).toHaveValue('All');
+      await expect(confSelect).toBeDisabled();
+      expect(await confSelect.locator('option').allInnerTexts()).toEqual(['All Conferences']);
+      await expect(page.getByText(/No Programs Match Your Filters/i)).toBeVisible();
+
+      // Reset Division & State back to All restores full enabled conference list
+      await divSelect.selectOption('All');
+      await stateSelect.selectOption('All');
+      await expect(confSelect).toBeEnabled();
+      expect((await confSelect.locator('option').allInnerTexts()).length).toBe(confOptions.length);
+
       const collegesOverflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,

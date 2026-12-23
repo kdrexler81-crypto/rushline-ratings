@@ -9,3 +9,6 @@ Disallow: /account
 Disallow: /api/
 
 Sitemap: https://www.rushlineratings.com/sitemap.xml
+
+
+IndexNow API Key: 18a9e081fb274cbaa55f0dd95ce6fda0

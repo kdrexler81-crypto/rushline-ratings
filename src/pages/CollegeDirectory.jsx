@@ -1,5 +1,5 @@
 // src/pages/CollegeDirectory.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Search, MapPin, GraduationCap, Lock, Mail, User, Phone, ClipboardList,
@@ -34,6 +34,26 @@ const ensureHttps = (url = '') => {
   const clean = String(url || '').trim();
   if (!clean) return '';
   return /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
+};
+
+const matchesCollegeDivision = (college, divisionValue) => {
+  if (!divisionValue || divisionValue === 'All') return true;
+  return new RegExp(`\\b${divisionValue}\\b`, 'i').test(college?.division || '');
+};
+
+const matchesCollegeState = (college, stateValue) => {
+  if (!stateValue || stateValue === 'All') return true;
+  return (college?.state || '').trim().toUpperCase() === stateValue.trim().toUpperCase();
+};
+
+const getScopedConferences = (colleges, divisionValue, stateValue) => {
+  const conferences = new Set(
+    (colleges || [])
+      .filter((c) => matchesCollegeDivision(c, divisionValue) && matchesCollegeState(c, stateValue))
+      .map((c) => String(c.conference || '').trim())
+      .filter(Boolean)
+  );
+  return ['All', ...Array.from(conferences).sort((a, b) => a.localeCompare(b))];
 };
 
 export const CollegeDirectory = ({ onBack }) => {
@@ -156,12 +176,41 @@ export const CollegeDirectory = ({ onBack }) => {
     return ['All', ...Array.from(states).sort()];
   }, [COLLEGES_DB]);
 
-  const availableConferences = useMemo(() => {
-    const conferences = new Set(
-      COLLEGES_DB.map((c) => String(c.conference || '').trim()).filter(Boolean)
+  const availableConferences = useMemo(
+    () => getScopedConferences(COLLEGES_DB, selectedDivision, selectedState),
+    [COLLEGES_DB, selectedDivision, selectedState]
+  );
+
+  const syncConferenceToScope = (nextDivision, nextState) => {
+    if (selectedConference === 'All') return;
+    const nextScopedConfs = getScopedConferences(COLLEGES_DB, nextDivision, nextState);
+    const stillValid = nextScopedConfs.some(
+      (conf) => conf !== 'All' && conf.toLowerCase() === selectedConference.toLowerCase()
     );
-    return ['All', ...Array.from(conferences).sort((a, b) => a.localeCompare(b))];
-  }, [COLLEGES_DB]);
+    if (!stillValid) {
+      setSelectedConference('All');
+    }
+  };
+
+  const handleDivisionChange = (nextDivision) => {
+    setSelectedDivision(nextDivision);
+    syncConferenceToScope(nextDivision, selectedState);
+  };
+
+  const handleStateChange = (nextState) => {
+    setSelectedState(nextState);
+    syncConferenceToScope(selectedDivision, nextState);
+  };
+
+  useEffect(() => {
+    if (selectedConference === 'All') return;
+    const stillAvailable = availableConferences.some(
+      (conf) => conf !== 'All' && conf.toLowerCase() === selectedConference.toLowerCase()
+    );
+    if (!stillAvailable) {
+      setSelectedConference('All');
+    }
+  }, [availableConferences, selectedConference]);
 
   const filteredColleges = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -179,17 +228,13 @@ export const CollegeDirectory = ({ onBack }) => {
         confSlug.includes(term) ||
         needsText.includes(term);
 
-      const matchesDiv =
-        selectedDivision === 'All' ||
-        new RegExp(`\\b${selectedDivision}\\b`, 'i').test(c.division || '');
+      const matchesDiv = matchesCollegeDivision(c, selectedDivision);
 
       const matchesConference =
         selectedConference === 'All' ||
         confValue.toLowerCase() === selectedConference.toLowerCase();
 
-      const matchesState =
-        selectedState === 'All' ||
-        (c.state || '').trim().toUpperCase() === selectedState;
+      const matchesState = matchesCollegeState(c, selectedState);
 
       const matchesTarget = !showTargetsOnly || isTargetSchool(c.name);
       const matchesQuestionnaire =
@@ -278,7 +323,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 aria-label="Filter by division"
                 data-testid="college-division-filter"
                 value={selectedDivision}
-                onChange={(e) => setSelectedDivision(e.target.value)}
+                onChange={(e) => handleDivisionChange(e.target.value)}
                 className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {DIVISIONS.map((div) => (
@@ -292,8 +337,9 @@ export const CollegeDirectory = ({ onBack }) => {
                 aria-label="Filter by conference"
                 data-testid="college-conference-filter"
                 value={selectedConference}
+                disabled={availableConferences.length <= 1}
                 onChange={(e) => setSelectedConference(e.target.value)}
-                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {availableConferences.map((conf) => (
                   <option key={conf} value={conf}>
@@ -308,7 +354,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 aria-label="Filter by state"
                 data-testid="college-state-filter"
                 value={selectedState}
-                onChange={(e) => setSelectedState(e.target.value)}
+                onChange={(e) => handleStateChange(e.target.value)}
                 className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {availableStates.map((st) => (
