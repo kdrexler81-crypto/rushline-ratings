@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "indexnow:submit": "node scripts/submit-indexnow.mjs",
     "test:rules": "npx firebase emulators:exec --only firestore,storage --project demo-dna-test \"npx vitest run tests/rules.test.js tests/storage.rules.test.js\"",
     "test:accounts": "npx firebase emulators:exec --only auth,firestore,functions --project demo-dna-test \"npx vitest run tests/rules.test.js && npx playwright test -c playwright.accounts.config.js\""
   },

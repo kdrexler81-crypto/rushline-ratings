@@ -19,7 +19,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|18a9e081fb274cbaa55f0dd95ce6fda0\\.txt$).*)",
       "destination": "/index.html"
     }
   ],
