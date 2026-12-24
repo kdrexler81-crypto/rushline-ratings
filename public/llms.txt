@@ -13,14 +13,14 @@ Canonical URL: https://www.rushlineratings.com/
 - Interactive 50-State Tracker: https://www.rushlineratings.com/high-school-flag-football-sanctioning-tracker
 
 ## College Women's Flag Football Directory
-- Live Tracked Programs: 381+ college programs (scaling toward 439 programs across NCAA DI-DIII, NAIA, NJCAA, 3C2A, USCAA, and Club divisions).
-- NCAA Division I: 30 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d1)
-- NCAA Division II: 68 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d2)
-- NCAA Division III: 112 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d3)
-- NAIA: 82 tracked programs (https://www.rushlineratings.com/colleges/division/naia)
-- NJCAA (Junior College): 49 tracked programs (https://www.rushlineratings.com/colleges/division/njcaa)
+- Live Tracked Programs: 378+ college programs (scaling toward 439 programs across NCAA DI-DIII, NAIA, NJCAA, 3C2A, USCAA, and Club divisions).
+- NCAA Division I: 24 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d1)
+- NCAA Division II: 57 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d2)
+- NCAA Division III: 85 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d3)
+- NAIA: 68 tracked programs (https://www.rushlineratings.com/colleges/division/naia)
+- NJCAA (Junior College): 44 tracked programs (https://www.rushlineratings.com/colleges/division/njcaa)
 - 3C2A (California Community Colleges): 24 tracked programs (https://www.rushlineratings.com/colleges/division/3c2a)
-- USCAA: 14 tracked programs (https://www.rushlineratings.com/colleges/division/uscaa)
+- USCAA: 11 tracked programs (https://www.rushlineratings.com/colleges/division/uscaa)
 - Collegiate Club: 0 tracked programs (https://www.rushlineratings.com/colleges/division/club)
 - Full Directory: https://www.rushlineratings.com/colleges
 

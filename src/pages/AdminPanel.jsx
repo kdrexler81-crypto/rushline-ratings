@@ -1,13 +1,13 @@
 // src/pages/AdminPanel.jsx
 import React, { useState, useMemo, useEffect } from 'react';
 import { getAuth } from 'firebase/auth';
-import { doc, updateDoc, setDoc, writeBatch, addDoc, collection, deleteDoc, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, writeBatch, addDoc, collection, deleteDoc, deleteField, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import {
   Activity, Megaphone, Building, Search, Camera, Users, GraduationCap,
   Trophy, MapPin, Zap, Ruler, ChevronLeft, Key, Check, Copy, Download,
-  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3
+  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3, Star
 } from 'lucide-react';
 import { calculateDNAScore } from '../utils/dnaScore';
 import { getPlayerProfileUrl } from '../config/site';
@@ -20,10 +20,35 @@ import { AdminSelfReportedMetricsModal } from '../components/admin/AdminSelfRepo
 import { hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMetricsSection';
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { useApp } from '../context/AppContext';
-import { getVideoEmbedUrl, safeHttpUrl } from '../utils/safeUrl';
+import { safeHttpUrl } from '../utils/safeUrl';
+import { getHighlightEmbed } from '../utils/highlightEmbed';
 import { generateRandomAccessCode } from '../utils/accessCode';
 
 export { generateRandomAccessCode };
+
+const LEGACY_PUBLIC_PII_KEYS = [
+  'accessCode',
+  'athleteEmail',
+  'guardianEmail',
+  'parentEmail',
+  'email',
+  'athletePhone',
+  'guardianPhone',
+  'parentPhone',
+  'guardianName',
+  'familyAddress',
+];
+
+const buildLegacyPiiCleanupPatch = (rawPublicPlayer) => {
+  const patch = {};
+  if (!rawPublicPlayer || typeof rawPublicPlayer !== 'object') return patch;
+  for (const key of LEGACY_PUBLIC_PII_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(rawPublicPlayer, key)) {
+      patch[key] = deleteField();
+    }
+  }
+  return patch;
+};
 
 const InputLabel = ({ children }) => <label className="text-[10px] font-bold text-slate-500 block mb-2 uppercase tracking-widest">{children}</label>;
 const FormInput = (props) => <input {...props} className={`w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 transition-all ${props.className || ''}`} />;
@@ -282,6 +307,7 @@ export const AdminPanel = ({ onBack }) => {
   const [athleteSearchTerm, setAthleteSearchTerm] = useState("");
   const [visibilityFilter, setVisibilityFilter] = useState("all"); // 'all' | 'visible' | 'hidden'
   const [togglingHideId, setTogglingHideId] = useState(null);
+  const [togglingFeaturedId, setTogglingFeaturedId] = useState(null);
   const [selfReportedModalPlayer, setSelfReportedModalPlayer] = useState(null);
   const [selfReportedNotice, setSelfReportedNotice] = useState('');
   const [codeCopied, setCodeCopied] = useState(false);
@@ -339,8 +365,10 @@ export const AdminPanel = ({ onBack }) => {
     if (!athlete?.id || !dbConfigured || !db) return;
     setTogglingHideId(athlete.id);
     try {
+      const rawPublicPlayer = players.find((p) => p.id === athlete.id) || null;
       const nextHidden = !(athlete.isHidden === true);
       await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', athlete.id), {
+        ...buildLegacyPiiCleanupPatch(rawPublicPlayer),
         isHidden: nextHidden,
         updatedAt: Date.now(),
       });
@@ -348,6 +376,27 @@ export const AdminPanel = ({ onBack }) => {
       alert('Failed to update athlete visibility: ' + err.message);
     } finally {
       setTogglingHideId(null);
+    }
+  };
+
+  const handleToggleFeaturedAthlete = async (athlete) => {
+    if (!athlete?.id || !dbConfigured || !db) return;
+    setTogglingFeaturedId(athlete.id);
+    try {
+      const rawPublicPlayer = players.find((p) => p.id === athlete.id) || null;
+      const nextFeatured = !Boolean(athlete.featured || athlete.isFeatured);
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', athlete.id), {
+        ...buildLegacyPiiCleanupPatch(rawPublicPlayer),
+        featured: nextFeatured,
+        updatedAt: Date.now(),
+      });
+      if (selectedExistingId === athlete.id) {
+        setMetrics((prev) => ({ ...prev, featured: nextFeatured }));
+      }
+    } catch (err) {
+      alert('Failed to update Featured Athlete status: ' + err.message);
+    } finally {
+      setTogglingFeaturedId(null);
     }
   };
 
@@ -740,7 +789,9 @@ export const AdminPanel = ({ onBack }) => {
         }
       };
 
-      const finalAccessCode = existingPlayer?.accessCode || metrics.accessCode || generateRandomAccessCode();
+      const finalAccessCode = String(
+        existingPlayer?.accessCode || metrics.accessCode || generateRandomAccessCode()
+      ).trim();
       const cleanGuardianEmail = (metrics.guardianEmail || '').trim();
       const cleanAthleteEmail = (metrics.athleteEmail || '').trim();
 
@@ -801,6 +852,21 @@ export const AdminPanel = ({ onBack }) => {
 
         const batch = writeBatch(db);
         if (selectedExistingId) {
+          const rawPublicPlayer = players.find((p) => p.id === selectedExistingId) || null;
+          const legacyPiiCleanup = buildLegacyPiiCleanupPatch(rawPublicPlayer);
+          const existingPiiDoc = playerPiiById?.[selectedExistingId] || null;
+          const piiFieldsChanged =
+            !existingPiiDoc ||
+            String(existingPiiDoc.guardianEmail || '') !== cleanGuardianEmail ||
+            String(existingPiiDoc.athleteEmail || '') !== cleanAthleteEmail ||
+            String(existingPiiDoc.accessCode || '') !== finalAccessCode ||
+            (existingPlayer?.athleteUid
+              ? String(existingPiiDoc.athleteUid || '') !== String(existingPlayer.athleteUid)
+              : false) ||
+            (existingPlayer?.guardianUid
+              ? String(existingPiiDoc.guardianUid || '') !== String(existingPlayer.guardianUid)
+              : false);
+
           let updatedHistory = existingPlayer?.combineHistory ? [...existingPlayer.combineHistory] : [];
           if (updatedHistory.length > 0 && updatedHistory[updatedHistory.length - 1].date === newCombineRecord.date) {
             updatedHistory[updatedHistory.length - 1] = newCombineRecord;
@@ -809,13 +875,16 @@ export const AdminPanel = ({ onBack }) => {
           }
 
           const playerDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'players', selectedExistingId);
-          const piiDocRef = doc(db, 'artifacts', appId, 'private', 'data', 'playerPii', selectedExistingId);
           batch.update(playerDocRef, {
             ...playerData,
+            ...legacyPiiCleanup,
             combineHistory: updatedHistory,
             avatar: finalAvatarUrl,
           });
-          batch.set(piiDocRef, piiPayload, { merge: true });
+          if (piiFieldsChanged) {
+            const piiDocRef = doc(db, 'artifacts', appId, 'private', 'data', 'playerPii', selectedExistingId);
+            batch.set(piiDocRef, piiPayload, { merge: true });
+          }
         } else {
           const newPlayerRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'players'));
           const newPiiRef = doc(db, 'artifacts', appId, 'private', 'data', 'playerPii', newPlayerRef.id);
@@ -876,8 +945,9 @@ export const AdminPanel = ({ onBack }) => {
     }
   };
 
-  const previewEmbedUrl = getVideoEmbedUrl(metrics.hudlLink);
-  const previewSafeUrl = safeHttpUrl(metrics.hudlLink);
+  const previewEmbed = getHighlightEmbed(metrics.hudlLink);
+  const previewEmbedUrl = previewEmbed?.embedUrl || null;
+  const previewSafeUrl = previewEmbed?.externalUrl || safeHttpUrl(metrics.hudlLink);
 
   return (
     <div className="max-w-4xl mx-auto p-4 py-8 animate-in fade-in">
@@ -999,8 +1069,10 @@ export const AdminPanel = ({ onBack }) => {
                     ) : (
                       filteredAdminPlayers.map((p) => {
                         const isHidden = p.isHidden === true;
+                        const isFeatured = Boolean(p.featured || p.isFeatured);
                         const isSelected = selectedExistingId === p.id;
                         const isToggling = togglingHideId === p.id;
+                        const isTogglingFeatured = togglingFeaturedId === p.id;
                         return (
                           <div
                             key={p.id}
@@ -1040,6 +1112,31 @@ export const AdminPanel = ({ onBack }) => {
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  data-testid={`admin-toggle-featured-${p.id}`}
+                                  disabled={isTogglingFeatured}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleFeaturedAthlete(p);
+                                  }}
+                                  title={isFeatured ? 'Unpin from Featured Athletes banner' : 'Pin as Featured Athlete'}
+                                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer ${
+                                    isFeatured
+                                      ? 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] border-[#00E5FF]'
+                                      : 'bg-white hover:bg-slate-100 text-slate-600 hover:text-[#0A192F] border-slate-300'
+                                  }`}
+                                >
+                                  {isTogglingFeatured ? (
+                                    <Loader2 size={11} className="animate-spin" />
+                                  ) : (
+                                    <Star size={11} className={isFeatured ? 'fill-[#0A192F]' : ''} aria-hidden="true" />
+                                  )}
+                                  <span className="hidden md:inline">{isFeatured ? 'Featured' : 'Feature'}</span>
+                                </button>
+                              )}
+
                               {isAdmin && (
                                 <button
                                   type="button"
@@ -1233,24 +1330,47 @@ export const AdminPanel = ({ onBack }) => {
               <form onSubmit={submitCombineData} className="space-y-8">
                 {/* FEATURED ATHLETE SPOTLIGHT TOGGLE */}
               <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-3">
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(metrics.featured)}
-                    onChange={(e) =>
-                      setMetrics({ ...metrics, featured: e.target.checked })
-                    }
-                    className="w-5 h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
-                  />
-                  <div>
-                    <span className="block text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                      Pin as Featured Athlete on Landing Page
-                    </span>
-                    <span className="block text-[10px] font-semibold text-slate-500">
-                      Spotlights this athlete in the banner above the National Leaderboard.
-                    </span>
-                  </div>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(metrics.featured)}
+                      onChange={(e) =>
+                        setMetrics({ ...metrics, featured: e.target.checked })
+                      }
+                      className="w-5 h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+                    />
+                    <div>
+                      <span className="block text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                        Pin as Featured Athlete on Landing Page
+                      </span>
+                      <span className="block text-[10px] font-semibold text-slate-500">
+                        Spotlights this athlete in the banner above the National Leaderboard.
+                      </span>
+                    </div>
+                  </label>
+
+                  {selectedPlayerDoc && isAdmin && (
+                    <button
+                      type="button"
+                      data-testid="admin-selected-toggle-featured"
+                      disabled={togglingFeaturedId === selectedPlayerDoc.id}
+                      onClick={() => handleToggleFeaturedAthlete(selectedPlayerDoc)}
+                      className={`px-3.5 py-2 rounded-xl text-[10px] font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+                        Boolean(selectedPlayerDoc.featured || selectedPlayerDoc.isFeatured)
+                          ? 'bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] border-[#0A192F]'
+                          : 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] border-[#00E5FF]'
+                      }`}
+                    >
+                      {togglingFeaturedId === selectedPlayerDoc.id ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Star size={12} className={Boolean(selectedPlayerDoc.featured || selectedPlayerDoc.isFeatured) ? 'fill-[#00E5FF]' : ''} aria-hidden="true" />
+                      )}
+                      {Boolean(selectedPlayerDoc.featured || selectedPlayerDoc.isFeatured) ? 'Unfeature Now' : 'Feature Now'}
+                    </button>
+                  )}
+                </div>
 
                 {metrics.featured && (
                   <div>
@@ -1345,25 +1465,43 @@ export const AdminPanel = ({ onBack }) => {
                   {/* Highlight Video Input + Live Embedded Preview */}
                   <div className="mb-6 space-y-3">
                     <div>
-                      <InputLabel>Highlight Tape (Hudl / YouTube URL or Embed Code)</InputLabel>
+                      <InputLabel>Highlight Tape (YouTube / Hudl / FieldLevel URL or Embed Code)</InputLabel>
                       <FormInput
                         type="text"
-                        placeholder="https://www.hudl.com/video/... or https://youtu.be/..."
+                        placeholder="https://youtu.be/..., https://www.hudl.com/video/..., or https://www.fieldlevel.com/app/profile/..."
                         value={metrics.hudlLink}
                         onChange={e => setMetrics({...metrics, hudlLink: e.target.value})}
                       />
                     </div>
                     {metrics.hudlLink && (
                       previewEmbedUrl ? (
-                        <div className="relative w-full max-w-md aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm">
-                          <iframe
-                            src={previewEmbedUrl}
-                            title="Highlight Video Preview"
-                            className="absolute inset-0 w-full h-full"
-                            frameBorder="0"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                            allowFullScreen
-                          />
+                        <div className="w-full max-w-md space-y-2">
+                          <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm">
+                            <iframe
+                              src={previewEmbedUrl}
+                              title="Highlight Video Preview"
+                              loading="lazy"
+                              referrerPolicy="strict-origin-when-cross-origin"
+                              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+                              className="absolute inset-0 w-full h-full"
+                              frameBorder="0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                              allowFullScreen
+                            />
+                          </div>
+                          {previewEmbed?.externalUrl && (
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                              <span>{previewEmbed.label} (inline embed)</span>
+                              <a
+                                href={previewEmbed.externalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#007A99] hover:text-[#0A192F]"
+                              >
+                                {previewEmbed.ctaLabel} ↗
+                              </a>
+                            </div>
+                          )}
                         </div>
                       ) : previewSafeUrl ? (
                         <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2">

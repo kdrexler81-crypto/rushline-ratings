@@ -6,26 +6,30 @@ const YOUTUBE_HOSTS = new Set([
   'youtube.com',
   'm.youtube.com',
   'youtu.be',
+  'www.youtube-nocookie.com',
+  'youtube-nocookie.com',
 ]);
 
 const HUDL_HOSTS = new Set([
   'www.hudl.com',
   'hudl.com',
+  'm.hudl.com',
 ]);
 
 const FIELDLEVEL_HOST_REGEX = /^(?:[a-z0-9-]+\.)*fieldlevel\.com$/;
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+)$/;
-const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+)$/;
+const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+?)\/?$/;
+const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+?)\/?$/;
+const HUDL_SHORT_PATH_REGEX = /^\/v\/([A-Za-z0-9_-]+)\/?$/;
 
 /**
  * Parses a highlight video URL and returns inline <iframe> embed instructions by default
  * for YouTube, Hudl, and FieldLevel.
  *
  * Strictly requires `https://` protocol and allowlisted hosts (`youtube.com`, `youtu.be`,
- * `hudl.com`, `fieldlevel.com`).
+ * `youtube-nocookie.com`, `hudl.com`, `fieldlevel.com`).
  * Returns `null` for `http:`, `javascript:`, `data:`, malformed strings,
- * path-traversal attempts, or unsupported hosts.
+ * path-traversal attempts, bare root domains, or unsupported hosts.
  */
 export function getHighlightEmbed(rawUrl) {
   if (typeof rawUrl !== 'string') return null;
@@ -55,15 +59,17 @@ export function getHighlightEmbed(rawUrl) {
 
   const host = parsed.hostname.toLowerCase();
 
-  // 1. YouTube (watch?v=, youtu.be/, shorts/, embed/)
+  // 1. YouTube (watch?v=, youtu.be/, shorts/, live/, embed/, v/)
   if (YOUTUBE_HOSTS.has(host)) {
     let videoId = '';
     if (host === 'youtu.be') {
       videoId = parsed.pathname.replace(/^\/+/, '').split('/')[0] || '';
-    } else if (parsed.pathname === '/watch') {
+    } else if (/^\/watch\/?$/.test(parsed.pathname)) {
       videoId = parsed.searchParams.get('v') || '';
     } else {
-      const match = parsed.pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+      const match = parsed.pathname.match(
+        /^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:\/|$)/
+      );
       videoId = match ? match[1] : '';
     }
 
@@ -82,7 +88,7 @@ export function getHighlightEmbed(rawUrl) {
     return null;
   }
 
-  // 2. Hudl (video/ or embed/video/)
+  // 2. Hudl (video/, embed/video/, or short share link v/)
   if (HUDL_HOSTS.has(host)) {
     const embedMatch = parsed.pathname.match(HUDL_EMBED_PATH_REGEX);
     if (embedMatch) {
@@ -105,6 +111,19 @@ export function getHighlightEmbed(rawUrl) {
         platformName: 'Hudl',
         label: 'Hudl Highlight',
         embedUrl: `https://www.hudl.com/embed/video/${videoMatch[1]}`,
+        externalUrl: parsed.href,
+        ctaLabel: 'Watch on Hudl',
+        helperText: 'Opens official game film on Hudl in a new tab.',
+      };
+    }
+    const shortMatch = parsed.pathname.match(HUDL_SHORT_PATH_REGEX);
+    if (shortMatch) {
+      return {
+        type: 'iframe',
+        platform: 'hudl',
+        platformName: 'Hudl',
+        label: 'Hudl Highlight',
+        embedUrl: parsed.href,
         externalUrl: parsed.href,
         ctaLabel: 'Watch on Hudl',
         helperText: 'Opens official game film on Hudl in a new tab.',

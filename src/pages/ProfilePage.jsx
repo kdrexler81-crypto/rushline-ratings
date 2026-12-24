@@ -2073,8 +2073,8 @@ export const ProfilePage = ({
 
                 <div className="space-y-4">
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Highlight Tape URL (Hudl / YouTube)</label>
-                    <input type="text" placeholder="https://www.hudl.com/video/... or https://youtu.be/..." value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Highlight Tape URL (YouTube / Hudl / FieldLevel)</label>
+                    <input type="text" placeholder="https://youtu.be/..., https://www.hudl.com/video/..., or https://www.fieldlevel.com/app/profile/..." value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

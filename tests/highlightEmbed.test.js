@@ -12,13 +12,16 @@ import {
 } from '../src/components/AthleteSubmittedMetricsSection.jsx';
 
 describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validation', () => {
-  it('normalizes YouTube watch, youtu.be, shorts, embed, and iframe snippet URLs into https iframe embeds', () => {
+  it('normalizes YouTube watch, youtu.be, shorts, live, embed, youtube-nocookie, and iframe snippet URLs into https iframe embeds', () => {
     const urls = [
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://www.youtube.com/watch/?v=dQw4w9WgXcQ',
       'https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=12s',
       'https://youtu.be/dQw4w9WgXcQ',
       'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+      'https://www.youtube.com/live/dQw4w9WgXcQ?si=abc123',
       'https://www.youtube.com/embed/dQw4w9WgXcQ',
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
       '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>',
     ];
 
@@ -35,8 +38,8 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
     }
   });
 
-  it('normalizes Hudl video and embed/video URLs into https://www.hudl.com/embed/video/... iframes by default', () => {
-    const watchRes = getHighlightEmbed('https://www.hudl.com/video/3/12345678/abcdef123456');
+  it('normalizes Hudl video, m.hudl, embed/video, and short /v/ share URLs into inline iframe embeds by default', () => {
+    const watchRes = getHighlightEmbed('https://www.hudl.com/video/3/12345678/abcdef123456/');
     expect(watchRes).toMatchObject({
       type: 'iframe',
       platform: 'hudl',
@@ -46,25 +49,46 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
       ctaLabel: 'Watch on Hudl',
     });
 
+    const mobileRes = getHighlightEmbed('https://m.hudl.com/video/3/12345678/abcdef123456');
+    expect(mobileRes?.embedUrl).toBe('https://www.hudl.com/embed/video/3/12345678/abcdef123456');
+
     const embedRes = getHighlightEmbed('https://hudl.com/embed/video/3/12345678/abcdef123456');
     expect(embedRes).toMatchObject({
       type: 'iframe',
       platform: 'hudl',
       embedUrl: 'https://www.hudl.com/embed/video/3/12345678/abcdef123456',
     });
+
+    const shortRes = getHighlightEmbed('https://www.hudl.com/v/2AbCdEf123');
+    expect(shortRes).toMatchObject({
+      type: 'iframe',
+      platform: 'hudl',
+      platformName: 'Hudl',
+      embedUrl: 'https://www.hudl.com/v/2AbCdEf123',
+      ctaLabel: 'Watch on Hudl',
+    });
   });
 
-  it('defaults FieldLevel highlight/profile URLs to inline iframe embeds with a Watch on FieldLevel secondary link', () => {
-    const flUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag';
-    const res = getHighlightEmbed(flUrl);
+  it('defaults FieldLevel highlight/profile/video URLs to inline iframe embeds with a Watch on FieldLevel secondary link', () => {
+    const flProfileUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag';
+    const res = getHighlightEmbed(flProfileUrl);
     expect(res).toMatchObject({
       type: 'iframe',
       platform: 'fieldlevel',
       platformName: 'FieldLevel',
       label: 'FieldLevel Highlight',
-      embedUrl: flUrl,
-      externalUrl: flUrl,
+      embedUrl: flProfileUrl,
+      externalUrl: flProfileUrl,
       ctaLabel: 'Watch on FieldLevel',
+    });
+
+    const flVideoUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag/videos/987654';
+    const flVideoRes = getHighlightEmbed(flVideoUrl);
+    expect(flVideoRes).toMatchObject({
+      type: 'iframe',
+      platform: 'fieldlevel',
+      embedUrl: flVideoUrl,
+      externalUrl: flVideoUrl,
     });
 
     const apexRes = getHighlightEmbed('https://fieldlevel.com/app/profile/sample/flag');
