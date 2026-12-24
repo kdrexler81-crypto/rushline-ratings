@@ -14,7 +14,7 @@ import {
 } from '../../utils/newsWire';
 import {
   GraduationCap, Upload, Plus, Search, Trash2, Edit3, Save, X,
-  Loader2, Radar, ExternalLink, Database, CheckCircle2, Mail, MapPin, Clock, Check
+  Loader2, Radar, ExternalLink, Database, CheckCircle2, AlertCircle, Mail, MapPin, Clock, Check
 } from 'lucide-react';
 import COLLEGES_JSON from '../../data/colleges.json';
 const DIVISIONS = [
@@ -137,6 +137,7 @@ export const AdminCollegeManager = ({ db, appId }) => {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [formSaveStatus, setFormSaveStatus] = useState(null);
 
   // Bulk Import State
   const [importing, setImporting] = useState(false);
@@ -228,12 +229,23 @@ const handleBatchFindLogos = async () => {
       return;
     }
     const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'colleges');
-    const unsub = onSnapshot(colRef, (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-      setColleges(list);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      colRef,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        setColleges(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('[AdminCollegeManager] colleges listener error:', err);
+        setStatusMsg({
+          type: 'error',
+          text: `Unable to load live colleges from Firestore: ${err?.message || 'Permission or network error.'}`,
+        });
+        setLoading(false);
+      }
+    );
     return () => unsub();
   }, [db, appId]);
   useEffect(() => {
@@ -670,17 +682,59 @@ const handleBatchFindLogos = async () => {
   // --- MANUAL SAVE (ADD OR UPDATE) ---
   const handleSaveCollege = async (e) => {
     e.preventDefault();
-    if (!db || !form.name.trim()) return;
+    const reportOutcome = (msg) => {
+      setFormSaveStatus(msg);
+      setStatusMsg(msg);
+    };
+
+    if (!db || !appId) {
+      reportOutcome({
+        type: 'error',
+        text: 'Save failed: Firestore is not connected. Refresh the page and verify your admin session.',
+      });
+      return;
+    }
+
+    const trimmedName = (form.name || '').trim();
+    if (!trimmedName) {
+      reportOutcome({
+        type: 'error',
+        text: 'School Name is required before saving.',
+      });
+      return;
+    }
+
+    const trimmedEmail = (form.email || '').trim();
+    if (trimmedEmail) {
+      const hasSpaces = /\s/.test(trimmedEmail);
+      const parts = trimmedEmail.split('@');
+      const isBasicEmail =
+        !hasSpaces &&
+        parts.length === 2 &&
+        parts[0].length > 0 &&
+        parts[1].includes('.') &&
+        !parts[1].startsWith('.') &&
+        !parts[1].endsWith('.');
+      if (!isBasicEmail) {
+        reportOutcome({
+          type: 'error',
+          text: 'Coach Email must be a valid email address with no spaces (e.g. coach@university.edu).',
+        });
+        return;
+      }
+    }
+
     setSaving(true);
+    setFormSaveStatus(null);
     setStatusMsg(null);
     try {
       const payload = {
-        name: form.name.trim(),
+        name: trimmedName,
         state: (form.state || '').trim().toUpperCase(),
         division: form.division || 'NCAA DIII',
         conference: (form.conference || '').trim(),
         coach: (form.coach || '').trim() || 'TBA',
-        email: (form.email || '').trim(),
+        email: trimmedEmail,
         phone: (form.phone || '').trim(),
         questionnaireUrl: (form.questionnaireUrl || '').trim(),
         updatedAt: Date.now()
@@ -689,7 +743,7 @@ const handleBatchFindLogos = async () => {
       const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'colleges');
       if (editingId) {
         await updateDoc(doc(colRef, editingId), payload);
-        setStatusMsg({ type: 'success', text: `Updated ${payload.name}.` });
+        reportOutcome({ type: 'success', text: `Saved changes for ${payload.name}.` });
       } else {
         // Deduplicate by school name on manual add
         const existing = colleges.find(
@@ -697,16 +751,16 @@ const handleBatchFindLogos = async () => {
         );
         if (existing) {
           await updateDoc(doc(colRef, existing.id), payload);
-          setStatusMsg({ type: 'success', text: `${payload.name} already existed — updated in place.` });
+          reportOutcome({ type: 'success', text: `${payload.name} already existed — updated in place.` });
         } else {
           await addDoc(colRef, { ...payload, createdAt: Date.now() });
-          setStatusMsg({ type: 'success', text: `Added ${payload.name} to live directory.` });
+          reportOutcome({ type: 'success', text: `Added ${payload.name} to live directory.` });
         }
       }
       setForm(EMPTY_FORM);
       setEditingId(null);
     } catch (err) {
-      setStatusMsg({ type: 'error', text: 'Save failed: ' + err.message });
+      reportOutcome({ type: 'error', text: 'Save failed: ' + (err?.message || 'Unable to write to Firestore.') });
     } finally {
       setSaving(false);
     }
@@ -714,6 +768,7 @@ const handleBatchFindLogos = async () => {
 
   const handleEditClick = (college) => {
     setEditingId(college.id);
+    setFormSaveStatus(null);
     setForm({
       name: college.name || '',
       state: college.state || '',
@@ -1393,7 +1448,7 @@ const handleBatchFindLogos = async () => {
         ) : null}
       </div>
       {/* MANUAL ADD / EDIT FORM */}
-      <form onSubmit={handleSaveCollege} className="bg-slate-50/80 border border-slate-200 rounded-2xl p-6 space-y-5">
+      <form noValidate onSubmit={handleSaveCollege} className="bg-slate-50/80 border border-slate-200 rounded-2xl p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-extrabold uppercase tracking-widest text-slate-800 flex items-center gap-2">
             <Plus size={15} className="text-[#007A99]" />
@@ -1402,7 +1457,7 @@ const handleBatchFindLogos = async () => {
           {editingId && (
             <button
               type="button"
-              onClick={() => { setEditingId(null); setForm(EMPTY_FORM); }}
+              onClick={() => { setEditingId(null); setForm(EMPTY_FORM); setFormSaveStatus(null); }}
               className="text-xs font-bold text-slate-500 hover:text-slate-800 flex items-center gap-1"
             >
               <X size={14} /> Cancel Edit
@@ -1483,8 +1538,8 @@ const handleBatchFindLogos = async () => {
           <div>
             <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5">Questionnaire URL</label>
             <input
-              type="url"
-              placeholder="https://..."
+              type="text"
+              placeholder="https://... or bare domain / TBA"
               value={form.questionnaireUrl}
               onChange={(e) => setForm({ ...form, questionnaireUrl: e.target.value })}
               className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:border-[#00E5FF]"
@@ -1492,11 +1547,31 @@ const handleBatchFindLogos = async () => {
           </div>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div className="flex-1 min-w-0">
+            {formSaveStatus && (
+              <div
+                data-testid="college-form-save-status"
+                role={formSaveStatus.type === 'error' ? 'alert' : 'status'}
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+                  formSaveStatus.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                {formSaveStatus.type === 'success' ? (
+                  <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
+                )}
+                <span className="break-words">{formSaveStatus.text}</span>
+              </div>
+            )}
+          </div>
           <button
             type="submit"
             disabled={saving}
-            className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-xs font-bold uppercase tracking-wider px-6 py-3 rounded-xl flex items-center gap-2 transition-colors shadow-sm"
+            className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-400 text-white text-xs font-bold uppercase tracking-wider px-6 py-3 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shrink-0 cursor-pointer"
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
             {editingId ? 'Save Changes' : 'Add Program'}

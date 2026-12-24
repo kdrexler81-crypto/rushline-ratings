@@ -22,7 +22,8 @@ import { hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMet
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { useApp } from '../context/AppContext';
 import { safeHttpUrl } from '../utils/safeUrl';
-import { getHighlightEmbed } from '../utils/highlightEmbed';
+import { getHighlightEmbed, normalizeHighlightUrlForSave } from '../utils/highlightEmbed';
+import { HighlightLinkHelp } from '../components/HighlightLinkHelp';
 import { generateRandomAccessCode } from '../utils/accessCode';
 
 export { generateRandomAccessCode };
@@ -774,7 +775,7 @@ export const AdminPanel = ({ onBack }) => {
         tiktok: (metrics.tiktok || '').trim(),
         hasGuardianEmail: Boolean(cleanGuardianEmail),
         scoutNotes: metrics.scoutNotes,
-        hudlLink: (metrics.hudlLink || '').trim(),
+        hudlLink: normalizeHighlightUrlForSave(metrics.hudlLink),
         yearlyStats: metrics.yearlyStats || [],
         height: formattedHeight,
         weight: parsePositiveNum(metrics.weight),
@@ -1580,11 +1581,12 @@ export const AdminPanel = ({ onBack }) => {
                   
                   {/* Highlight Video Input + Live Embedded Preview */}
                   <div className="mb-6 space-y-3">
-                    <div>
+                    <div className="space-y-1.5">
                       <InputLabel>Highlight Tape (YouTube / Hudl / FieldLevel URL or Embed Code)</InputLabel>
+                      <HighlightLinkHelp />
                       <FormInput
                         type="text"
-                        placeholder="https://youtu.be/..., https://www.hudl.com/video/..., or https://www.fieldlevel.com/app/profile/..."
+                        placeholder="Paste YouTube/Hudl/FieldLevel URL or <iframe src=&quot;...&quot;> embed code"
                         value={metrics.hudlLink}
                         onChange={e => setMetrics({...metrics, hudlLink: e.target.value})}
                       />

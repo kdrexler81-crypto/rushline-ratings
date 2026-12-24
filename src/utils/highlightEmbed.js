@@ -36,10 +36,10 @@ export function getHighlightEmbed(rawUrl) {
   let candidate = rawUrl.trim();
   if (!candidate) return null;
 
-  // Support pasted <iframe src="..."> snippets safely by extracting src before URL parsing
-  const iframeSrcMatch = candidate.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/i);
+  // Support pasted <iframe ... src="..."> snippets safely via regex (never dangerouslySetInnerHTML)
+  const iframeSrcMatch = candidate.match(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i);
   if (iframeSrcMatch) {
-    candidate = iframeSrcMatch[1].trim();
+    candidate = iframeSrcMatch[1].replace(/&amp;/gi, '&').trim();
   }
 
   let parsed;
@@ -149,18 +149,18 @@ export function getHighlightEmbed(rawUrl) {
     };
   }
 
-  // 3. FieldLevel — default to inline <iframe> embedding (UI falls back to card only on error/toggle)
+  // 3. FieldLevel — open in a new tab via branded link card (FieldLevel blocks cross-origin framing)
   if (FIELDLEVEL_HOST_REGEX.test(host)) {
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
     if (!cleanPath || cleanPath === '/') {
       return null;
     }
     return {
-      type: 'iframe',
+      type: 'link',
       platform: 'fieldlevel',
       platformName: 'FieldLevel',
       label: 'FieldLevel Highlight',
-      embedUrl: parsed.href,
+      embedUrl: null,
       externalUrl: parsed.href,
       ctaLabel: 'Watch on FieldLevel',
       helperText: 'Opens official game film and recruiting highlights on FieldLevel in a new tab.',
@@ -168,4 +168,21 @@ export function getHighlightEmbed(rawUrl) {
   }
 
   return null;
+}
+
+/**
+ * Normalizes a pasted highlight URL or raw `<iframe src="...">` snippet before saving
+ * to Firestore so `hudlLink` stores a clean `https://...` URL (compatible with
+ * `isValidOptionalHttpUrl` in `firestore.rules` for athlete/parent self-updates).
+ */
+export function normalizeHighlightUrlForSave(rawInput) {
+  if (typeof rawInput !== 'string') return '';
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  if (/<iframe\b/i.test(trimmed)) {
+    const embed = getHighlightEmbed(trimmed);
+    if (embed?.embedUrl) return embed.embedUrl;
+    if (embed?.externalUrl) return embed.externalUrl;
+  }
+  return trimmed;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getHighlightEmbed } from '../src/utils/highlightEmbed.js';
+import { getHighlightEmbed, normalizeHighlightUrlForSave } from '../src/utils/highlightEmbed.js';
 import {
   POSITIVE_TIER_LABELS,
   getPositiveTierLabel,
@@ -97,15 +97,15 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
     expect(getHighlightEmbed('https://www.hudl.com/')).toBeNull();
   });
 
-  it('defaults FieldLevel highlight/profile/video URLs to inline iframe embeds with a Watch on FieldLevel secondary link', () => {
+  it('returns type: link fallback for FieldLevel highlight/profile/video URLs and rejects bare root domain', () => {
     const flProfileUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag';
     const res = getHighlightEmbed(flProfileUrl);
     expect(res).toMatchObject({
-      type: 'iframe',
+      type: 'link',
       platform: 'fieldlevel',
       platformName: 'FieldLevel',
       label: 'FieldLevel Highlight',
-      embedUrl: flProfileUrl,
+      embedUrl: null,
       externalUrl: flProfileUrl,
       ctaLabel: 'Watch on FieldLevel',
     });
@@ -113,19 +113,61 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
     const flVideoUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag/videos/987654';
     const flVideoRes = getHighlightEmbed(flVideoUrl);
     expect(flVideoRes).toMatchObject({
-      type: 'iframe',
+      type: 'link',
       platform: 'fieldlevel',
-      embedUrl: flVideoUrl,
+      embedUrl: null,
       externalUrl: flVideoUrl,
     });
 
     const apexRes = getHighlightEmbed('https://fieldlevel.com/app/profile/sample/flag');
-    expect(apexRes?.type).toBe('iframe');
+    expect(apexRes?.type).toBe('link');
     expect(apexRes?.platform).toBe('fieldlevel');
-    expect(apexRes?.embedUrl).toBe('https://fieldlevel.com/app/profile/sample/flag');
+    expect(apexRes?.embedUrl).toBeNull();
+    expect(apexRes?.externalUrl).toBe('https://fieldlevel.com/app/profile/sample/flag');
 
     // Bare root domain with no profile/video path is rejected
     expect(getHighlightEmbed('https://www.fieldlevel.com/')).toBeNull();
+  });
+
+  it('safely extracts raw <iframe> embed snippets from Hudl and YouTube while rejecting unsafe/non-allowlisted iframes', () => {
+    const hudlIframe =
+      `<iframe src='https://www.hudl.com/embed/video/3/12345678/abcdef123456' width='640' height='360' frameborder='0' allowfullscreen></iframe>`;
+    expect(getHighlightEmbed(hudlIframe)).toMatchObject({
+      type: 'iframe',
+      platform: 'hudl',
+      platformName: 'Hudl',
+      embedUrl: 'https://www.hudl.com/embed/video/3/12345678/abcdef123456',
+      ctaLabel: 'Watch on Hudl',
+    });
+    expect(normalizeHighlightUrlForSave(hudlIframe)).toBe(
+      'https://www.hudl.com/embed/video/3/12345678/abcdef123456'
+    );
+
+    const ytIframe =
+      `<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=abc123&amp;rel=0" title="YouTube video player" frameborder="0" allowfullscreen></iframe>`;
+    expect(getHighlightEmbed(ytIframe)).toMatchObject({
+      type: 'iframe',
+      platform: 'youtube',
+      platformName: 'YouTube',
+      embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+      ctaLabel: 'Watch on YouTube',
+    });
+    expect(normalizeHighlightUrlForSave(ytIframe)).toBe(
+      'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    );
+
+    // Unsafe / non-allowlisted <iframe> snippets must strictly return null
+    const badIframes = [
+      `<iframe src="https://evil.com/embed/video/123"></iframe>`,
+      `<iframe src="http://www.hudl.com/embed/video/3/12345678/abcdef123456"></iframe>`,
+      `<iframe src="http://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>`,
+      `<iframe src="javascript:alert(1)"></iframe>`,
+      `<iframe src="data:text/html,<script>alert(1)</script>"></iframe>`,
+      `<iframe width="640" height="360"></iframe>`,
+    ];
+    for (const bad of badIframes) {
+      expect(getHighlightEmbed(bad), `Expected null for ${bad}`).toBeNull();
+    }
   });
 
   it('rejects javascript:, data:, http:, malformed URLs, path traversal, and non-matching hosts', () => {

@@ -40,7 +40,8 @@ import {
   getVerifiedEventAttribution,
 } from '../config/verification';
 import { safeHttpUrl } from '../utils/safeUrl';
-import { getHighlightEmbed } from '../utils/highlightEmbed';
+import { getHighlightEmbed, normalizeHighlightUrlForSave } from '../utils/highlightEmbed';
+import { HighlightLinkHelp } from '../components/HighlightLinkHelp';
 
 const EXCLUDED_LDRILL_DATES = new Set(['2026-10-17', '10/17/2026', '10/17/26']);
 const isExcludedLDrillDate = (dateVal) =>
@@ -715,7 +716,7 @@ export const ProfilePage = ({
         instagram: (editForm.instagram || '').trim(),
         youtube: (editForm.youtube || '').trim(),
         tiktok: (editForm.tiktok || '').trim(),
-        hudlLink: (editForm.hudlLink || '').trim(),
+        hudlLink: normalizeHighlightUrlForSave(editForm.hudlLink),
         hudlProfileUrl: (editForm.hudlProfileUrl || '').trim(),
         maxPrepsUrl: (editForm.maxPrepsUrl || '').trim(),
         ncsaUrl: (editForm.ncsaUrl || '').trim(),
@@ -2076,9 +2077,10 @@ export const ProfilePage = ({
                 </div>
 
                 <div className="space-y-4">
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Highlight Tape URL (YouTube / Hudl / FieldLevel)</label>
-                    <input type="text" placeholder="https://youtu.be/..., https://www.hudl.com/video/..., or https://www.fieldlevel.com/app/profile/..." value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Highlight Tape URL or Embed Code (YouTube / Hudl / FieldLevel)</label>
+                    <HighlightLinkHelp />
+                    <input type="text" placeholder="Paste YouTube/Hudl/FieldLevel URL or <iframe src=&quot;...&quot;> embed code" value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
