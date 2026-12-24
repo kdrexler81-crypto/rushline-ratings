@@ -1860,23 +1860,37 @@ export const AdminPanel = ({ onBack }) => {
                         Saving this section recalculates RushLine Score (v2.1) and marks the athlete RushLine Verified. Profile bio and self-reported metrics stay untouched.
                       </p>
                     </div>
-                    {selectedPlayerDoc ? (
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider shrink-0 self-start sm:self-center border tabular-nums ${
-                          selectedPlayerDoc.isVerified
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
-                      >
-                        {selectedPlayerDoc.isVerified
-                          ? `Verified • Score ${Number(selectedPlayerDoc.dnaScore || 0).toFixed(1)}`
-                          : 'Currently Unverified'}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200 shrink-0 self-start sm:self-center">
-                        Select or Save Profile First
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
+                      {selectedPlayerDoc ? (
+                        <>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider border tabular-nums ${
+                              selectedPlayerDoc.isVerified
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {selectedPlayerDoc.isVerified
+                              ? `Verified • Score ${Number(selectedPlayerDoc.dnaScore || 0).toFixed(1)}`
+                              : 'Currently Unverified'}
+                          </span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              data-testid="admin-verified-section-edit-self-reported"
+                              onClick={() => setSelfReportedModalPlayer(selectedPlayerDoc)}
+                              className="px-3 py-1.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Edit3 size={12} aria-hidden="true" /> Edit Self-Reported Metrics
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                          Select or Save Profile First
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* COMBINE DETAILS */}
@@ -2001,6 +2015,11 @@ export const AdminPanel = ({ onBack }) => {
           db={db}
           appId={appId}
           isAdmin={isAdmin}
+          legacyPiiCleanupPatch={buildLegacyPiiCleanupPatch(
+            selfReportedModalPlayer
+              ? players.find((p) => p.id === selfReportedModalPlayer.id) || selfReportedModalPlayer
+              : null
+          )}
           onClose={() => setSelfReportedModalPlayer(null)}
           onSaved={(_playerId) => {
             const name = selfReportedModalPlayer?.name || 'Athlete';

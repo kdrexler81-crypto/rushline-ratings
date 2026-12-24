@@ -3,7 +3,7 @@
 // selfReportedMetrics without modifying verified clinic records, dnaScore, or playerPii.
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, updateDoc, deleteField } from 'firebase/firestore';
 import { X, Save, RotateCcw, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
 import {
   SELF_REPORTED_METRIC_KEYS,
@@ -19,6 +19,44 @@ import {
 } from '../AthleteSubmittedMetricsSection';
 
 export const ADMIN_EDITABLE_SELF_REPORTED_FIELDS = VISIBLE_SELF_REPORTED_FIELDS;
+
+const LEGACY_PUBLIC_PII_KEYS = [
+  'accessCode',
+  'athleteEmail',
+  'guardianEmail',
+  'parentEmail',
+  'email',
+  'athletePhone',
+  'guardianPhone',
+  'parentPhone',
+  'guardianName',
+  'familyAddress',
+];
+
+/**
+ * Builds the exact Firestore updateDoc payload for Admin selfReportedMetrics saves:
+ * writes strictly `selfReportedMetrics`, `updatedAt`, and `deleteField()` for any
+ * legacy forbidden PII keys present on the raw public player document so
+ * `hasNoPublicPlayerPii(request.resource.data)` always passes.
+ * Never touches `dnaScore`, `isVerified`, `metrics`, `combineHistory`, or `playerPii`.
+ */
+export function buildAdminSelfReportedUpdatePayload(player, payload, legacyPiiCleanupPatch = null) {
+  const cleanup = {};
+  if (legacyPiiCleanupPatch && typeof legacyPiiCleanupPatch === 'object') {
+    Object.assign(cleanup, legacyPiiCleanupPatch);
+  } else if (player && typeof player === 'object') {
+    for (const key of LEGACY_PUBLIC_PII_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(player, key)) {
+        cleanup[key] = deleteField();
+      }
+    }
+  }
+  return {
+    ...cleanup,
+    selfReportedMetrics: payload,
+    updatedAt: Date.now(),
+  };
+}
 
 const CATEGORY_GROUPS = [
   { id: 'speed', title: 'Speed & Agility' },
@@ -78,6 +116,7 @@ export const AdminSelfReportedMetricsModal = ({
   db,
   appId,
   isAdmin = false,
+  legacyPiiCleanupPatch = null,
   onClose,
   onSaved,
 }) => {
@@ -167,11 +206,12 @@ export const AdminSelfReportedMetricsModal = ({
 
     try {
       const playerRef = doc(db, 'artifacts', appId, 'public', 'data', 'players', String(player.id));
-      // Strictly update selfReportedMetrics + updatedAt only — never alter verified fields or playerPii
-      await updateDoc(playerRef, {
-        selfReportedMetrics: payload,
-        updatedAt: serverTimestamp(),
-      });
+      // Strictly update selfReportedMetrics + updatedAt + legacy public PII deleteField() cleanup only —
+      // never alter dnaScore, isVerified, metrics, combineHistory, or playerPii.
+      await updateDoc(
+        playerRef,
+        buildAdminSelfReportedUpdatePayload(player, payload, legacyPiiCleanupPatch)
+      );
       if (onSaved) onSaved(player.id, payload);
       if (onClose) onClose();
     } catch (err) {

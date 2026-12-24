@@ -11,6 +11,7 @@ import {
   buildAdminSelfReportedFormState,
   createEmptyAdminSelfReportedForm,
   validateAdminSelfReportedForm,
+  buildAdminSelfReportedUpdatePayload,
 } from '../src/components/admin/AdminSelfReportedMetricsModal.jsx';
 
 describe('Athlete Self-Reported Metrics — Schema, Validation & Formatting', () => {
@@ -143,5 +144,34 @@ describe('Athlete Self-Reported Metrics — Schema, Validation & Formatting', ()
     for (const key of SELF_REPORTED_METRIC_KEYS) {
       expect(clearedRes.payload[key]).toBeNull();
     }
+  });
+
+  it('buildAdminSelfReportedUpdatePayload writes strictly selfReportedMetrics + updatedAt + legacy PII deleteField cleanup', () => {
+    const rawLegacyPlayer = {
+      id: 'player-legacy',
+      name: 'Legacy Athlete',
+      dnaScore: 7.4,
+      isVerified: true,
+      metrics: { sprint: '4.95s' },
+      combineHistory: [{ date: '2026-04-01' }],
+      accessCode: 'OLD-123',
+      guardianEmail: 'parent@example.com',
+    };
+    const { payload } = validateAdminSelfReportedForm({ sprint: '5.10', mph: '17.2' });
+    const updatePayload = buildAdminSelfReportedUpdatePayload(rawLegacyPlayer, payload);
+
+    expect(updatePayload.selfReportedMetrics).toEqual(payload);
+    expect(typeof updatePayload.updatedAt).toBe('number');
+    // Strips legacy forbidden public PII keys
+    expect('accessCode' in updatePayload).toBe(true);
+    expect('guardianEmail' in updatePayload).toBe(true);
+    expect(updatePayload.accessCode).not.toBe('OLD-123');
+    expect(updatePayload.guardianEmail).not.toBe('parent@example.com');
+    // Never touches protected verified / profile fields
+    expect('dnaScore' in updatePayload).toBe(false);
+    expect('isVerified' in updatePayload).toBe(false);
+    expect('metrics' in updatePayload).toBe(false);
+    expect('combineHistory' in updatePayload).toBe(false);
+    expect('name' in updatePayload).toBe(false);
   });
 });
