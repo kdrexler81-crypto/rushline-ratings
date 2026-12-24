@@ -16,7 +16,8 @@ import { CoachEmailModal } from '../components/CoachEmailModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
-import { DIVISION_HUBS, buildItemListJsonLd, getCollegeSlug, getConferenceSlug } from '../utils/pseo';
+import { DIVISION_HUBS, buildItemListJsonLd, getCollegeSlug, getConferenceSlug, findStateByCode } from '../utils/pseo';
+import { getRegionForState } from '../utils/eventsHub';
 
 const DIVISIONS = [
   { value: 'All', label: 'All Divisions' },
@@ -59,7 +60,7 @@ const getScopedConferences = (colleges, divisionValue, stateValue) => {
 export const CollegeDirectory = ({ onBack }) => {
   const navigate = useNavigate();
   const { db, appId, isFirebaseActive, authUser, authRole, players, playerPiiById, familyData, user } = useApp();
-  const { colleges: COLLEGES_DB } = useColleges(db, appId, isFirebaseActive);
+  const { colleges: COLLEGES_DB, loadingColleges } = useColleges(db, appId, isFirebaseActive);
   const { collegeCount, collegeCountExact, collegeCountLabel } = useCollegeCount(COLLEGES_DB.length);
   const directorySeo = useMemo(() => {
     const base = getSeoForPath('/colleges', collegeCount);
@@ -113,10 +114,30 @@ export const CollegeDirectory = ({ onBack }) => {
   const [selectedDivision, setSelectedDivision] = useState('All');
   const [selectedConference, setSelectedConference] = useState('All');
   const [selectedState, setSelectedState] = useState('All');
+  const [quickScope, setQuickScope] = useState('all'); // 'my_state' | 'nearby_region' | 'all' | 'custom'
+  const [quickScopeTouched, setQuickScopeTouched] = useState(false);
   const [showTargetsOnly, setShowTargetsOnly] = useState(false);
   const [showQuestionnaireOnly, setShowQuestionnaireOnly] = useState(false);
   const [showRecruitingOnly, setShowRecruitingOnly] = useState(false);
   const [forceBlurPreview, setForceBlurPreview] = useState(false);
+
+  const athleteStateCode = (linkedPlayer?.state || '').trim().toUpperCase();
+  const athleteStateName = findStateByCode(athleteStateCode)?.stateName || athleteStateCode;
+  const athleteRegion = getRegionForState(athleteStateCode);
+  const activeNearbyRegion =
+    athleteRegion && athleteRegion !== 'Other'
+      ? athleteRegion
+      : selectedState !== 'All' && getRegionForState(selectedState) !== 'Other'
+      ? getRegionForState(selectedState)
+      : 'Northeast';
+
+  // Auto-select "My State" when the logged-in athlete has a state on file
+  useEffect(() => {
+    if (authRole === 'athlete' && athleteStateCode && !quickScopeTouched) {
+      setQuickScope('my_state');
+      setSelectedState(athleteStateCode);
+    }
+  }, [authRole, athleteStateCode, quickScopeTouched]);
 
   const questionnaireCount = useMemo(
     () =>
@@ -198,8 +219,28 @@ export const CollegeDirectory = ({ onBack }) => {
   };
 
   const handleStateChange = (nextState) => {
+    setQuickScopeTouched(true);
     setSelectedState(nextState);
+    if (nextState === 'All') {
+      setQuickScope('all');
+    } else if (athleteStateCode && nextState === athleteStateCode) {
+      setQuickScope('my_state');
+    } else {
+      setQuickScope('custom');
+    }
     syncConferenceToScope(selectedDivision, nextState);
+  };
+
+  const handleQuickScopeSelect = (scope) => {
+    setQuickScopeTouched(true);
+    setQuickScope(scope);
+    if (scope === 'my_state' && athleteStateCode) {
+      setSelectedState(athleteStateCode);
+      syncConferenceToScope(selectedDivision, athleteStateCode);
+    } else {
+      setSelectedState('All');
+      syncConferenceToScope(selectedDivision, 'All');
+    }
   };
 
   useEffect(() => {
@@ -234,7 +275,10 @@ export const CollegeDirectory = ({ onBack }) => {
         selectedConference === 'All' ||
         confValue.toLowerCase() === selectedConference.toLowerCase();
 
-      const matchesState = matchesCollegeState(c, selectedState);
+      const matchesState =
+        quickScope === 'nearby_region'
+          ? getRegionForState(c.state) === activeNearbyRegion
+          : matchesCollegeState(c, selectedState);
 
       const matchesTarget = !showTargetsOnly || isTargetSchool(c.name);
       const matchesQuestionnaire =
@@ -249,7 +293,7 @@ export const CollegeDirectory = ({ onBack }) => {
       }
       return (a.name || '').localeCompare(b.name || '');
     });
-  }, [COLLEGES_DB, searchTerm, selectedDivision, selectedConference, selectedState, showTargetsOnly, showQuestionnaireOnly, showRecruitingOnly, targetSchools]);
+  }, [COLLEGES_DB, searchTerm, selectedDivision, selectedConference, selectedState, quickScope, activeNearbyRegion, showTargetsOnly, showQuestionnaireOnly, showRecruitingOnly, targetSchools]);
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#0A192F] pb-24 animate-in fade-in">
@@ -303,6 +347,70 @@ export const CollegeDirectory = ({ onBack }) => {
       {/* FILTER BAR & TRADING-CARD GRID */}
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 -mt-10 relative z-10 box-border">
         <div className="bg-white rounded-2xl p-6 md:p-8 border border-slate-200/80 shadow-sm mb-10">
+          {/* 3-BUTTON QUICK FILTER PILL BAR: MY STATE / NEARBY REGION / ALL SCHOOLS */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-200/80">
+            <div
+              data-testid="colleges-quick-filter-bar"
+              role="group"
+              aria-label="Quick location filter"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <button
+                type="button"
+                data-testid="colleges-quick-my-state"
+                disabled={!athleteStateCode}
+                title={
+                  athleteStateCode
+                    ? `Filter to colleges in ${athleteStateName}`
+                    : 'Sign in with a state on your profile to filter by My State'
+                }
+                aria-pressed={quickScope === 'my_state'}
+                onClick={() => handleQuickScopeSelect('my_state')}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'my_state'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99] disabled:opacity-55 disabled:cursor-not-allowed'
+                }`}
+              >
+                My State{athleteStateName ? ` (${athleteStateName})` : ''}
+              </button>
+
+              <button
+                type="button"
+                data-testid="colleges-quick-nearby-region"
+                aria-pressed={quickScope === 'nearby_region'}
+                onClick={() => handleQuickScopeSelect('nearby_region')}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'nearby_region'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
+                }`}
+              >
+                Nearby Region{athleteStateCode ? ` (${activeNearbyRegion})` : ''}
+              </button>
+
+              <button
+                type="button"
+                data-testid="colleges-quick-all"
+                aria-pressed={quickScope === 'all'}
+                onClick={() => handleQuickScopeSelect('all')}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'all'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
+                }`}
+              >
+                All Schools ({COLLEGES_DB.length > 0 ? collegeCountExact : collegeCountLabel})
+              </button>
+            </div>
+
+            {!athleteStateCode && (
+              <span className="text-xs font-medium text-[#475569]">
+                Pick a state below or sign in to auto-filter to your home state.
+              </span>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-center">
             <div className="sm:col-span-2 lg:col-span-4 relative">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
@@ -336,6 +444,7 @@ export const CollegeDirectory = ({ onBack }) => {
               <select
                 aria-label="Filter by conference"
                 data-testid="college-conference-filter"
+                data-colleges-hydrated={loadingColleges ? 'false' : 'true'}
                 value={selectedConference}
                 disabled={availableConferences.length <= 1}
                 onChange={(e) => setSelectedConference(e.target.value)}

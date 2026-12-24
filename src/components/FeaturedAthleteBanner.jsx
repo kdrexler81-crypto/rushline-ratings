@@ -3,6 +3,10 @@ import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, Trophy, GraduationCap, MapPin } from 'lucide-react';
 import { isAthleteVerified, getVerifiedEventAttribution } from '../config/verification';
+import {
+  getResolvedRushLineScore,
+  formatResolvedRushLineScore,
+} from '../utils/ratingBenchmarks';
 import { VerificationBadge } from './VerificationBadge';
 import { AthleteAvatar } from './AthleteAvatar';
 
@@ -13,7 +17,7 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
   const featuredPlayers = useMemo(() => {
     return players
       .filter((p) => p.isHidden !== true && Boolean(p.isFeatured || p.featured))
-      .sort((a, b) => (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0));
+      .sort((a, b) => (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0));
   }, [players]);
 
   if (featuredPlayers.length === 0) return null;
@@ -83,7 +87,7 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
                   RushLine Score
                 </span>
                 <span className="text-lg font-extrabold text-[#007A99] font-metric leading-tight">
-                  {player.dnaScore || '0.0'}
+                  {formatResolvedRushLineScore(player, '—')}
                 </span>
               </div>
 

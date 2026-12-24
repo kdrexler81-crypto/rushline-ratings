@@ -607,12 +607,14 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await dismissTutorialIfOpen(page);
 
     await expect(page.getByRole('heading', { name: /Athlete Locker Room/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /My Profile/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /My Inbox/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Profile Analytics/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Matches & Directory/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Recruiting Roadmap/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Graphic Studio/i })).toBeVisible();
+    await expect(page.getByTestId('athlete-tab-home')).toBeVisible();
+    await expect(page.getByTestId('athlete-tab-profile')).toBeVisible();
+    await expect(page.getByTestId('athlete-tab-colleges')).toBeVisible();
+    await expect(page.getByTestId('athlete-tab-inbox')).toBeVisible();
+
+    // Switch to My Profile tab to inspect unlocked verified metrics & Share Card button
+    await page.getByTestId('athlete-tab-profile').click();
+    await expect(page.getByTestId('profile-share-card-btn')).toBeVisible();
 
     // Verified metrics are unlocked (not gated/blurred)
     await expect(page.getByText('4.92s').first()).toBeVisible({ timeout: 10000 });
@@ -3066,6 +3068,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     });
     await expect(page).toHaveURL(/\/athlete$/, { timeout: 15000 });
     await dismissTutorialIfOpen(page);
+    await page.getByTestId('athlete-tab-profile').click();
 
     const selfSection = page.getByTestId('athlete-submitted-metrics-section');
     await expect(selfSection).toBeVisible({ timeout: 10000 });
@@ -3117,6 +3120,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     // Reload on Desktop (1280x800) and verify persisted values survive reload with zero overflow
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('athlete-tab-profile').click();
     await expect(page.getByTestId('athlete-submitted-metrics-section')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
     await expect(page.getByTestId('self-reported-value-shuttle')).toHaveText('4.68s');
@@ -3132,6 +3136,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     // 2. Mobile (390x844): Edit metric on mobile viewport, reload, confirm persisted & zero overflow
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('athlete-tab-profile').click();
     const mobileSelfSection = page.getByTestId('athlete-submitted-metrics-section');
     await expect(mobileSelfSection).toBeVisible({ timeout: 15000 });
     await expect(mobileSelfSection.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
@@ -3145,6 +3150,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(mobileModal).toBeHidden({ timeout: 10000 });
 
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('athlete-tab-profile').click();
     await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.14s', { timeout: 15000 });
     await expect(page.getByTestId('self-reported-value-flag')).toHaveText('86%');
 
@@ -3221,6 +3227,8 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     });
     await expect(page).toHaveURL(/\/athlete$/, { timeout: 15000 });
     await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('get-recruited-ready-bar')).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('athlete-tab-profile').click();
 
     const unverifiedSection = page.getByTestId('athlete-submitted-metrics-section');
     await expect(unverifiedSection).toBeVisible({ timeout: 10000 });
@@ -3279,6 +3287,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     // Reload and confirm computed unverified score persists across Profile, Tier Progress, and Share Rating Card
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('athlete-tab-profile').click();
     await expect(page.getByTestId('self-reported-score-value')).toHaveText('7.1', { timeout: 15000 });
     await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
     await expect(page.getByTestId('tier-progress-score-value')).toHaveText('7.1');

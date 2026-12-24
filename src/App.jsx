@@ -675,7 +675,10 @@ export default function App() {
 
       <Footer />
       <ReportIssueButton />
-      <SiteAssistant userRole={authRole || 'public'} />
+      <SiteAssistant
+        userRole={authRole || 'public'}
+        hasMobileBottomNav={authRole === 'athlete' && location.pathname === '/athlete'}
+      />
       <Analytics />
     </div>
   );

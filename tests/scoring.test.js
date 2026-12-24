@@ -10,7 +10,11 @@ import {
 } from '../src/utils/dnaScore.js';
 import { getBestEverMetrics } from '../src/utils/bestMetrics.js';
 import { calculateSelfReportedDNAScore } from '../src/utils/selfReportedMetrics.js';
-import { resolveAthleteRatingForDisplay } from '../src/utils/ratingBenchmarks.js';
+import {
+  resolveAthleteRatingForDisplay,
+  getResolvedRushLineScore,
+  formatResolvedRushLineScore,
+} from '../src/utils/ratingBenchmarks.js';
 
 describe('DNA Score v2.1 — Weighting & Scale Invariants', () => {
   it('weights timed measurables at 70-75% and clinic drills at 25-30% for standard positions (ATH, WR_DB, RUSHER)', () => {
@@ -491,5 +495,73 @@ describe('DNA Score v2.1 — Athlete-Submitted (Hand-Timed Adjusted) Scoring', (
     expect(noneRes.score).toBeNull();
     expect(noneRes.benchmarkScore).toBeNull();
     expect(noneRes.tier).toBeNull();
+    expect(getResolvedRushLineScore({ isVerified: false, dnaScore: 0, metrics: {} })).toBeNull();
+    expect(formatResolvedRushLineScore({ isVerified: false, dnaScore: 0, metrics: {} })).toBe('—');
+  });
+
+  it('resolves identical non-zero RushLine Scores for Athlete Verified records across combineHistory, verifiedMetrics, and fallback calculation (never 0.0)', () => {
+    // 1. Verified athlete with top-level dnaScore: 0 / missing, score stored in combineHistory
+    const historyScoreAthlete = {
+      id: 'ver-hist-1',
+      isVerified: true,
+      dnaScore: 0,
+      primaryPos: 'WR',
+      grade: 10,
+      combineHistory: [{ date: '2026-11-10', dnaScore: 8.7, metrics: { sprint: '5.18s' } }],
+    };
+    expect(getResolvedRushLineScore(historyScoreAthlete)).toBe(8.7);
+    expect(formatResolvedRushLineScore(historyScoreAthlete)).toBe('8.7');
+
+    // 2. Verified athlete with nested metrics.dnaScore and missing top-level dnaScore
+    const nestedMetricsScoreAthlete = {
+      id: 'ver-nested-1',
+      isVerified: true,
+      dnaScore: null,
+      primaryPos: 'DB',
+      grade: 11,
+      combineHistory: [{ date: '2026-11-12', metrics: { dnaScore: 8.4, sprint: '5.22s' } }],
+    };
+    expect(getResolvedRushLineScore(nestedMetricsScoreAthlete)).toBe(8.4);
+    expect(formatResolvedRushLineScore(nestedMetricsScoreAthlete)).toBe('8.4');
+
+    // 3. Verified athlete with verified clinic metrics (e.g. redeemClinicCode verifiedMetrics) but missing/0 stored dnaScore
+    const metricsOnlyVerifiedAthlete = {
+      id: 'ver-metrics-only-1',
+      isVerified: true,
+      dnaScore: 0,
+      primaryPos: 'ATH',
+      grade: 10,
+      verifiedMetrics: {
+        sprint: '5.44s',
+        shuttle: '4.84s',
+        lDrill: '7.74s',
+        flag: '76%',
+        catching: '91%',
+      },
+      // Self-reported metrics must NEVER override a verified athlete's official score
+      selfReportedMetrics: {
+        sprint: 4.5,
+        shuttle: 4.1,
+        lDrill: 6.7,
+        flag: 99,
+        catching: 99,
+      },
+    };
+    const expectedVerified = calculateDNAScore({
+      player: {
+        primaryPos: 'ATH',
+        grade: 10,
+        metrics: metricsOnlyVerifiedAthlete.verifiedMetrics,
+      },
+    }).score;
+    expect(expectedVerified).toBe(8.0);
+    const resolved = resolveAthleteRatingForDisplay(metricsOnlyVerifiedAthlete);
+    expect(resolved.source).toBe('verified');
+    expect(resolved.score).toBe(expectedVerified);
+    expect(formatResolvedRushLineScore(metricsOnlyVerifiedAthlete)).toBe('8.0');
+
+    // 4. Sanitized preview entry with overallRating: 0 formats as "—" rather than "0.0"
+    expect(formatResolvedRushLineScore({ playerId: 'p0', overallRating: 0, isVerified: true })).toBe('—');
+    expect(formatResolvedRushLineScore({ playerId: 'p1', overallRating: 9.3, isVerified: true })).toBe('9.3');
   });
 });

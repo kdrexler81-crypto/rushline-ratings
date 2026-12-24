@@ -63,7 +63,7 @@ const getThemeKey = (userRole) => {
   return 'public';
 };
 
-export const SiteAssistant = ({ userRole }) => {
+export const SiteAssistant = ({ userRole, hasMobileBottomNav = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -163,7 +163,11 @@ export const SiteAssistant = ({ userRole }) => {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 print:hidden flex flex-col items-end">
+    <div
+      className={`fixed right-4 z-40 print:hidden flex flex-col items-end ${
+        hasMobileBottomNav ? 'bottom-20 md:bottom-4' : 'bottom-4'
+      }`}
+    >
       {/* Chat Panel */}
       {isOpen && (
         <div

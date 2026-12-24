@@ -1104,6 +1104,56 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
         spotlightHonor: { label: 'Weekly Spotlight', reason: 'Top 40-yd dash', awardedAt: '2026-12-20' },
       })
     ).toBe(true);
+    expect(
+      hasPreviewRelevantChange(base, {
+        ...base,
+        verifiedMetrics: { sprint: '5.10s', shuttle: '4.60s' },
+      })
+    ).toBe(true);
+  });
+
+  it('buildLeaderboardPreview resolves non-zero overallRating for verified athletes with nested combineHistory/metrics or verifiedMetrics fallback', () => {
+    const preview = buildLeaderboardPreview([
+      {
+        id: 'ver-nested',
+        name: 'Nested Score Verified',
+        gradYear: 2028,
+        primaryPos: 'WR',
+        state: 'NJ',
+        isVerified: true,
+        dnaScore: 0,
+        combineHistory: [{ date: '2026-11-10', metrics: { dnaScore: 8.9, sprint: '5.10s' } }],
+      },
+      {
+        id: 'ver-metrics-only',
+        name: 'Metrics Only Verified',
+        gradYear: 2028,
+        grade: 10,
+        primaryPos: 'ATH',
+        state: 'FL',
+        isVerified: true,
+        dnaScore: null,
+        verifiedMetrics: {
+          sprint: '5.44s',
+          shuttle: '4.84s',
+          lDrill: '7.74s',
+          flag: '76%',
+          catching: '91%',
+        },
+      },
+    ]);
+
+    expect(preview.topFive).toHaveLength(2);
+    expect(preview.topFive[0]).toMatchObject({
+      playerId: 'ver-nested',
+      overallRating: 8.9,
+      isVerified: true,
+    });
+    expect(preview.topFive[1]).toMatchObject({
+      playerId: 'ver-metrics-only',
+      overallRating: 8.0,
+      isVerified: true,
+    });
   });
 });
 

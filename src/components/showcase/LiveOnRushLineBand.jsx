@@ -5,6 +5,7 @@ import { ArrowRight, ExternalLink, Activity, Lock, ChevronRight } from 'lucide-r
 import { safeHttpUrl } from '../../utils/safeUrl';
 import { formatNewsDate } from '../../utils/newsWire';
 import { isAthleteVerified, isPreviewEntryVerified } from '../../config/verification';
+import { formatResolvedRushLineScore } from '../../utils/ratingBenchmarks';
 import { AthleteAvatar } from '../AthleteAvatar';
 import { VerificationBadge } from '../VerificationBadge';
 
@@ -230,8 +231,11 @@ export const LiveOnRushLineBand = ({
                             <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
                               Score
                             </span>
-                            <span className="block text-lg font-bold text-[#007A99] font-metric tabular-nums leading-tight">
-                              {Number(entry.overallRating || 0).toFixed(1)}
+                            <span
+                              data-testid="leaderboard-row-score"
+                              className="block text-lg font-bold text-[#007A99] font-metric tabular-nums leading-tight"
+                            >
+                              {formatResolvedRushLineScore(entry, '—')}
                             </span>
                           </div>
                           <ChevronRight
@@ -309,11 +313,7 @@ export const LiveOnRushLineBand = ({
                   const displayPos = athlete.primaryPos || athlete.position || 'ATH';
                   const photoSrc = athlete.photoUrl || athlete.avatar || athlete.photo || '';
                   const gradShort = String(athlete.gradYear || '').slice(-2);
-                  const rawScore = athlete.dnaScore ?? athlete.overallRating;
-                  const scoreDisplay =
-                    rawScore !== undefined && rawScore !== null && rawScore !== ''
-                      ? Number(rawScore).toFixed(1)
-                      : '—';
+                  const scoreDisplay = formatResolvedRushLineScore(athlete, '—');
                   const athleteKey =
                     athlete.id || athlete.playerId || athlete.uid || `featured-${displayName}-${idx}`;
 

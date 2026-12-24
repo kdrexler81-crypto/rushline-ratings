@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { RushLineWordmark } from '../components/BrandMark';
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { getPlayerProfileUrl } from '../config/site';
+import { formatResolvedRushLineScore } from '../utils/ratingBenchmarks';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
 
@@ -40,7 +41,7 @@ export const RosterPage = ({ onSelect, onBack }) => {
                       <div className="my-5 p-2 bg-white rounded-xl border border-slate-200 shadow-2xs"><QRCodeSVG value={getPlayerProfileUrl(p.id)} size={96} /></div>
                       <div className="w-full bg-slate-50/70 p-2.5 rounded-xl flex justify-between items-center mt-auto border border-slate-200/80">
                          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">RushLine Score</span>
-                         <span className="font-black text-sm text-[#007A99]" style={displayFont}>{p.dnaScore || "N/A"}</span>
+                         <span className="font-black text-sm text-[#007A99]" style={displayFont}>{formatResolvedRushLineScore(p, '—')}</span>
                       </div>
                    </div>
                 ))}

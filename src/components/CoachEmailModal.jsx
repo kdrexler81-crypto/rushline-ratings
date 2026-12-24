@@ -1,8 +1,9 @@
 // src/components/CoachEmailModal.jsx
-import React, { useState } from 'react';
-import { Mail, ExternalLink, XCircle, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Mail, ExternalLink, XCircle, Check, Sparkles } from 'lucide-react';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { getPlayerProfileUrl } from '../config/site';
+import { buildFriendlyIntroTemplate } from '../utils/outreachTemplates';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
 
@@ -37,9 +38,37 @@ export const buildCoachEmailPayload = (college, athlete) => {
 
 export const CoachEmailModal = ({ college, athlete, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const [templateApplied, setTemplateApplied] = useState(false);
+  const initialPayload = buildCoachEmailPayload(college, athlete);
+  const [subject, setSubject] = useState(initialPayload.subject);
+  const [body, setBody] = useState(initialPayload.body);
+
+  useEffect(() => {
+    if (!college) return;
+    const next = buildCoachEmailPayload(college, athlete);
+    setSubject(next.subject);
+    setBody(next.body);
+    setTemplateApplied(false);
+    setCopied(false);
+  }, [college, athlete]);
+
   if (!college) return null;
 
-  const { to, subject, body } = buildCoachEmailPayload(college, athlete);
+  const to = initialPayload.to;
+
+  const handleUseIntroTemplate = () => {
+    const firstName = String(athlete?.name || '').trim().split(/\s+/)[0] || '[First Name]';
+    const gradYear = athlete?.gradYear || '[Grad Year]';
+    const pos = athlete?.primaryPos || '[Position]';
+    setSubject(`Intro: ${firstName} | Class of ${gradYear} ${pos} — ${college.name}`);
+    setBody(
+      buildFriendlyIntroTemplate(athlete, {
+        coachName: college.coach,
+        schoolName: college.name,
+      })
+    );
+    setTemplateApplied(true);
+  };
 
   const launchEmailClient = (provider) => {
     const encTo = encodeURIComponent(to);
@@ -130,17 +159,27 @@ export const CoachEmailModal = ({ college, athlete, onClose }) => {
           </div>
 
           <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-5">
-            <div className="flex justify-between items-center mb-3">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
               <span className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-                Or Copy &amp; Paste Manually
+                Message Preview
               </span>
-              <button
-                type="button"
-                onClick={handleCopyAll}
-                className="text-xs font-bold uppercase tracking-wider bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] px-3.5 py-1.5 rounded-full transition-colors flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
-              >
-                {copied ? <><Check size={13} /> Copied!</> : 'Copy Full Email'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="coach-email-use-intro-template-btn"
+                  onClick={handleUseIntroTemplate}
+                  className="text-xs font-bold uppercase tracking-wider bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] px-3.5 py-1.5 rounded-full transition-colors flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F]"
+                >
+                  <Sparkles size={13} /> {templateApplied ? 'Intro Template Ready' : 'Use Intro Template'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyAll}
+                  className="text-xs font-bold uppercase tracking-wider bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] px-3.5 py-1.5 rounded-full transition-colors flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                >
+                  {copied ? <><Check size={13} /> Copied!</> : 'Copy Full Email'}
+                </button>
+              </div>
             </div>
             <p className="text-sm font-bold text-[#0A192F] truncate mb-1">
               To: <span className="font-medium text-[#475569]">{to}</span>
@@ -148,9 +187,13 @@ export const CoachEmailModal = ({ college, athlete, onClose }) => {
             <p className="text-sm font-bold text-[#0A192F] truncate mb-3">
               Subject: <span className="font-medium text-[#475569]">{subject}</span>
             </p>
-            <pre className="text-sm text-[#475569] bg-white border border-slate-200/80 rounded-xl p-4 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed">
-              {body}
-            </pre>
+            <textarea
+              rows={6}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              aria-label="Email message body"
+              className="w-full text-sm text-[#0A192F] bg-white border border-slate-200/80 rounded-xl p-3.5 font-sans leading-relaxed focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/25"
+            />
           </div>
         </div>
       </div>

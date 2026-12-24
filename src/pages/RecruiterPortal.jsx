@@ -24,6 +24,10 @@ import { AthleteAvatar } from '../components/AthleteAvatar';
 import { SUPPORT_EMAIL } from '../config/site';
 import { isAthleteVerified, getVerifiedEventAttribution } from '../config/verification';
 import { getBestEverMetrics, parsePositiveNumber } from '../utils/bestMetrics';
+import {
+  getResolvedRushLineScore,
+  formatResolvedRushLineScore,
+} from '../utils/ratingBenchmarks';
 import { safeHttpUrl } from '../utils/safeUrl';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
@@ -84,7 +88,7 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
            </div>
          </div>
       </td>
-      <td className="p-4 md:p-5 text-center"><span className="font-bold text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-200/80 shadow-xs font-metric tabular-nums">{best.dnaScore || '-'}</span></td>
+      <td className="p-4 md:p-5 text-center"><span className="font-bold text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-200/80 shadow-xs font-metric tabular-nums">{best.dnaScore || '—'}</span></td>
       <td className="p-4 md:p-5 text-center text-sm font-bold text-[#0A192F] font-metric tabular-nums">{player.primaryPos} / {player.gradYear}</td>
       <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.sprint || '-'}</td>
       <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.shuttle || '-'}</td>
@@ -181,7 +185,7 @@ const DraggableCard = ({ player, columnId, onClick, note, onEditNote, onMessageC
          </div>
          <div className="text-center shrink-0 pr-1">
            <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">DNA</span>
-           <span className="text-sm font-black text-[#007A99]" style={displayFont}>{player.dnaScore}</span>
+           <span className="text-sm font-black text-[#007A99]" style={displayFont}>{formatResolvedRushLineScore(player, '—')}</span>
          </div>
        </div>
 
@@ -244,7 +248,7 @@ const DragPreviewCard = ({ player }) => {
         </div>
         <div className="text-center shrink-0 pr-1">
           <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">DNA</span>
-          <span className="text-sm font-black text-[#007A99]" style={displayFont}>{player.dnaScore}</span>
+          <span className="text-sm font-black text-[#007A99]" style={displayFont}>{formatResolvedRushLineScore(player, '—')}</span>
         </div>
       </div>
     </div>
@@ -670,7 +674,16 @@ export const RecruiterPortal = ({ onSelect }) => {
   const bestMetricsById = useMemo(() => {
     const map = new Map();
     for (const p of players) {
-      map.set(p.id, getBestEverMetrics(p));
+      const best = getBestEverMetrics(p);
+      const resolvedScore = best.numeric.dnaScore ?? getResolvedRushLineScore(p);
+      map.set(p.id, {
+        ...best,
+        dnaScore: resolvedScore !== null ? resolvedScore.toFixed(1) : best.dnaScore,
+        numeric: {
+          ...best.numeric,
+          dnaScore: resolvedScore,
+        },
+      });
     }
     return map;
   }, [players]);
@@ -1406,7 +1419,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                          <p className="text-[10px] font-bold text-[#007A99] uppercase tracking-widest">{activeAthlete.primaryPos} • Class of {activeAthlete.gradYear}</p>
                        </div>
                      </div>
-                     <span className="hidden md:block font-black text-xl text-[#007A99] bg-slate-50 px-4 py-1.5 rounded-xl border border-slate-100 shadow-sm" style={displayFont}>{getPlayerBest(activeAthlete).dnaScore || activeAthlete.dnaScore}</span>
+                     <span className="hidden md:block font-black text-xl text-[#007A99] bg-slate-50 px-4 py-1.5 rounded-xl border border-slate-100 shadow-sm" style={displayFont}>{getPlayerBest(activeAthlete).dnaScore || formatResolvedRushLineScore(activeAthlete, '—')}</span>
                    </div>
                    
                    <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50 flex flex-col gap-4">
@@ -1588,7 +1601,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                           </td>
                           <td className="p-4 md:p-5 text-center">
                             <span className="font-black text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-100 shadow-sm" style={displayFont}>
-                              {best.dnaScore || p.dnaScore}
+                              {best.dnaScore || formatResolvedRushLineScore(p, '—')}
                             </span>
                           </td>
                           <td className="p-4 md:p-5 text-center text-xs font-bold text-slate-600">
@@ -1768,7 +1781,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="block text-xs font-black text-[#007A99]" style={displayFont}>{getPlayerBest(p).dnaScore || '-'}</span>
+                          <span className="block text-xs font-black text-[#007A99]" style={displayFont}>{getPlayerBest(p).dnaScore || '—'}</span>
                           {isAdded && (
                             <span className="text-[9px] font-extrabold text-[#007A99] uppercase">Added ✓</span>
                           )}
@@ -1889,7 +1902,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                                   >
                                     {metric.isScore ? (
                                       <div className="inline-flex flex-col items-center gap-1">
-                                        <span className="font-black text-2xl text-[#007A99]" style={displayFont}>{display || '0.0'}</span>
+                                        <span className="font-black text-2xl text-[#007A99]" style={displayFont}>{display || '—'}</span>
                                         {isWinner && (
                                           <span className="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0A192F] text-white">
                                             Best

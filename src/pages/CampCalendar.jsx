@@ -18,9 +18,16 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useColleges } from '../hooks/useColleges';
+import { useCollegeCount } from '../hooks/useCollegeCount';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
-import { EVENT_CATEGORY_HUBS, buildItemListJsonLd, getEventSlug } from '../utils/pseo';
+import {
+  EVENT_CATEGORY_HUBS,
+  buildItemListJsonLd,
+  getEventSlug,
+  findStateByCode,
+  getNearbyRegionalEvents,
+} from '../utils/pseo';
 import { safeHttpUrl } from '../utils/safeUrl';
 import { EventCard } from '../components/EventCard';
 import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
@@ -77,9 +84,32 @@ const EMPTY_FORM = {
 };
 
 export const CampCalendar = () => {
-  const { app, db, storage, appId, isFirebaseActive, authRole } = useApp();
+  const { app, db, storage, appId, isFirebaseActive, authUser, authRole, players, playerPiiById, familyData } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
+  const { collegeCountLabel } = useCollegeCount(colleges.length);
   const isAdmin = authRole === 'admin';
+
+  // Resolve logged-in athlete's home state for "My State" default quick filter
+  const activeUid = authUser?.uid || familyData?.uid || null;
+  const linkedPlayer = useMemo(() => {
+    if (!['parent', 'athlete'].includes(authRole) || !Array.isArray(players)) return null;
+    const matched =
+      players.find(
+        (p) =>
+          (activeUid && (p.ownerUid === activeUid || p.athleteUid === activeUid || p.guardianUid === activeUid)) ||
+          (familyData?.athleteId && p.id === familyData.athleteId) ||
+          Boolean(playerPiiById?.[p.id])
+      ) || null;
+    if (!matched) return null;
+    const pii = playerPiiById?.[matched.id];
+    return pii ? { ...matched, ...pii } : matched;
+  }, [authRole, players, activeUid, familyData?.athleteId, playerPiiById]);
+
+  const athleteStateCode = (linkedPlayer?.state || '').trim().toUpperCase();
+  const athleteStateName = findStateByCode(athleteStateCode)?.stateName || athleteStateCode;
+  const athleteRegion = getRegionForState(athleteStateCode);
+  const activeNearbyRegion =
+    athleteRegion && athleteRegion !== 'Other' ? athleteRegion : 'Northeast';
 
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -88,9 +118,17 @@ export const CampCalendar = () => {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('All'); // 'All' | 'region:Northeast' | 'NJ'
+  const [quickScopeTouched, setQuickScopeTouched] = useState(false);
   const [selectedDateRange, setSelectedDateRange] = useState('all');
   const [selectedFormat, setSelectedFormat] = useState('All');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+
+  // Auto-select "My State" when the logged-in athlete has a state on file
+  useEffect(() => {
+    if (authRole === 'athlete' && athleteStateCode && !quickScopeTouched) {
+      setSelectedLocation(athleteStateCode);
+    }
+  }, [authRole, athleteStateCode, quickScopeTouched]);
 
   // One-click Broken Link Report state
   const [reportingIds, setReportingIds] = useState({});
@@ -448,6 +486,7 @@ export const CampCalendar = () => {
   };
 
   const resetAllFilters = () => {
+    setQuickScopeTouched(true);
     setSelectedCategory('all');
     setSearchTerm('');
     setSelectedLocation('All');
@@ -455,6 +494,22 @@ export const CampCalendar = () => {
     setSelectedFormat('All');
     setVerifiedOnly(false);
   };
+
+  const quickScope =
+    selectedLocation === 'All'
+      ? 'all'
+      : athleteStateCode && selectedLocation === athleteStateCode
+      ? 'my_state'
+      : selectedLocation === `region:${activeNearbyRegion}`
+      ? 'nearby_region'
+      : 'custom';
+
+  const nearbyRegionalFallback = useMemo(() => {
+    if (filteredEvents.length > 0 || !selectedLocation || selectedLocation === 'All' || selectedLocation.startsWith('region:')) {
+      return null;
+    }
+    return getNearbyRegionalEvents(upcomingEvents, selectedLocation);
+  }, [filteredEvents.length, selectedLocation, upcomingEvents]);
 
   const hasActiveFilters =
     selectedCategory !== 'all' ||
@@ -495,6 +550,80 @@ export const CampCalendar = () => {
       {/* UNIFIED FILTER BAR & EVENTS GRID */}
       <div id="events-directory" className="max-w-[1600px] mx-auto px-4 sm:px-6 -mt-8 relative z-10">
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm space-y-5">
+          {/* 3-BUTTON QUICK FILTER PILL BAR: MY STATE / NEARBY REGION / ALL SCHOOLS & EVENTS */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
+            <div
+              data-testid="events-quick-filter-bar"
+              role="group"
+              aria-label="Quick location filter"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <button
+                type="button"
+                data-testid="events-quick-my-state"
+                disabled={!athleteStateCode}
+                title={
+                  athleteStateCode
+                    ? `Show events in ${athleteStateName}`
+                    : 'Sign in with a state on your profile to filter by My State'
+                }
+                aria-pressed={quickScope === 'my_state'}
+                onClick={() => {
+                  if (!athleteStateCode) return;
+                  setQuickScopeTouched(true);
+                  setSelectedLocation(athleteStateCode);
+                }}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'my_state'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99] disabled:opacity-55 disabled:cursor-not-allowed'
+                }`}
+              >
+                My State{athleteStateName ? ` (${athleteStateName})` : ''}
+              </button>
+
+              <button
+                type="button"
+                data-testid="events-quick-nearby-region"
+                aria-pressed={quickScope === 'nearby_region'}
+                onClick={() => {
+                  setQuickScopeTouched(true);
+                  setSelectedLocation(`region:${activeNearbyRegion}`);
+                }}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'nearby_region'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
+                }`}
+              >
+                Nearby Region{athleteStateCode ? ` (${activeNearbyRegion})` : ''}
+              </button>
+
+              <button
+                type="button"
+                data-testid="events-quick-all"
+                aria-pressed={quickScope === 'all'}
+                onClick={() => {
+                  setQuickScopeTouched(true);
+                  setSelectedLocation('All');
+                }}
+                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  quickScope === 'all'
+                    ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                    : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
+                }`}
+              >
+                All Schools ({collegeCountLabel})
+              </button>
+            </div>
+
+            {!athleteStateCode && (
+              <span className="text-xs font-medium text-[#475569]">
+                Showing all nationwide events — sign in to default to your state.
+              </span>
+            )}
+          </div>
+
           {/* Row 1: Category Pills + RushLine Verified Toggle */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div
@@ -560,7 +689,10 @@ export const CampCalendar = () => {
               aria-label="Filter by state or region"
               data-testid="events-location-filter"
               value={selectedLocation}
-              onChange={(e) => setSelectedLocation(e.target.value)}
+              onChange={(e) => {
+                setQuickScopeTouched(true);
+                setSelectedLocation(e.target.value);
+              }}
               className="lg:col-span-3 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               <option value="All">All States &amp; Regions</option>
@@ -659,20 +791,50 @@ export const CampCalendar = () => {
             <p className="text-sm font-medium text-[#475569]">Loading upcoming events...</p>
           </div>
         ) : filteredEvents.length === 0 ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-10 sm:p-14 text-center">
-            <Calendar size={34} className="mx-auto text-slate-300 mb-3" />
-            <h2 className="text-xl font-bold text-[#0A192F] font-display uppercase">No matching upcoming events</h2>
-            <p className="text-sm text-[#475569] mt-2 max-w-md mx-auto">
-              Try broadening your filters, or submit your college ID camp, combine, or tournament free.
-            </p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="mt-5 px-5 py-2.5 rounded-xl bg-[#0A192F] text-white text-sm font-bold uppercase tracking-wider"
-              >
-                Reset Filters
-              </button>
+          <div className="space-y-8">
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-10 sm:p-14 text-center">
+              <Calendar size={34} className="mx-auto text-slate-300 mb-3" />
+              <h2 className="text-xl font-bold text-[#0A192F] font-display uppercase">No matching upcoming events</h2>
+              <p className="text-sm text-[#475569] mt-2 max-w-md mx-auto">
+                Try broadening your filters, or submit your college ID camp, combine, or tournament free.
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="mt-5 px-5 py-2.5 rounded-xl bg-[#0A192F] text-white text-sm font-bold uppercase tracking-wider"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+
+            {nearbyRegionalFallback?.events?.length > 0 && (
+              <div data-testid="events-nearby-regional-fallback" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#007A99]">
+                      Nearby Regional Events ({nearbyRegionalFallback.region})
+                    </span>
+                    <h3 className="text-lg sm:text-xl font-bold text-[#0A192F] font-display uppercase mt-0.5">
+                      Upcoming Events Near {findStateByCode(selectedLocation)?.stateName || selectedLocation}
+                    </h3>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+                  {nearbyRegionalFallback.events.map((ev) => (
+                    <EventCard
+                      key={ev.id}
+                      event={ev}
+                      colleges={colleges}
+                      onReportBrokenLink={handleReportBrokenLink}
+                      reported={Boolean(reportedIds[ev.id])}
+                      reporting={Boolean(reportingIds[ev.id])}
+                      onEdit={isAdmin && isDnaOwnedEvent(ev) ? openEditModal : undefined}
+                    />
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         ) : (

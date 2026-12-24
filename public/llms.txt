@@ -2,7 +2,7 @@
 
 > Verified girls and women's flag football rankings, laser-timed combine testing, college program directory, events calendar, and 50-state high school sanctioning tracker.
 
-Last Updated: 2026-12-23
+Last Updated: 2026-12-24
 Canonical URL: https://www.rushlineratings.com/
 
 ## High School Girls Flag Football Sanctioning Status
@@ -13,8 +13,8 @@ Canonical URL: https://www.rushlineratings.com/
 - Interactive 50-State Tracker: https://www.rushlineratings.com/high-school-flag-football-sanctioning-tracker
 
 ## College Women's Flag Football Directory
-- Live Tracked Programs: 380+ college programs (scaling toward 439 programs across NCAA DI-DIII, NAIA, NJCAA, 3C2A, USCAA, and Club divisions).
-- NCAA Division I: 29 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d1)
+- Live Tracked Programs: 381+ college programs (scaling toward 439 programs across NCAA DI-DIII, NAIA, NJCAA, 3C2A, USCAA, and Club divisions).
+- NCAA Division I: 30 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d1)
 - NCAA Division II: 68 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d2)
 - NCAA Division III: 112 tracked programs (https://www.rushlineratings.com/colleges/division/ncaa-d3)
 - NAIA: 82 tracked programs (https://www.rushlineratings.com/colleges/division/naia)

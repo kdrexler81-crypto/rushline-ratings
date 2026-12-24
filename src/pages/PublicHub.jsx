@@ -21,9 +21,14 @@ import { EventFilmBanner } from '../components/showcase/EventFilmBanner';
 import { LiveOnRushLineBand } from '../components/showcase/LiveOnRushLineBand';
 import { VerificationBadge } from '../components/VerificationBadge';
 import { AthleteAvatar } from '../components/AthleteAvatar';
+import { InfoTooltip, RUSHLINE_SCORE_TOOLTIP } from '../components/InfoTooltip';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getSeoForPath } from '../config/seo';
 import { isMiddleSchool, getGradeFromGradYear } from '../utils/dnaScore';
+import {
+  getResolvedRushLineScore,
+  formatResolvedRushLineScore,
+} from '../utils/ratingBenchmarks';
 import {
   isAthleteVerified,
   isPreviewUnbackfilled,
@@ -136,7 +141,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     return visiblePlayers
       .filter((p) => (divisionTab === 'MS' ? isMiddleSchool(p) : !isMiddleSchool(p)))
       .sort((a, b) => {
-        const diff = (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0);
+        const diff = (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0);
         if (diff !== 0) return diff;
         const verifiedDiff = (isAthleteVerified(b) ? 1 : 0) - (isAthleteVerified(a) ? 1 : 0);
         if (verifiedDiff !== 0) return verifiedDiff;
@@ -212,11 +217,11 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     if (isAuthenticated) {
       const tagged = visiblePlayers
         .filter((p) => Boolean(p.isFeatured || p.featured))
-        .sort((a, b) => (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0));
+        .sort((a, b) => (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0));
       const seen = new Set(tagged.map((p) => p.id));
       const rest = [...visiblePlayers]
         .filter((p) => !seen.has(p.id))
-        .sort((a, b) => (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0));
+        .sort((a, b) => (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0));
       return [...tagged, ...rest].slice(0, 4);
     }
     return previewTopFive.slice(0, 4);
@@ -455,7 +460,17 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         <div className="col-span-6 text-white">Rank &amp; Athlete</div>
                         <div className="col-span-2 text-center">40-Yd</div>
                         <div className="col-span-2 text-center">5-10-5</div>
-                        <div className="col-span-2 text-right text-[#00E5FF]">RushLine Score</div>
+                        <div className="col-span-2 flex items-center justify-end gap-1 text-[#00E5FF]">
+                          <span>RushLine Score</span>
+                          <InfoTooltip
+                            text={RUSHLINE_SCORE_TOOLTIP}
+                            label="What is RushLine Score?"
+                            tone="dark"
+                            align="right"
+                            placement="bottom"
+                            testId="tooltip-leaderboard-score"
+                          />
+                        </div>
                       </div>
 
                       {/* Ranks #1–5 Preview Rows */}
@@ -541,11 +556,25 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                               {/* Overall Rating + Mobile Locked Splits Indicator */}
                               <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-2 shrink-0">
                                 <div className="text-right">
-                                  <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider whitespace-nowrap">
-                                    RushLine Score
+                                  <span className="inline-flex items-center justify-end gap-1 text-[11px] font-bold text-[#475569] uppercase tracking-wider whitespace-nowrap">
+                                    <span>RushLine Score</span>
+                                    {idx === 0 && (
+                                      <span className="sm:hidden">
+                                        <InfoTooltip
+                                          text={RUSHLINE_SCORE_TOOLTIP}
+                                          label="What is RushLine Score?"
+                                          align="right"
+                                          placement="bottom"
+                                          testId="tooltip-leaderboard-score-mobile"
+                                        />
+                                      </span>
+                                    )}
                                   </span>
-                                  <span className="text-lg sm:text-xl font-bold text-[#007A99] font-metric tabular-nums leading-tight">
-                                    {Number(entry.overallRating || 0).toFixed(1)}
+                                  <span
+                                    data-testid="leaderboard-row-score"
+                                    className="text-lg sm:text-xl font-bold text-[#007A99] font-metric tabular-nums leading-tight"
+                                  >
+                                    {formatResolvedRushLineScore(entry, '—')}
                                   </span>
                                   <span
                                     data-testid="locked-metric-cell-mobile"
@@ -700,8 +729,11 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                   </span>
                                 )}
                               </div>
-                              <span className="text-lg sm:text-xl font-bold text-[#007A99] font-metric">
-                                {player.dnaScore || '0.0'}
+                              <span
+                                data-testid="leaderboard-row-score"
+                                className="text-lg sm:text-xl font-bold text-[#007A99] font-metric tabular-nums"
+                              >
+                                {formatResolvedRushLineScore(player, '—')}
                               </span>
                             </div>
                             <ChevronRight size={16} className="text-slate-400 group-hover:text-[#007A99] transition-colors" />

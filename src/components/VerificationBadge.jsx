@@ -7,6 +7,7 @@ import {
   UNVERIFIED_TOOLTIP,
   isAthleteVerified,
 } from '../config/verification';
+import { InfoTooltip } from './InfoTooltip';
 
 /**
  * Perfect Game-style light-mode verification pill:
@@ -19,6 +20,7 @@ export const VerificationBadge = ({
   eventLabel = '',
   size = 'sm',
   variant = 'pill',
+  showTooltip = true,
   className = '',
 }) => {
   const verified =
@@ -78,40 +80,49 @@ export const VerificationBadge = ({
     : 'bg-white text-slate-600 border border-[#B8C4D0]';
 
   return (
-    <span
-      data-testid={verified ? 'verification-badge-verified' : 'verification-badge-unverified'}
-      title={tooltip}
-      aria-label={`${label}${cleanEvent ? ` \u2014 ${cleanEvent}` : ''}. ${tooltip}`}
-      className={`inline-flex items-center font-extrabold uppercase tracking-wider rounded-full whitespace-nowrap leading-none select-none max-w-full ${sizeClasses} ${pillClasses} ${className}`}
-    >
-      {verified && (
-        <svg
-          viewBox="0 0 16 16"
-          width={size === 'md' ? 13 : 11}
-          height={size === 'md' ? 13 : 11}
-          aria-hidden="true"
-          className="text-[#00E5FF] shrink-0"
-          fill="none"
-        >
-          <circle cx="8" cy="8" r="7" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.5" />
-          <path
-            d="M4.8 8.2L7 10.4L11.4 5.8"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-      <span className="truncate">
-        {label}
-        {cleanEvent ? (
-          <span className="font-semibold normal-case tracking-normal text-[#B8C4D0]">
-            {' \u2022 '}
-            {cleanEvent}
-          </span>
-        ) : null}
+    <span className={`inline-flex items-center gap-1 max-w-full ${className}`}>
+      <span
+        data-testid={verified ? 'verification-badge-verified' : 'verification-badge-unverified'}
+        title={tooltip}
+        aria-label={`${label}${cleanEvent ? ` \u2014 ${cleanEvent}` : ''}. ${tooltip}`}
+        className={`inline-flex items-center font-extrabold uppercase tracking-wider rounded-full whitespace-nowrap leading-none select-none max-w-full ${sizeClasses} ${pillClasses}`}
+      >
+        {verified && (
+          <svg
+            viewBox="0 0 16 16"
+            width={size === 'md' ? 13 : 11}
+            height={size === 'md' ? 13 : 11}
+            aria-hidden="true"
+            className="text-[#00E5FF] shrink-0"
+            fill="none"
+          >
+            <circle cx="8" cy="8" r="7" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.5" />
+            <path
+              d="M4.8 8.2L7 10.4L11.4 5.8"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
+        <span className="truncate">
+          {label}
+          {cleanEvent ? (
+            <span className="font-semibold normal-case tracking-normal text-[#B8C4D0]">
+              {' \u2022 '}
+              {cleanEvent}
+            </span>
+          ) : null}
+        </span>
       </span>
+      {!verified && showTooltip && (
+        <InfoTooltip
+          text={UNVERIFIED_TOOLTIP}
+          label="About Unverified badge"
+          testId="tooltip-unverified"
+        />
+      )}
     </span>
   );
 };

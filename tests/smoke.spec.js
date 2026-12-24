@@ -2159,12 +2159,15 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await page.goto('/colleges', { waitUntil: 'domcontentloaded' });
       const collegeCards = page.getByTestId('college-trading-card');
       await expect(collegeCards.first()).toBeVisible({ timeout: 15000 });
+
+      // Wait for live Firestore college dataset hydration before snapshotting baseline counts & conferences
+      const confSelect = page.getByTestId('college-conference-filter');
+      await expect(confSelect).toBeVisible();
+      await expect(confSelect).toHaveAttribute('data-colleges-hydrated', 'true', { timeout: 15000 });
       const totalVisible = await collegeCards.count();
       expect(totalVisible).toBeGreaterThan(20);
 
       // Verify dynamic Conference dropdown has "All Conferences" default and sorted unique options
-      const confSelect = page.getByTestId('college-conference-filter');
-      await expect(confSelect).toBeVisible();
       await expect(confSelect).toHaveValue('All');
       const confOptions = await confSelect.locator('option').allInnerTexts();
       expect(confOptions[0]).toBe('All Conferences');
@@ -2757,5 +2760,193 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       violations,
       `Structured Data JSON-LD gate violations:\n${violations.slice(0, 15).join('\n')}`
     ).toEqual([]);
+  });
+
+  test('Athlete ease-of-use: quick filter pill bars on /colleges & /events, plain-English metric tooltips, and zero overflow on desktop (1280x800) & mobile (390x844)', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+
+      // 1. /colleges 3-button quick filter pill bar (My State / Nearby Region / All Schools dynamic count)
+      await page.goto('/colleges', { waitUntil: 'domcontentloaded' });
+      const collegeQuickBar = page.getByTestId('colleges-quick-filter-bar');
+      await expect(collegeQuickBar).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('colleges-quick-my-state')).toBeVisible();
+      await expect(page.getByTestId('colleges-quick-nearby-region')).toBeVisible();
+      const allSchoolsBtn = page.getByTestId('colleges-quick-all');
+      await expect(allSchoolsBtn).toBeVisible();
+      const allSchoolsLabel = (await allSchoolsBtn.innerText()).trim();
+      expect(allSchoolsLabel).toMatch(/All Schools\s*\(\d{3}\+?\)/i);
+      expect(allSchoolsLabel).not.toContain('320+');
+
+      // Clicking Nearby Region filters cleanly and clicking All Schools restores full list
+      await page.getByTestId('colleges-quick-nearby-region').click();
+      await expect(page.getByTestId('colleges-quick-nearby-region')).toHaveAttribute('aria-pressed', 'true');
+      await allSchoolsBtn.click();
+      await expect(allSchoolsBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const collegesOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        collegesOverflow.scrollWidth,
+        `Horizontal overflow on /colleges at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(collegesOverflow.innerWidth);
+
+      // 2. /events 3-button quick filter pill bar + 0-event state Nearby Regional Events fallback preserved
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+      const eventsQuickBar = page.getByTestId('events-quick-filter-bar');
+      await expect(eventsQuickBar).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('events-quick-my-state')).toBeVisible();
+      await expect(page.getByTestId('events-quick-nearby-region')).toBeVisible();
+      const eventsAllBtn = page.getByTestId('events-quick-all');
+      await expect(eventsAllBtn).toBeVisible();
+      expect((await eventsAllBtn.innerText()).trim()).not.toContain('320+');
+
+      const eventsOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        eventsOverflow.scrollWidth,
+        `Horizontal overflow on /events at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(eventsOverflow.innerWidth);
+
+      // 3. Plain-English RushLine Score "?" tooltip on /leaderboard & public profile (tap-friendly on mobile)
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+      const firstRow = page.getByTestId('leaderboard-preview-row').first();
+      await expect(firstRow).toBeVisible({ timeout: 15000 });
+
+      const lbTooltipTrigger =
+        viewport.width >= 640
+          ? page.getByTestId('tooltip-leaderboard-score')
+          : page.getByTestId('tooltip-leaderboard-score-mobile');
+      await expect(lbTooltipTrigger).toBeVisible();
+      await lbTooltipTrigger.click();
+      const tooltipEl = page.getByRole('tooltip');
+      await expect(tooltipEl).toBeVisible();
+      await expect(tooltipEl).toContainText(
+        /Your overall athleticism rating out of 100 based on timed speed and drill scores\./i
+      );
+      await page.keyboard.press('Escape');
+      await expect(tooltipEl).toBeHidden();
+
+      // Navigate into public profile and confirm RushLine Score tooltip renders cleanly without overflow
+      await firstRow.click();
+      await expect(page).toHaveURL(/\/player\//);
+      const profileScoreTip = page.getByTestId('tooltip-rushline-score');
+      await expect(profileScoreTip).toBeVisible({ timeout: 10000 });
+      await profileScoreTip.click();
+      await expect(page.getByRole('tooltip')).toContainText(
+        /Your overall athleticism rating out of 100 based on timed speed and drill scores\./i
+      );
+      await page.keyboard.press('Escape');
+
+      const profileOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        profileOverflow.scrollWidth,
+        `Horizontal overflow on /player/* at ${viewport.width}x${viewport.height}`
+      ).toBeLessThanOrEqual(profileOverflow.innerWidth);
+    }
+
+    // Confirm existing 0-event state page Nearby Regional Events fallback remains intact
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/events/state/wyoming', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('nearby-regional-events')).toBeVisible({ timeout: 10000 });
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Verified athletes display exact non-zero RushLine Score parity across homepage, /leaderboard, and Profile Page on 1280x800 and 390x844 (never 0.0)', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !isBenignExternalResourceError(msg)) {
+        const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+        consoleErrors.push(`${msg.text()}${loc}`);
+      }
+    });
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+
+      // 1. Homepage Live on RushLine band verified preview rows never display 0.0
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      const liveBand = page.getByTestId('live-on-rushline-band');
+      await liveBand.scrollIntoViewIfNeeded();
+      const homeRows = liveBand.getByTestId('leaderboard-preview-row');
+      await expect(homeRows.first()).toBeVisible({ timeout: 15000 });
+      const homeRowCount = await homeRows.count();
+      expect(homeRowCount).toBeGreaterThan(0);
+
+      for (let i = 0; i < homeRowCount; i++) {
+        const row = homeRows.nth(i);
+        const hasVerifiedShield =
+          (await row.locator('img[src="/images/brand/verified-badge.webp"][alt="RushLine Verified"]').count()) > 0;
+        if (hasVerifiedShield) {
+          const scoreText = (await row.getByTestId('leaderboard-row-score').innerText()).trim();
+          expect(scoreText, `Homepage verified row ${i + 1} rendered 0.0`).not.toBe('0.0');
+          expect(scoreText).toMatch(/^[1-9]\d*\.\d$/);
+        }
+      }
+
+      // 2. /leaderboard verified preview rows never display 0.0 and match Profile Page header score exactly
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+      const lbRows = page.getByTestId('leaderboard-preview-row');
+      await expect(lbRows.first()).toBeVisible({ timeout: 15000 });
+      const lbCount = await lbRows.count();
+      expect(lbCount).toBeGreaterThan(0);
+
+      let firstVerifiedRowIdx = -1;
+      let firstVerifiedLbScore = '';
+      for (let i = 0; i < lbCount; i++) {
+        const row = lbRows.nth(i);
+        const hasVerifiedShield =
+          (await row.locator('img[src="/images/brand/verified-badge.webp"][alt="RushLine Verified"]').count()) > 0;
+        if (hasVerifiedShield) {
+          const scoreText = (await row.getByTestId('leaderboard-row-score').innerText()).trim();
+          expect(scoreText, `/leaderboard verified row ${i + 1} rendered 0.0`).not.toBe('0.0');
+          expect(scoreText).toMatch(/^[1-9]\d*\.\d$/);
+          if (firstVerifiedRowIdx === -1) {
+            firstVerifiedRowIdx = i;
+            firstVerifiedLbScore = scoreText;
+          }
+        }
+      }
+
+      expect(firstVerifiedRowIdx).toBeGreaterThanOrEqual(0);
+      await lbRows.nth(firstVerifiedRowIdx).click();
+      await expect(page).toHaveURL(/\/player\//);
+      await expect(page.locator('h1').first()).toBeVisible({ timeout: 10000 });
+
+      const profileScoreText = (await page.getByTestId('profile-header-score-value').innerText()).trim();
+      expect(profileScoreText).not.toBe('0.0');
+      expect(profileScoreText).toBe(firstVerifiedLbScore);
+    }
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
 });

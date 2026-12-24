@@ -16,6 +16,13 @@ import {
   calculateSelfReportedDNAScore,
 } from '../utils/selfReportedMetrics';
 import { isAthleteVerified } from '../config/verification';
+import {
+  InfoTooltip,
+  RUSHLINE_SCORE_TOOLTIP,
+  MAX_SPEED_TOOLTIP,
+  UNVERIFIED_METRIC_TOOLTIP,
+  UNTESTED_METRICS_PROMPT,
+} from './InfoTooltip';
 
 const CATEGORY_GROUPS = [
   { id: 'speed', title: 'Speed & Agility' },
@@ -165,6 +172,11 @@ export const AthleteSubmittedMetricsSection = ({
             >
               Unverified / Athlete Submitted
             </span>
+            <InfoTooltip
+              text={UNVERIFIED_METRIC_TOOLTIP}
+              label="What does Unverified mean?"
+              testId="tooltip-self-reported-unverified"
+            />
           </div>
           <p className="text-xs font-medium text-[#475569] leading-relaxed">
             {isVerifiedProfile
@@ -205,10 +217,15 @@ export const AthleteSubmittedMetricsSection = ({
         >
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A192F] font-display">
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-[#0A192F] font-display">
                 {savedScoreResult.isMS
                   ? `Estimated MS Grade ${savedScoreResult.grade} RushLine Score`
                   : 'Estimated RushLine Score'}
+                <InfoTooltip
+                  text={RUSHLINE_SCORE_TOOLTIP}
+                  label="What is RushLine Score?"
+                  testId="tooltip-self-reported-score"
+                />
               </span>
               <span className="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 border border-[#B8C4D0]">
                 Unverified / Athlete Submitted
@@ -249,9 +266,12 @@ export const AthleteSubmittedMetricsSection = ({
       )}
 
       {!hasMetrics ? (
-        <div className="rounded-xl bg-[#F8FAFC] border border-dashed border-slate-300 px-4 py-5 text-center space-y-2">
+        <div
+          data-testid="self-reported-empty-prompt"
+          className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-5 text-center space-y-2"
+        >
           <p className="text-sm font-bold text-[#0A192F]">
-            No athlete-submitted metrics entered yet.
+            {UNTESTED_METRICS_PROMPT}
           </p>
           <p className="text-xs text-[#475569] max-w-lg mx-auto">
             Add your training or camp baseline splits (40-yd dash, 5-10-5 shuttle, L-drill, jumps, or drill percentages) so coaches can see your current numbers while you schedule an official RushLine Verified combine.
@@ -262,14 +282,23 @@ export const AthleteSubmittedMetricsSection = ({
           {displayFields.map((field) => {
             const rawVal = currentMap[field.key];
             const formatted = formatSelfReportedMetricValue(field.key, rawVal);
+            const isMaxSpeed = field.key === 'mph';
             return (
               <div
                 key={field.key}
                 data-testid={`self-reported-tile-${field.key}`}
                 className="rounded-xl p-3.5 border border-slate-200/90 bg-[#F8FAFC] text-center min-w-0"
               >
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
-                  {field.label}
+                <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="truncate">{isMaxSpeed ? 'Max Speed (10m fly)' : field.label}</span>
+                  {isMaxSpeed && (
+                    <InfoTooltip
+                      text={MAX_SPEED_TOOLTIP}
+                      label="About Max Speed (10m fly)"
+                      align="right"
+                      testId="tooltip-self-reported-max-speed"
+                    />
+                  )}
                 </span>
                 <span
                   data-testid={`self-reported-value-${field.key}`}

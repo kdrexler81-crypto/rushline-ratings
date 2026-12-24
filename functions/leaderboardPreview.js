@@ -2,6 +2,7 @@
 // Pure aggregation & strict allow-list sanitizer for /artifacts/{appId}/public/data/public_leaderboard/preview.
 
 const { assertSafeId } = require("./securityHelpers");
+const { calculateDNAScore } = require("./dnaScoreServer");
 
 const MAX_PREVIEW_ENTRIES = 5;
 
@@ -47,20 +48,59 @@ function parseRating(raw) {
 
 /**
  * Resolve an athlete's overall rating consistently with authenticated views
- * (max across top-level dnaScore and combineHistory entries).
+ * (max across top-level dnaScore, metrics/verifiedMetrics, and combine/event history,
+ * with a v2.1 calculateDNAScore fallback for verified athletes whose stored dnaScore is missing/0).
  */
 function extractOverallRating(player) {
   if (!player || typeof player !== "object") return 0;
 
-  let best = parseRating(player.dnaScore ?? player.overallRating ?? player.score);
+  let best = null;
+  const consider = (raw) => {
+    const candidate = parseRating(raw);
+    if (candidate !== null && (best === null || candidate > best)) {
+      best = candidate;
+    }
+  };
 
-  if (Array.isArray(player.combineHistory)) {
-    for (const entry of player.combineHistory) {
+  consider(player.dnaScore ?? player.overallRating ?? player.score);
+  if (player.metrics && typeof player.metrics === "object") {
+    consider(player.metrics.dnaScore ?? player.metrics.overallRating ?? player.metrics.score);
+  }
+  if (player.verifiedMetrics && typeof player.verifiedMetrics === "object") {
+    consider(
+      player.verifiedMetrics.dnaScore ??
+        player.verifiedMetrics.overallRating ??
+        player.verifiedMetrics.score
+    );
+  }
+
+  for (const historyArr of [player.combineHistory, player.eventHistory, player.events]) {
+    if (!Array.isArray(historyArr)) continue;
+    for (const entry of historyArr) {
       if (!entry || typeof entry !== "object") continue;
-      const candidate = parseRating(entry.dnaScore ?? entry.score);
-      if (candidate !== null && (best === null || candidate > best)) {
-        best = candidate;
+      consider(entry.dnaScore ?? entry.overallRating ?? entry.score);
+      if (entry.metrics && typeof entry.metrics === "object") {
+        consider(entry.metrics.dnaScore ?? entry.metrics.overallRating ?? entry.metrics.score);
       }
+    }
+  }
+
+  // Fallback for verified athletes with verified combine metrics on file but missing/0 stored dnaScore
+  if (best === null && isAthleteVerified(player)) {
+    const mergedVerifiedMetrics = {
+      ...(player.metrics && typeof player.metrics === "object" ? player.metrics : {}),
+      ...(player.verifiedMetrics && typeof player.verifiedMetrics === "object"
+        ? player.verifiedMetrics
+        : {}),
+    };
+    const recalc = calculateDNAScore({
+      player: {
+        ...player,
+        metrics: mergedVerifiedMetrics,
+      },
+    });
+    if (recalc && Number.isFinite(recalc.score) && recalc.score > 0) {
+      best = recalc.score;
     }
   }
 
@@ -70,6 +110,7 @@ function extractOverallRating(player) {
 const PREVIEW_RELEVANT_FIELDS = Object.freeze([
   "name",
   "gradYear",
+  "grade",
   "primaryPos",
   "state",
   "avatar",
@@ -77,7 +118,12 @@ const PREVIEW_RELEVANT_FIELDS = Object.freeze([
   "dnaScore",
   "overallRating",
   "score",
+  "metrics",
+  "verifiedMetrics",
+  "speedVerifications",
   "combineHistory",
+  "eventHistory",
+  "events",
   "isVerified",
   "verifiedEvent",
   "spotlightHonor",

@@ -2,7 +2,7 @@
 // Pure, deterministic benchmark helpers for Tier Progress and MileSplit-style Percentile Rankings.
 // Never mutates inputs, performs no Firestore reads/writes, and keeps Max Speed excluded from dnaScore/tier math.
 
-import { getGradeFromGradYear, isMiddleSchool } from './dnaScore';
+import { calculateDNAScore, getGradeFromGradYear, isMiddleSchool } from './dnaScore';
 import { getBestEverMetrics, parsePositiveNumber, parseBroadJumpInches } from './bestMetrics';
 import { calculateSelfReportedDNAScore } from './selfReportedMetrics';
 import {
@@ -443,7 +443,30 @@ export function resolveAthleteRatingForDisplay(player) {
   const hasOfficialScore = officialNum !== null && officialNum > 0;
 
   if (verified) {
-    if (!hasOfficialScore) {
+    let resolvedScore = hasOfficialScore ? officialNum : null;
+
+    // Fallback: if a verified athlete has official clinic metrics on file (metrics,
+    // verifiedMetrics, or combineHistory) but top-level dnaScore is missing/0, compute
+    // their official v2.1 score from verified clinic metrics only (never selfReportedMetrics).
+    if (resolvedScore === null) {
+      const mergedVerifiedMetrics = {
+        ...(player.metrics && typeof player.metrics === 'object' ? player.metrics : {}),
+        ...(player.verifiedMetrics && typeof player.verifiedMetrics === 'object'
+          ? player.verifiedMetrics
+          : {}),
+      };
+      const recalc = calculateDNAScore({
+        player: {
+          ...player,
+          metrics: mergedVerifiedMetrics,
+        },
+      });
+      if (Number.isFinite(recalc?.score) && recalc.score > 0) {
+        resolvedScore = recalc.score;
+      }
+    }
+
+    if (resolvedScore === null || resolvedScore <= 0) {
       return {
         source: 'none',
         score: null,
@@ -457,7 +480,7 @@ export function resolveAthleteRatingForDisplay(player) {
         weightCoverage: 0,
       };
     }
-    const score = Number(officialNum.toFixed(1));
+    const score = Number(resolvedScore.toFixed(1));
     const benchmarkScore = toBenchmarkScore(score);
     const tierProgress = getTierProgress(benchmarkScore ?? 0);
     return {
@@ -526,6 +549,25 @@ export function resolveAthleteRatingForDisplay(player) {
     isSelfReported: false,
     weightCoverage: 0,
   };
+}
+
+/**
+ * Returns the resolved positive RushLine Score (1-decimal number) or null if unrated.
+ * Uses resolveAthleteRatingForDisplay as the single source of truth across
+ * ProfilePage, Leaderboard, Featured Athletes, RecruiterPortal, and Roster views.
+ */
+export function getResolvedRushLineScore(player) {
+  const { score } = resolveAthleteRatingForDisplay(player);
+  return Number.isFinite(score) && score > 0 ? score : null;
+}
+
+/**
+ * Formats an athlete's resolved RushLine Score to 1 decimal place (e.g. "8.6"),
+ * rendering `fallback` ("—") instead of a misleading "0.0" when uncalculated.
+ */
+export function formatResolvedRushLineScore(player, fallback = '—') {
+  const score = getResolvedRushLineScore(player);
+  return score !== null ? score.toFixed(1) : fallback;
 }
 
 /**

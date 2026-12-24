@@ -1,6 +1,6 @@
 // src/pages/ProfilePage.jsx
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { doc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
@@ -14,6 +14,12 @@ import { AwardsSection } from '../components/AwardsSection';
 import { SeasonStatsSection } from '../components/SeasonStatsSection';
 import { AthleteSubmittedMetricsSection } from '../components/AthleteSubmittedMetricsSection';
 import { VerificationBadge } from '../components/VerificationBadge';
+import {
+  InfoTooltip,
+  RUSHLINE_SCORE_TOOLTIP,
+  MAX_SPEED_TOOLTIP,
+  UNTESTED_METRICS_PROMPT,
+} from '../components/InfoTooltip';
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { RushLineWordmark } from '../components/BrandMark';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
@@ -21,6 +27,10 @@ import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
 import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool } from '../utils/dnaScore';
 import { calculateSelfReportedDNAScore } from '../utils/selfReportedMetrics';
+import {
+  getResolvedRushLineScore,
+  resolveAthleteRatingForDisplay,
+} from '../utils/ratingBenchmarks';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { SpotlightBadge } from '../components/SpotlightBadge';
 import {
@@ -214,7 +224,13 @@ const normalizePreviewPlayer = (entry, preview = null) => {
   };
 };
 
-export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOpenLogin }) => {
+export const ProfilePage = ({
+  onBack,
+  embeddedPlayerId,
+  isEmbedded = false,
+  onOpenLogin,
+  openEditSignal = 0,
+}) => {
   const { id: paramId } = useParams();
   const id = embeddedPlayerId || paramId;
   const navigate = useNavigate();
@@ -389,9 +405,9 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
     }
     const targetIsMS = isMiddleSchool(player);
     const divRoster = players
-      .filter((p) => p.isHidden !== true && isMiddleSchool(p) === targetIsMS && Number(p.dnaScore) > 0)
+      .filter((p) => p.isHidden !== true && isMiddleSchool(p) === targetIsMS && (getResolvedRushLineScore(p) ?? 0) > 0)
       .sort((a, b) => {
-        const diff = (Number(b.dnaScore) || 0) - (Number(a.dnaScore) || 0);
+        const diff = (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0);
         if (diff !== 0) return diff;
         const verifiedDiff = (isAthleteVerified(b) ? 1 : 0) - (isAthleteVerified(a) ? 1 : 0);
         if (verifiedDiff !== 0) return verifiedDiff;
@@ -432,6 +448,69 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
+
+  const hasValidRole = ['admin', 'recruiter', 'scout', 'parent', 'athlete'].includes(authRole);
+  const isLocked = !hasValidRole || forceBlurPreview;
+
+  const currentUid = authUser?.uid || familyData?.uid || null;
+  const playerPii = player?.id ? (playerPiiById?.[player.id] || null) : null;
+  const isOwner = Boolean(
+    player && (
+      (currentUid && (
+        player.ownerUid === currentUid ||
+        player.athleteUid === currentUid ||
+        player.guardianUid === currentUid ||
+        (Array.isArray(player.guardianUids) && player.guardianUids.includes(currentUid))
+      )) ||
+      (familyData?.athleteId && String(familyData.athleteId) === String(player.id)) ||
+      ((authRole === 'parent' || authRole === 'athlete') && Boolean(playerPii))
+    )
+  );
+  const canCustomize = authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
+  const canEditSelfMetrics = Boolean(!isLocked && (authRole === 'parent' || authRole === 'athlete') && isOwner);
+  const canViewHidden = isEmbedded || authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
+
+  const buildEditFormState = (overrides = {}) => ({
+    name: player?.name || '',
+    avatar: player?.avatar || player?.photo || '',
+    primaryPos: player?.primaryPos || 'WR',
+    secondaryPos: player?.secondaryPos || '',
+    gradYear: player?.gradYear || '',
+    state: player?.state || '',
+    height: player?.height || player?.metrics?.height || '',
+    weight: player?.weight || player?.metrics?.weight || '',
+    externalClub: player?.externalClub || player?.thirdPartyClub || '',
+    gpa: player?.gpa || '',
+    satAct: player?.satAct || player?.sat || '',
+    twitter: player?.twitter || player?.social || '',
+    instagram: player?.instagram || '',
+    youtube: player?.youtube || '',
+    tiktok: player?.tiktok || '',
+    hudlLink: player?.hudlLink || player?.highlightUrl || '',
+    hudlProfileUrl: player?.hudlProfileUrl || '',
+    maxPrepsUrl: player?.maxPrepsUrl || '',
+    ncsaUrl: player?.ncsaUrl || '',
+    instagramReelsUrl: player?.instagramReelsUrl || '',
+    offers: Array.isArray(player?.offers) ? player.offers : [],
+    coachReferences: {
+      hsName: player?.coachReferences?.hsName || '',
+      hsEmail: player?.coachReferences?.hsEmail || '',
+      hsPhone: player?.coachReferences?.hsPhone || '',
+      clubName: player?.coachReferences?.clubName || '',
+      clubEmail: player?.coachReferences?.clubEmail || '',
+      clubPhone: player?.coachReferences?.clubPhone || '',
+    },
+    ...overrides,
+  });
+
+  useEffect(() => {
+    if (openEditSignal > 0 && player && canCustomize) {
+      setEditForm(buildEditFormState());
+      setImportStatus(null);
+      setIsEditModalOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openEditSignal]);
 
   if (loading) {
     return (
@@ -487,25 +566,6 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
     );
   }
 
-  const hasValidRole = ['admin', 'recruiter', 'scout', 'parent', 'athlete'].includes(authRole);
-  const isLocked = !hasValidRole || forceBlurPreview;
-
-  const currentUid = authUser?.uid || familyData?.uid || null;
-  const playerPii = player?.id ? (playerPiiById?.[player.id] || null) : null;
-  const isOwner = Boolean(
-    (currentUid && (
-      player.ownerUid === currentUid ||
-      player.athleteUid === currentUid ||
-      player.guardianUid === currentUid ||
-      (Array.isArray(player.guardianUids) && player.guardianUids.includes(currentUid))
-    )) ||
-    (familyData?.athleteId && String(familyData.athleteId) === String(player.id)) ||
-    ((authRole === 'parent' || authRole === 'athlete') && Boolean(playerPii))
-  );
-  const canCustomize = authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
-  const canEditSelfMetrics = Boolean(!isLocked && (authRole === 'parent' || authRole === 'athlete') && isOwner);
-  const canViewHidden = isEmbedded || authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
-
   if (player.isHidden === true && !canViewHidden) {
     return (
       <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4">
@@ -528,43 +588,13 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
 
   const athleteGrade = player.grade ? Number(player.grade) : getGradeFromGradYear(player.gradYear);
   const isMS = athleteGrade <= 8;
-  const tierLabel = player.dnaTier || getTierLabel(player.dnaScore, athleteGrade);
+  const resolvedHeaderRating = resolveAthleteRatingForDisplay(player);
+  const tierLabel =
+    player.dnaTier ||
+    getTierLabel(resolvedHeaderRating.score ?? player.dnaScore, athleteGrade);
   const committedOffer = Array.isArray(player.offers)
     ? player.offers.find((o) => String(o?.type || '').toLowerCase() === 'committed')
     : null;
-
-  const buildEditFormState = (overrides = {}) => ({
-    name: player.name || '',
-    avatar: player.avatar || player.photo || '',
-    primaryPos: player.primaryPos || 'WR',
-    secondaryPos: player.secondaryPos || '',
-    gradYear: player.gradYear || '',
-    state: player.state || '',
-    height: player.height || player.metrics?.height || '',
-    weight: player.weight || player.metrics?.weight || '',
-    externalClub: player.externalClub || player.thirdPartyClub || '',
-    gpa: player.gpa || '',
-    satAct: player.satAct || player.sat || '',
-    twitter: player.twitter || player.social || '',
-    instagram: player.instagram || '',
-    youtube: player.youtube || '',
-    tiktok: player.tiktok || '',
-    hudlLink: player.hudlLink || player.highlightUrl || '',
-    hudlProfileUrl: player.hudlProfileUrl || '',
-    maxPrepsUrl: player.maxPrepsUrl || '',
-    ncsaUrl: player.ncsaUrl || '',
-    instagramReelsUrl: player.instagramReelsUrl || '',
-    offers: Array.isArray(player.offers) ? player.offers : [],
-    coachReferences: {
-      hsName: player.coachReferences?.hsName || '',
-      hsEmail: player.coachReferences?.hsEmail || '',
-      hsPhone: player.coachReferences?.hsPhone || '',
-      clubName: player.coachReferences?.clubName || '',
-      clubEmail: player.coachReferences?.clubEmail || '',
-      clubPhone: player.coachReferences?.clubPhone || '',
-    },
-    ...overrides,
-  });
 
   const openEditModal = () => {
     setEditForm(buildEditFormState());
@@ -815,13 +845,29 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
     !isLocked && !isVerifiedProfile && selfReportedScore?.isUnverifiedPreview
   );
   const officialHeaderScore =
-    bestMetrics.dnaScore || (Number(player.dnaScore) > 0 ? Number(player.dnaScore).toFixed(1) : null);
+    resolvedHeaderRating.source === 'verified' ||
+    resolvedHeaderRating.source === 'unverified_legacy'
+      ? resolvedHeaderRating.score.toFixed(1)
+      : bestMetrics.dnaScore ||
+        (Number(player.dnaScore) > 0 ? Number(player.dnaScore).toFixed(1) : null);
+  const hasAnyScore = Boolean(showUnverifiedHeaderScore || officialHeaderScore);
   const headerScoreDisplay = showUnverifiedHeaderScore
     ? selfReportedScore.score.toFixed(1)
-    : officialHeaderScore || '0.0';
+    : officialHeaderScore || 'Ready';
   const headerTierDisplay = showUnverifiedHeaderScore
     ? selfReportedScore.tierLabel
-    : tierLabel;
+    : hasAnyScore
+    ? tierLabel
+    : 'Attend a camp to verify';
+
+  const hasAnyVerifiedCombineMetric = Boolean(
+    bestMetrics.sprint ||
+      bestMetrics.shuttle ||
+      (displayLDrill && displayLDrill !== 'N/A') ||
+      bestMetrics.catching ||
+      bestMetrics.flag ||
+      bestMetrics.mph
+  );
 
   const isScoutUser = (authRole === 'recruiter' || authRole === 'scout') && !isEmbedded;
 
@@ -1114,14 +1160,23 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
               {/* RushLine Score Box */}
               <div
                 data-testid="profile-header-score-box"
-                className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] overflow-hidden shadow-xs"
+                className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] shadow-xs"
               >
-                <span className="block text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wider truncate">
-                  {isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}
+                <span className="flex items-center justify-center gap-1 text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wider">
+                  <span className="truncate">{isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}</span>
+                  <InfoTooltip
+                    text={RUSHLINE_SCORE_TOOLTIP}
+                    label="What is RushLine Score?"
+                    tone="dark"
+                    align="left"
+                    testId="tooltip-rushline-score"
+                  />
                 </span>
                 <span
                   data-testid="profile-header-score-value"
-                  className="block text-2xl sm:text-3xl font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5"
+                  className={`block font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5 ${
+                    hasAnyScore ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'
+                  }`}
                 >
                   {headerScoreDisplay}
                 </span>
@@ -1340,14 +1395,37 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                       View All &amp; Clinic History →
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    <MetricTile label="40-Yd Dash" value={isLocked ? '5.42s' : (bestMetrics.sprint || 'N/A')} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
-                    <MetricTile label="5-10-5 Shuttle" value={isLocked ? '4.81s' : (bestMetrics.shuttle || 'N/A')} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
-                    <MetricTile label="L-Drill" value={isLocked ? '7.72s' : displayLDrill} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
-                    <MetricTile label="Catching %" value={isLocked ? '91%' : (bestMetrics.catching || 'N/A')} />
-                    <MetricTile label="Flag Pull %" value={isLocked ? '85%' : (bestMetrics.flag || 'N/A')} />
-                    <MetricTile label="Max Speed" value={isLocked ? '16.8 mph' : (bestMetrics.mph || 'N/A')} badge={bestMetrics.mph ? verifyBadge('mph') : null} />
-                  </div>
+                  {!isLocked && !hasAnyVerifiedCombineMetric ? (
+                    <div
+                      data-testid="untested-combine-prompt"
+                      className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <p className="text-sm font-bold text-[#0A192F]">
+                        {UNTESTED_METRICS_PROMPT}
+                      </p>
+                      <Link
+                        to="/events"
+                        className="min-h-[38px] px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        Find a Camp →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      <MetricTile label="40-Yd Dash" value={isLocked ? '5.42s' : (bestMetrics.sprint || '')} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
+                      <MetricTile label="5-10-5 Shuttle" value={isLocked ? '4.81s' : (bestMetrics.shuttle || '')} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
+                      <MetricTile label="L-Drill" value={isLocked ? '7.72s' : (displayLDrill === 'N/A' ? '' : displayLDrill)} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
+                      <MetricTile label="Catching %" value={isLocked ? '91%' : (bestMetrics.catching || '')} />
+                      <MetricTile label="Flag Pull %" value={isLocked ? '85%' : (bestMetrics.flag || '')} />
+                      <MetricTile
+                        label="Max Speed (10m fly)"
+                        value={isLocked ? '16.8 mph' : (bestMetrics.mph || '')}
+                        badge={bestMetrics.mph ? verifyBadge('mph') : null}
+                        tooltip={MAX_SPEED_TOOLTIP}
+                        tooltipTestId="tooltip-max-speed"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {!isLocked && (
@@ -1475,14 +1553,32 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3 mb-5">
                     <Zap size={15} className="text-[#007A99]" /> Speed &amp; Agility Verifications
                   </h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <MetricTile label="40-Yd Dash" value={bestMetrics.sprint || 'N/A'} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
-                    <MetricTile label="5-10-5 Shuttle" value={bestMetrics.shuttle || 'N/A'} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
-                    <MetricTile label="L-Drill" value={displayLDrill} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
-                    <MetricTile label="Max Speed" value={bestMetrics.mph || 'N/A'} badge={bestMetrics.mph ? verifyBadge('mph') : null} />
-                    {bestMetrics.tenYd && <MetricTile label="10-Yd Split" value={bestMetrics.tenYd} />}
-                    {bestMetrics.twentyYd && <MetricTile label="20-Yd Split" value={bestMetrics.twentyYd} />}
-                  </div>
+                  {!hasAnyVerifiedCombineMetric ? (
+                    <div className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-sm font-bold text-[#0A192F]">{UNTESTED_METRICS_PROMPT}</p>
+                      <Link
+                        to="/events"
+                        className="min-h-[38px] px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        Find a Camp →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      <MetricTile label="40-Yd Dash" value={bestMetrics.sprint || ''} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
+                      <MetricTile label="5-10-5 Shuttle" value={bestMetrics.shuttle || ''} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
+                      <MetricTile label="L-Drill" value={displayLDrill === 'N/A' ? '' : displayLDrill} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
+                      <MetricTile
+                        label="Max Speed (10m fly)"
+                        value={bestMetrics.mph || ''}
+                        badge={bestMetrics.mph ? verifyBadge('mph') : null}
+                        tooltip={MAX_SPEED_TOOLTIP}
+                        tooltipTestId="tooltip-metrics-max-speed"
+                      />
+                      {bestMetrics.tenYd && <MetricTile label="10-Yd Split" value={bestMetrics.tenYd} />}
+                      {bestMetrics.twentyYd && <MetricTile label="20-Yd Split" value={bestMetrics.twentyYd} />}
+                    </div>
+                  )}
                 </div>
 
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
@@ -1490,13 +1586,13 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                     <Target size={15} className="text-[#007A99]" /> Skills, Measurables &amp; Explosiveness
                   </h3>
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                    <MetricTile label="Catching %" value={bestMetrics.catching || 'N/A'} />
-                    <MetricTile label="Throwing %" value={bestMetrics.throwing || 'N/A'} />
-                    <MetricTile label="Flag Pull %" value={bestMetrics.flag || 'N/A'} />
-                    <MetricTile label="Height" value={player.height || val('height', 'ht', '')} />
-                    <MetricTile label="Weight" value={player.weight && Number(player.weight) > 0 ? `${player.weight} lbs` : 'N/A'} />
-                    <MetricTile label="Broad Jump" value={bestMetrics.broad || 'N/A'} />
-                    <MetricTile label="Vertical" value={bestMetrics.vertical || 'N/A'} />
+                    <MetricTile label="Catching %" value={bestMetrics.catching || ''} />
+                    <MetricTile label="Throwing %" value={bestMetrics.throwing || ''} />
+                    <MetricTile label="Flag Pull %" value={bestMetrics.flag || ''} />
+                    <MetricTile label="Height" value={player.height || (val('height', 'ht', '') === 'N/A' ? '' : val('height', 'ht', ''))} />
+                    <MetricTile label="Weight" value={player.weight && Number(player.weight) > 0 ? `${player.weight} lbs` : ''} />
+                    <MetricTile label="Broad Jump" value={bestMetrics.broad || ''} />
+                    <MetricTile label="Vertical" value={bestMetrics.vertical || ''} />
                   </div>
                 </div>
 
@@ -1523,7 +1619,19 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                     </span>
                   </div>
                   {clinicHistory.length === 0 ? (
-                    <p className="p-6 text-xs text-slate-500 text-center">No clinic history records yet.</p>
+                    <div className="p-6">
+                      <div className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs sm:text-sm font-bold text-[#0A192F]">
+                          {UNTESTED_METRICS_PROMPT}
+                        </p>
+                        <Link
+                          to="/events"
+                          className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0"
+                        >
+                          Browse Camps →
+                        </Link>
+                      </div>
+                    </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -1824,8 +1932,8 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
                     <input required type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">3rd Party / External Club</label>
-                    <input type="text" placeholder="Optional" value={editForm.externalClub} onChange={(e) => setEditForm({ ...editForm, externalClub: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">High School / Club Team</label>
+                    <input type="text" placeholder="e.g. Roxbury HS / NJ Flag" value={editForm.externalClub} onChange={(e) => setEditForm({ ...editForm, externalClub: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -2175,20 +2283,37 @@ export const ProfilePage = ({ onBack, embeddedPlayerId, isEmbedded = false, onOp
   );
 };
 
-function MetricTile({ label, value, badge = null, highlight = false }) {
+function MetricTile({ label, value, badge = null, highlight = false, tooltip = '', tooltipTestId }) {
+  const cleanVal = value === null || value === undefined ? '' : String(value).trim();
+  const isBlank = !cleanVal || cleanVal === 'N/A' || cleanVal === '—' || cleanVal === '0' || cleanVal === '0.0';
+
   return (
     <div className="rounded-xl p-3.5 border text-center bg-slate-50/70 border-slate-200/80">
       <div className="flex items-center justify-center gap-1 mb-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</span>
+        {tooltip && (
+          <InfoTooltip
+            text={tooltip}
+            label={`About ${label}`}
+            align="right"
+            testId={tooltipTestId}
+          />
+        )}
         {badge && (
           <span className="text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
             {badge}
           </span>
         )}
       </div>
-      <span className={`text-lg sm:text-xl font-extrabold font-metric ${highlight ? 'text-[#007A99]' : 'text-slate-900'}`}>
-        {value}
-      </span>
+      {isBlank ? (
+        <span className="inline-block mt-0.5 px-2.5 py-1 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/60 text-[10px] font-bold text-[#0A192F]">
+          Camp Verified Ready
+        </span>
+      ) : (
+        <span className={`text-lg sm:text-xl font-extrabold font-metric tabular-nums ${highlight ? 'text-[#007A99]' : 'text-slate-900'}`}>
+          {cleanVal}
+        </span>
+      )}
     </div>
   );
 }

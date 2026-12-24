@@ -1,15 +1,15 @@
 {
   "source": "RushLine Ratings (Powered by DNA Athletics)",
   "canonicalUrl": "https://www.rushlineratings.com/colleges",
-  "lastUpdated": "2026-12-23",
-  "trackedProgramsCount": 380,
+  "lastUpdated": "2026-12-24",
+  "trackedProgramsCount": 381,
   "scalingTargetPrograms": 439,
   "divisions": [
     {
       "slug": "ncaa-d1",
       "division": "NCAA Division I",
       "shortLabel": "NCAA DI",
-      "programCount": 29,
+      "programCount": 30,
       "url": "https://www.rushlineratings.com/colleges/division/ncaa-d1"
     },
     {
@@ -249,7 +249,7 @@
       "stateCode": "NE",
       "stateName": "Nebraska",
       "stateSlug": "nebraska",
-      "programCount": 5,
+      "programCount": 6,
       "url": "https://www.rushlineratings.com/colleges/state/nebraska"
     },
     {
@@ -2324,6 +2324,16 @@
       "status": "Active",
       "officialUrl": "https://www.frontrush.com/FR_Web_App/Player/PlayerSubmit.aspx?sid=MjM4NjY=-JNEK+ncAQH8=&ptype=recruit",
       "profileUrl": "https://www.rushlineratings.com/colleges/program/penn-state-harrisburg"
+    },
+    {
+      "slug": "nebraska",
+      "name": "Nebraska",
+      "state": "NE",
+      "division": "NCAA DI",
+      "conference": "Big 10",
+      "status": "Active",
+      "officialUrl": "https://huskers.com/sports/flag-football",
+      "profileUrl": "https://www.rushlineratings.com/colleges/program/nebraska"
     },
     {
       "slug": "bismarck-state-college",

@@ -9,7 +9,7 @@ export const VERIFIED_TOOLTIP =
   'Metrics laser-timed and verified in person at an official clinic or combine.';
 
 export const UNVERIFIED_TOOLTIP =
-  'Profile metrics submitted by the athlete or family; not yet combine-verified.';
+  'Self-reported for now. Add a clinic code anytime to lock in official laser times.';
 
 function hasNonEmptySpeedVerifications(sv) {
   if (!sv || typeof sv !== 'object') return false;

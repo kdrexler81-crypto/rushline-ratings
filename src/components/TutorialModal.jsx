@@ -189,9 +189,19 @@ const ROLE_CONFIG = {
     HeaderIcon: Trophy,
     steps: [
       {
-        title: 'My Profile: Film, GPA & Bio Toolkit',
+        title: 'Home: Roadmap, Camps & Who Viewed Me',
         description:
-          'Manage your RushLine Verified combine metrics, academic GPA, highlight film links, and Social Bio Toolkit so college coaches get a complete recruiting snapshot in seconds.',
+          'Start on Home to see your onboarding progress, check which college coaches viewed your profile, jump to upcoming camps, and follow your step-by-step Recruiting Roadmap.',
+        tip: 'Click "Who Viewed Me" anytime to see recent .edu college coach visits and send a quick follow-up.',
+        target: '[data-tour="athlete-home"]',
+        tabToActivate: 'home',
+        placement: 'bottom',
+        Icon: ListChecks,
+      },
+      {
+        title: 'My Profile: Edit, Film & Share Card',
+        description:
+          'Keep your graduation year, position, GPA, and highlight film up to date, and tap "Share Card" to open Graphics Studio for Instagram and X recruiting graphics.',
         tip: 'Put your top 8–10 plays at the very beginning of your Hudl or YouTube highlight reel.',
         target: '[data-tour="athlete-profile"]',
         tabToActivate: 'profile',
@@ -199,54 +209,24 @@ const ROLE_CONFIG = {
         Icon: Video,
       },
       {
-        title: 'My Inbox: Coach Threads & Replies',
+        title: 'Colleges: Target Schools & Directory',
         description:
-          'Read parent-approved messages from verified .edu college coaches and draft replies directly in each school thread. Drafts route to your parent/guardian for quick compliance approval.',
+          'Browse college flag football programs starting in your state, star your favorite target schools, filter by recruiting questionnaires, and send intro emails to coaches.',
+        tip: 'Starring a college notifies their verified coach on the "Interested" warm-leads list in the Scout Portal.',
+        target: '[data-tour="athlete-colleges"]',
+        tabToActivate: 'colleges',
+        placement: 'bottom',
+        Icon: Compass,
+      },
+      {
+        title: 'Inbox: Safe Coach Messaging & Templates',
+        description:
+          'Read parent-approved messages from verified .edu college coaches and use the 1-click "Use Intro Template" button to draft replies quickly. Your parent/guardian reviews messages to keep recruiting safe.',
         tip: 'Check your Inbox regularly so you respond promptly when college coaches reach out.',
         target: '[data-tour="athlete-inbox"]',
         tabToActivate: 'inbox',
         placement: 'bottom',
         Icon: Mail,
-      },
-      {
-        title: 'Profile Analytics: Coach Radar & Views',
-        description:
-          'Track 14-day recruiting momentum and see exactly which verified .edu college programs have viewed your profile—then click "Pitch Coach Back" to send a quick follow-up.',
-        tip: 'Coaches who view your profile are already showing interest—a short follow-up email goes a long way.',
-        target: '[data-tour="athlete-radar"]',
-        tabToActivate: 'analytics',
-        placement: 'bottom',
-        Icon: Eye,
-      },
-      {
-        title: 'Matches & Directory: Target Colleges',
-        description:
-          'Discover college programs matched to your RushLine Score, GPA, and region, star your target schools, filter by recruiting questionnaires, and send 1-click intro emails to coaches.',
-        tip: 'Starring a college notifies their verified coach on the "Interested" warm-leads list in the Scout Portal.',
-        target: '[data-tour="athlete-colleges"]',
-        tabToActivate: 'directory',
-        placement: 'bottom',
-        Icon: Compass,
-      },
-      {
-        title: 'Recruiting Roadmap: Step-by-Step Checklist',
-        description:
-          'Follow your 4-phase recruiting checklist—from combine verification, GPA, and highlight film to NCAA/NAIA registration, coach outreach, and campus visits.',
-        tip: 'Several milestones auto-verify from your RushLine profile, and you can check off manual tasks anytime.',
-        target: '[data-tour="athlete-roadmap"]',
-        tabToActivate: 'checklist',
-        placement: 'bottom',
-        Icon: ListChecks,
-      },
-      {
-        title: 'Graphic Studio: Custom Recruiting Graphics',
-        description:
-          'Create pro-style Committed, Offer, Top Schools, and Official Profile graphics with AI photo background removal, college logos, scannable QR codes, and custom team colors.',
-        tip: 'Download your finished graphic to share recruiting updates on Instagram and X/Twitter.',
-        target: '[data-tour="athlete-graphics"]',
-        tabToActivate: 'graphics',
-        placement: 'bottom',
-        Icon: Sparkles,
       },
       {
         title: 'Account Settings & Public Visibility',

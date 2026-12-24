@@ -146,6 +146,9 @@ export function getBestEverMetrics(athlete) {
     athlete.combineDate ||
     athlete.metrics?.date ||
     '';
+  if (athlete.verifiedMetrics && typeof athlete.verifiedMetrics === 'object') {
+    records.push({ date: topDate, entry: athlete, m: athlete.verifiedMetrics });
+  }
   if (athlete.metrics && typeof athlete.metrics === 'object') {
     records.push({ date: topDate, entry: athlete, m: athlete.metrics });
   }
@@ -197,8 +200,8 @@ export function getBestEverMetrics(athlete) {
     updateMax('flag', pickFirstDefined(m, ['flag', 'flagPull', 'flagPullingPct', 'flagPullPct']));
 
     const scoreCandidate =
-      pickFirstDefined(entry, ['dnaScore', 'score']) ??
-      pickFirstDefined(m, ['dnaScore', 'score']);
+      pickFirstDefined(entry, ['dnaScore', 'overallRating', 'score']) ??
+      pickFirstDefined(m, ['dnaScore', 'overallRating', 'score']);
     updateMax('dnaScore', scoreCandidate);
   }
 
