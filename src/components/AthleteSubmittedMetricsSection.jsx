@@ -4,17 +4,18 @@
 // keeping verified combine metrics, dnaScore, isVerified, isHidden, and playerPii locked.
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { Edit3, X, Save, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Edit3, X, Save, Loader2, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
 import {
   SELF_REPORTED_METRIC_FIELDS,
   HAND_TIME_PENALTY,
   buildSelfReportedFormState,
   validateSelfReportedMetricsForm,
-  hasAnySelfReportedMetrics,
   formatSelfReportedMetricValue,
   calculateSelfReportedDNAScore,
 } from '../utils/selfReportedMetrics';
+import { getPositiveTierLabel } from '../utils/ratingBenchmarks';
 import { isAthleteVerified } from '../config/verification';
 import {
   InfoTooltip,
@@ -24,10 +25,24 @@ import {
   UNTESTED_METRICS_PROMPT,
 } from './InfoTooltip';
 
+// Catching %, Throwing Accuracy %, and Flag Pull % are tracked exclusively at RushLine Verified clinics.
+export const VERIFIED_ONLY_SKILL_KEYS = new Set(['catching', 'throwing', 'flag']);
+
+export const VISIBLE_SELF_REPORTED_FIELDS = Object.freeze(
+  SELF_REPORTED_METRIC_FIELDS.filter((field) => !VERIFIED_ONLY_SKILL_KEYS.has(field.key))
+);
+
+export function hasVisibleSelfReportedMetrics(player) {
+  const map = player?.selfReportedMetrics;
+  if (!map || typeof map !== 'object') return false;
+  return VISIBLE_SELF_REPORTED_FIELDS.some(
+    (field) => typeof map[field.key] === 'number' && Number.isFinite(map[field.key])
+  );
+}
+
 const CATEGORY_GROUPS = [
   { id: 'speed', title: 'Speed & Agility' },
   { id: 'explosiveness', title: 'Explosiveness' },
-  { id: 'skills', title: 'Drill & Skill Percentages' },
 ];
 
 export const AthleteSubmittedMetricsSection = ({
@@ -35,6 +50,7 @@ export const AthleteSubmittedMetricsSection = ({
   db,
   appId,
   canEdit = false,
+  showVerifiedCtaFooter = false,
   onSaved,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -44,7 +60,7 @@ export const AthleteSubmittedMetricsSection = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const hasMetrics = hasAnySelfReportedMetrics(player);
+  const hasMetrics = hasVisibleSelfReportedMetrics(player);
   const isVerifiedProfile = isAthleteVerified(player);
   const savedScoreResult = useMemo(
     () => calculateSelfReportedDNAScore(player),
@@ -144,15 +160,23 @@ export const AthleteSubmittedMetricsSection = ({
       ? player.selfReportedMetrics
       : {};
 
-  const populatedFields = SELF_REPORTED_METRIC_FIELDS.filter(
+  const populatedFields = VISIBLE_SELF_REPORTED_FIELDS.filter(
     (field) => typeof currentMap[field.key] === 'number' && Number.isFinite(currentMap[field.key])
   );
 
-  // When populated, show all populated fields; when empty (owner view), show core speed preview slots
+  // When populated, show all non-skill populated fields; when empty (owner view), show core speed preview slots
   const displayFields =
     populatedFields.length > 0
       ? populatedFields
-      : SELF_REPORTED_METRIC_FIELDS.slice(0, 6);
+      : VISIBLE_SELF_REPORTED_FIELDS.slice(0, 6);
+
+  const savedPositiveTier = savedScoreResult.isUnverifiedPreview
+    ? getPositiveTierLabel(savedScoreResult.score) || 'Developing'
+    : null;
+
+  const liveModalPositiveTier = liveModalScoreResult?.isUnverifiedPreview
+    ? getPositiveTierLabel(liveModalScoreResult.score) || 'Developing'
+    : null;
 
   return (
     <section
@@ -257,9 +281,9 @@ export const AthleteSubmittedMetricsSection = ({
             <span
               data-testid="self-reported-score-tier"
               className="text-[11px] font-bold text-[#007A99] text-right truncate max-w-[200px]"
-              title={savedScoreResult.tierLabel}
+              title={savedPositiveTier || undefined}
             >
-              {savedScoreResult.tierLabel}
+              {savedPositiveTier}
             </span>
           </div>
         </div>
@@ -274,7 +298,7 @@ export const AthleteSubmittedMetricsSection = ({
             {UNTESTED_METRICS_PROMPT}
           </p>
           <p className="text-xs text-[#475569] max-w-lg mx-auto">
-            Add your training or camp baseline splits (40-yd dash, 5-10-5 shuttle, L-drill, jumps, or drill percentages) so coaches can see your current numbers while you schedule an official RushLine Verified combine.
+            Add your training or camp baseline splits (40-yd dash, 5-10-5 shuttle, L-drill, or jumps) so coaches can see your current numbers while you schedule an official RushLine Verified combine.
           </p>
         </div>
       ) : (
@@ -312,6 +336,27 @@ export const AthleteSubmittedMetricsSection = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {showVerifiedCtaFooter && hasMetrics && (
+        <div
+          data-testid="self-reported-verified-cta-footer"
+          className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium leading-relaxed">
+            <ShieldCheck size={14} className="text-[#007A99] shrink-0" aria-hidden="true" />
+            <span>
+              Want official RushLine Verified times and skill metrics?{' '}
+              <Link
+                to="/events"
+                className="font-bold text-[#007A99] hover:text-[#0A192F] underline underline-offset-2"
+              >
+                Attend a RushLine Clinic
+              </Link>{' '}
+              or enter your Clinic Access Code.
+            </span>
+          </span>
         </div>
       )}
 
@@ -373,9 +418,7 @@ export const AthleteSubmittedMetricsSection = ({
                         : '—'}
                     </span>
                     <span className="block text-[10px] font-bold text-[#007A99]">
-                      {liveModalScoreResult.isUnverifiedPreview
-                        ? liveModalScoreResult.tierLabel
-                        : 'Enter timed or drill marks'}
+                      {liveModalPositiveTier || 'Enter timed sprint or agility marks'}
                     </span>
                   </div>
                 </div>
@@ -393,7 +436,7 @@ export const AthleteSubmittedMetricsSection = ({
               )}
 
               {CATEGORY_GROUPS.map((group) => {
-                const fields = SELF_REPORTED_METRIC_FIELDS.filter((f) => f.category === group.id);
+                const fields = VISIBLE_SELF_REPORTED_FIELDS.filter((f) => f.category === group.id);
                 return (
                   <div key={group.id} className="space-y-3">
                     <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F] border-b border-slate-200 pb-2 font-display">
@@ -453,6 +496,16 @@ export const AthleteSubmittedMetricsSection = ({
                   </div>
                 );
               })}
+
+              <div
+                data-testid="verified-only-skills-note"
+                className="rounded-xl bg-[#F8FAFC] border border-slate-200 px-4 py-3 flex items-start gap-2.5 text-xs text-[#475569]"
+              >
+                <ShieldCheck size={15} className="text-[#007A99] shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="font-medium leading-relaxed">
+                  Catching %, Throwing Accuracy %, and Flag Pull % are tracked exclusively at RushLine Verified clinics.
+                </p>
+              </div>
 
               {/* Footer Actions */}
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-4 border-t border-slate-200">

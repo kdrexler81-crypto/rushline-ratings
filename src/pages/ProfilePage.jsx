@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { AwardsSection } from '../components/AwardsSection';
 import { SeasonStatsSection } from '../components/SeasonStatsSection';
-import { AthleteSubmittedMetricsSection } from '../components/AthleteSubmittedMetricsSection';
+import { AthleteSubmittedMetricsSection, hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMetricsSection';
 import { VerificationBadge } from '../components/VerificationBadge';
 import {
   InfoTooltip,
@@ -25,11 +25,12 @@ import { RushLineWordmark } from '../components/BrandMark';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
-import { calculateDNAScore, getGradeFromGradYear, getTierLabel, isMiddleSchool } from '../utils/dnaScore';
+import { calculateDNAScore, getGradeFromGradYear, isMiddleSchool } from '../utils/dnaScore';
 import { calculateSelfReportedDNAScore } from '../utils/selfReportedMetrics';
 import {
   getResolvedRushLineScore,
   resolveAthleteRatingForDisplay,
+  getPositiveTierLabel,
 } from '../utils/ratingBenchmarks';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { SpotlightBadge } from '../components/SpotlightBadge';
@@ -38,7 +39,8 @@ import {
   isPreviewEntryVerified,
   getVerifiedEventAttribution,
 } from '../config/verification';
-import { safeHttpUrl, getVideoEmbedUrl } from '../utils/safeUrl';
+import { safeHttpUrl } from '../utils/safeUrl';
+import { getHighlightEmbed } from '../utils/highlightEmbed';
 
 const EXCLUDED_LDRILL_DATES = new Set(['2026-10-17', '10/17/2026', '10/17/26']);
 const isExcludedLDrillDate = (dateVal) =>
@@ -590,8 +592,9 @@ export const ProfilePage = ({
   const isMS = athleteGrade <= 8;
   const resolvedHeaderRating = resolveAthleteRatingForDisplay(player);
   const tierLabel =
-    player.dnaTier ||
-    getTierLabel(resolvedHeaderRating.score ?? player.dnaScore, athleteGrade);
+    resolvedHeaderRating.tier ||
+    getPositiveTierLabel(resolvedHeaderRating.score ?? player.dnaScore) ||
+    'Developing';
   const committedOffer = Array.isArray(player.offers)
     ? player.offers.find((o) => String(o?.type || '').toLowerCase() === 'committed')
     : null;
@@ -755,7 +758,7 @@ export const ProfilePage = ({
         });
         if (recalc.score > 0) {
           updatedFields.dnaScore = recalc.score;
-          updatedFields.dnaTier = getTierLabel(recalc.score, recalc.grade);
+          updatedFields.dnaTier = getPositiveTierLabel(recalc.score) || 'Developing';
           updatedFields.divisionScale = recalc.isMS ? `MS Grade ${recalc.grade}` : 'HS';
         }
       }
@@ -824,8 +827,8 @@ export const ProfilePage = ({
   };
 
   const highlightUrl = player.hudlLink || player.highlightUrl || player.videoUrl || player.filmLink || '';
-  const embedUrl = getVideoEmbedUrl(highlightUrl);
-  const safeHighlightHref = safeHttpUrl(highlightUrl);
+  const highlightEmbed = getHighlightEmbed(highlightUrl);
+  const safeHighlightHref = highlightEmbed?.externalUrl || safeHttpUrl(highlightUrl);
   const reelEmbeds = getInstagramReelEmbeds(player.instagramReelsUrl || player.instagram || '');
   const twitterHandle = player.twitter || player.social || '';
   const clinicHistory = Array.isArray(player.combineHistory)
@@ -854,20 +857,68 @@ export const ProfilePage = ({
   const headerScoreDisplay = showUnverifiedHeaderScore
     ? selfReportedScore.score.toFixed(1)
     : officialHeaderScore || 'Ready';
-  const headerTierDisplay = showUnverifiedHeaderScore
-    ? selfReportedScore.tierLabel
-    : hasAnyScore
-    ? tierLabel
+  const positiveHeaderTier = showUnverifiedHeaderScore
+    ? getPositiveTierLabel(selfReportedScore.score) || 'Developing'
+    : tierLabel;
+  const headerTierDisplay = hasAnyScore
+    ? positiveHeaderTier
     : 'Attend a camp to verify';
 
-  const hasAnyVerifiedCombineMetric = Boolean(
+  const hasVerifiedClinicMetrics = Boolean(
     bestMetrics.sprint ||
       bestMetrics.shuttle ||
       (displayLDrill && displayLDrill !== 'N/A') ||
       bestMetrics.catching ||
+      bestMetrics.throwing ||
       bestMetrics.flag ||
-      bestMetrics.mph
+      bestMetrics.mph ||
+      bestMetrics.broad ||
+      bestMetrics.vertical ||
+      bestMetrics.tenYd ||
+      bestMetrics.twentyYd
   );
+  const hasSelfReportedDisplayMetrics = hasVisibleSelfReportedMetrics(player);
+  const hideEmptyVerifiedOverviewCard =
+    !isLocked && !hasVerifiedClinicMetrics && hasSelfReportedDisplayMetrics;
+
+  const latestClinicEntry = clinicHistory.length > 0 ? clinicHistory[0] : null;
+  const verifiedClinicName = isVerifiedProfile
+    ? String(
+        player.combineEvent?.location ||
+          player.combineEvent?.name ||
+          player.combineLocation ||
+          latestClinicEntry?.location ||
+          latestClinicEntry?.event ||
+          m.location ||
+          ''
+      ).trim()
+    : '';
+  const rawVerifiedClinicDate = isVerifiedProfile
+    ? String(
+        player.combineEvent?.date ||
+          player.combineDate ||
+          latestClinicEntry?.date ||
+          m.date ||
+          ''
+      ).trim()
+    : '';
+  const formattedVerifiedClinicDate = (() => {
+    if (!rawVerifiedClinicDate) return '';
+    const parsed = new Date(rawVerifiedClinicDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    }
+    return rawVerifiedClinicDate;
+  })();
+  const hasRealVerificationRecord = Boolean(verifiedClinicName && formattedVerifiedClinicDate);
+  const satActValue = String(player.satAct || player.sat || '').trim();
+  const hasSatActScore = Boolean(satActValue && satActValue.toUpperCase() !== 'N/A');
+  const showLatestVerificationCard = isLocked || hasRealVerificationRecord || hasSatActScore;
 
   const isScoutUser = (authRole === 'recruiter' || authRole === 'scout') && !isEmbedded;
 
@@ -917,40 +968,6 @@ export const ProfilePage = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={handleCopyProfileLink}
-                className={`text-xs font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-colors ${
-                  copiedLink
-                    ? 'bg-emerald-500 text-white border-emerald-500'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {copiedLink ? <><Check size={13} /> Link Copied!</> : <><Share2 size={13} className="text-[#007A99]" /> Share</>}
-              </button>
-
-              {canCustomize && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowImportBar((prev) => !prev)}
-                    className={`text-xs font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-colors ${
-                      showImportBar
-                        ? 'bg-slate-100 text-[#007A99] border-[#B8C4D0]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Sparkles size={13} /> Auto-Fill
-                  </button>
-                  <button
-                    onClick={openEditModal}
-                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-[#132F4C] text-white flex items-center gap-1.5 transition-colors"
-                  >
-                    <Edit3 size={13} /> Customize Profile
-                  </button>
-                </>
-              )}
-
               {hasValidRole && (
                 <button
                   onClick={() => setForceBlurPreview(!forceBlurPreview)}
@@ -965,87 +982,6 @@ export const ProfilePage = ({
               )}
             </div>
           </div>
-
-          {/* Optional Quick Auto-Fill Drawer */}
-          {canCustomize && showImportBar && (
-            <div className="mb-6 bg-slate-50 border border-slate-200 rounded-xl p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A99] flex items-center gap-1.5">
-                    <Sparkles size={13} /> Quick Auto-Fill
-                  </span>
-                  <div className="inline-flex bg-white p-0.5 rounded-lg border border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => { setImportMode('url'); setImportStatus(null); }}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
-                        importMode === 'url' ? 'bg-slate-900 text-white' : 'text-slate-500'
-                      }`}
-                    >
-                      Paste Link
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setImportMode('text'); setImportStatus(null); }}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
-                        importMode === 'text' ? 'bg-slate-900 text-white' : 'text-slate-500'
-                      }`}
-                    >
-                      Paste Text (Ctrl+A)
-                    </button>
-                  </div>
-                </div>
-                <button type="button" onClick={() => setShowImportBar(false)} className="text-slate-400 hover:text-slate-800">
-                  <X size={15} />
-                </button>
-              </div>
-
-              {importMode === 'url' ? (
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="url"
-                    placeholder="Paste public Hudl, MaxPreps, or social URL..."
-                    value={importUrl}
-                    onChange={(e) => setImportUrl(e.target.value)}
-                    className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleImportFromLink(true)}
-                    disabled={importingProfile || !importUrl.trim()}
-                    className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    {importingProfile ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Auto-Fill
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <textarea
-                    rows={2}
-                    placeholder="Paste copied Hudl or MaxPreps bio text here..."
-                    value={pastedText}
-                    onChange={(e) => setPastedText(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => handleParsePastedText(true)}
-                      disabled={!pastedText.trim()}
-                      className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center gap-1.5"
-                    >
-                      <Sparkles size={13} /> Parse &amp; Auto-Fill
-                    </button>
-                  </div>
-                </div>
-              )}
-              {importStatus && !isEditModalOpen && (
-                <p className={`mt-2 text-xs font-semibold ${importStatus.type === 'success' ? 'text-emerald-600' : 'text-amber-600'}`}>
-                  {importStatus.text}
-                </p>
-              )}
-            </div>
-          )}
 
           {/* PRINT-ONLY RUSHLINE RATINGS HEADER */}
           <div className="hidden print:flex items-center justify-between pb-4 mb-4 border-b border-slate-300">
@@ -1156,19 +1092,25 @@ export const ProfilePage = ({
             </div>
 
             {/* Right: RushLine Score + National & State Rank Boxes */}
-            <div className="grid grid-cols-3 gap-3 w-full lg:w-auto lg:shrink-0 min-w-0">
+            <div
+              data-testid="profile-score-summary-grid"
+              className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full lg:w-auto lg:shrink-0 min-w-0"
+            >
               {/* RushLine Score Box */}
               <div
                 data-testid="profile-header-score-box"
-                className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[125px] shadow-xs"
+                className="col-span-2 sm:col-span-1 bg-[#0A192F] border border-slate-700/60 rounded-2xl px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[152px] shadow-xs"
               >
-                <span className="flex items-center justify-center gap-1 text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wider">
-                  <span className="truncate">{isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}</span>
+                <span
+                  data-testid="profile-header-score-label"
+                  className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wide whitespace-nowrap"
+                >
+                  <span>{isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}</span>
                   <InfoTooltip
                     text={RUSHLINE_SCORE_TOOLTIP}
                     label="What is RushLine Score?"
                     tone="dark"
-                    align="left"
+                    align="center"
                     testId="tooltip-rushline-score"
                   />
                 </span>
@@ -1189,38 +1131,215 @@ export const ProfilePage = ({
                     Unverified &bull; Hand-Timed
                   </span>
                 )}
-                <span className="block text-[11px] font-semibold text-[#B8C4D0] truncate max-w-full sm:max-w-[120px] mx-auto mt-0.5" title={headerTierDisplay}>
+                <span
+                  data-testid="profile-header-tier-label"
+                  className="block text-[11px] font-semibold text-[#B8C4D0] mx-auto mt-0.5 whitespace-nowrap"
+                  title={headerTierDisplay}
+                >
                   {headerTierDisplay}
                 </span>
               </div>
 
               {/* National / Division Rank Box */}
-              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[115px] overflow-hidden">
-                <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider truncate">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[128px]">
+                <span
+                  data-testid="profile-national-rank-label"
+                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide whitespace-nowrap"
+                >
                   {isMS ? 'MS National' : 'National Rank'}
                 </span>
                 <span className="block text-2xl sm:text-3xl font-bold text-[#0A192F] font-metric tabular-nums leading-tight mt-0.5">
                   {nationalRank ? `#${nationalRank}` : '—'}
                 </span>
-                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 truncate">
+                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 whitespace-nowrap">
                   {divisionCount > 0 ? `of ${divisionCount}` : 'Unranked'}
                 </span>
               </div>
 
               {/* State Rank Box */}
-              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-5 py-3.5 text-center min-w-0 lg:min-w-[115px] overflow-hidden">
-                <span className="block text-[11px] font-bold text-[#475569] uppercase tracking-wider truncate">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[128px]">
+                <span
+                  data-testid="profile-state-rank-label"
+                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide whitespace-nowrap"
+                >
                   {player.state ? `${player.state} Rank` : 'State Rank'}
                 </span>
                 <span className="block text-2xl sm:text-3xl font-bold text-[#007A99] font-metric tabular-nums leading-tight mt-0.5">
                   {stateRank ? `#${stateRank}` : '—'}
                 </span>
-                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 truncate">
+                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 whitespace-nowrap">
                   {stateCount > 0 ? `of ${stateCount}` : '—'}
                 </span>
               </div>
             </div>
           </div>
+
+          {/* PRIMARY PROFILE ACTION BAR (PROMINENT ABOVE-THE-FOLD CTAS) */}
+          <div
+            data-testid="profile-primary-action-bar"
+            className="mt-5 pt-5 border-t border-slate-200/80 print:hidden"
+          >
+            {canCustomize ? (
+              <div className="grid grid-cols-2 md:flex md:flex-wrap md:items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="profile-action-customize"
+                  onClick={openEditModal}
+                  className="col-span-2 w-full md:w-auto min-h-[48px] px-5 py-3 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-sm md:text-base font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F] focus-visible:ring-offset-2 whitespace-nowrap"
+                >
+                  <Edit3 size={18} className="shrink-0" aria-hidden="true" />
+                  <span>Customize Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="profile-action-autofill"
+                  aria-expanded={showImportBar}
+                  onClick={() => setShowImportBar((prev) => !prev)}
+                  className={`w-full md:w-auto min-h-[48px] px-5 py-3 rounded-xl text-sm md:text-base font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] focus-visible:ring-offset-2 whitespace-nowrap ${
+                    showImportBar
+                      ? 'bg-[#132F4C] text-[#00E5FF] ring-2 ring-[#00E5FF]'
+                      : 'bg-[#0A192F] hover:bg-[#132F4C] text-white'
+                  }`}
+                >
+                  <Sparkles size={18} className="shrink-0 text-[#00E5FF]" aria-hidden="true" />
+                  <span>Auto-Fill</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="profile-action-share"
+                  onClick={handleCopyProfileLink}
+                  className={`w-full md:w-auto min-h-[48px] px-5 py-3 rounded-xl border-2 text-sm md:text-base font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] focus-visible:ring-offset-2 whitespace-nowrap ${
+                    copiedLink
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white hover:bg-slate-50 text-[#0A192F] border-[#0A192F]'
+                  }`}
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check size={18} className="shrink-0" aria-hidden="true" />
+                      <span>Link Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 size={18} className="shrink-0" aria-hidden="true" />
+                      <span>Share</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="profile-action-share"
+                  onClick={handleCopyProfileLink}
+                  className={`w-full sm:w-auto min-h-[48px] px-5 py-3 rounded-xl border-2 text-sm md:text-base font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] focus-visible:ring-offset-2 whitespace-nowrap ${
+                    copiedLink
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white hover:bg-slate-50 text-[#0A192F] border-[#0A192F]'
+                  }`}
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check size={18} className="shrink-0" aria-hidden="true" />
+                      <span>Link Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 size={18} className="shrink-0" aria-hidden="true" />
+                      <span>Share</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Optional Quick Auto-Fill Drawer (opens directly below Action Bar) */}
+          {canCustomize && showImportBar && (
+            <div
+              data-testid="profile-autofill-drawer"
+              className="mt-4 bg-slate-50 border border-slate-200 rounded-xl p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A99] flex items-center gap-1.5">
+                    <Sparkles size={13} /> Quick Auto-Fill
+                  </span>
+                  <div className="inline-flex bg-white p-0.5 rounded-lg border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => { setImportMode('url'); setImportStatus(null); }}
+                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
+                        importMode === 'url' ? 'bg-slate-900 text-white' : 'text-slate-500'
+                      }`}
+                    >
+                      Paste Link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setImportMode('text'); setImportStatus(null); }}
+                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
+                        importMode === 'text' ? 'bg-slate-900 text-white' : 'text-slate-500'
+                      }`}
+                    >
+                      Paste Text (Ctrl+A)
+                    </button>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setShowImportBar(false)} className="text-slate-400 hover:text-slate-800">
+                  <X size={15} />
+                </button>
+              </div>
+
+              {importMode === 'url' ? (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    placeholder="Paste public Hudl, MaxPreps, or social URL..."
+                    value={importUrl}
+                    onChange={(e) => setImportUrl(e.target.value)}
+                    className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleImportFromLink(true)}
+                    disabled={importingProfile || !importUrl.trim()}
+                    className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    {importingProfile ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Auto-Fill
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <textarea
+                    rows={2}
+                    placeholder="Paste copied Hudl or MaxPreps bio text here..."
+                    value={pastedText}
+                    onChange={(e) => setPastedText(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleParsePastedText(true)}
+                      disabled={!pastedText.trim()}
+                      className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center gap-1.5"
+                    >
+                      <Sparkles size={13} /> Parse &amp; Auto-Fill
+                    </button>
+                  </div>
+                </div>
+              )}
+              {importStatus && !isEditModalOpen && (
+                <p className={`mt-2 text-xs font-semibold ${importStatus.type === 'success' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                  {importStatus.text}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* STICKY HORIZONTAL PROFILE TAB BAR */}
@@ -1269,39 +1388,11 @@ export const ProfilePage = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7">
-                {embedUrl ? (
-                  <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200">
-                    <iframe
-                      src={embedUrl}
-                      title={`${player.name} Highlight Reel`}
-                      className="absolute inset-0 w-full h-full"
-                      frameBorder="0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                      allowFullScreen
-                    />
-                  </div>
-                ) : safeHighlightHref ? (
-                  <a
-                    href={safeHighlightHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between p-5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PlayCircle size={22} className="text-[#007A99] shrink-0" />
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-slate-900">Watch Highlight Film</h4>
-                        <p className="text-xs text-slate-500 truncate">{safeHighlightHref}</p>
-                      </div>
-                    </div>
-                    <ExternalLink size={16} className="text-[#007A99] shrink-0" />
-                  </a>
-                ) : (
-                  <div className="aspect-video w-full rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center p-6 text-center">
-                    <PlayCircle size={32} className="text-slate-300 mb-2" />
-                    <p className="text-xs font-semibold text-slate-500">Highlight film not uploaded yet.</p>
-                  </div>
-                )}
+                <HighlightVideoBlock
+                  embed={highlightEmbed}
+                  fallbackUrl={safeHighlightHref}
+                  playerName={player.name}
+                />
               </div>
 
               <div className="lg:col-span-5 space-y-4">
@@ -1381,52 +1472,57 @@ export const ProfilePage = ({
             {/* ================= TAB 1: OVERVIEW ================= */}
             {activeTab === 'overview' && (
               <>
-                {/* 6-Tile PG-Style Top Verified Metrics Strip */}
-                <div className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-1.5 min-w-0">
-                      <Zap size={14} className="text-[#007A99] shrink-0" /> Top Verified Clinic Metrics
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('metrics')}
-                      className="text-[11px] font-bold text-[#007A99] hover:underline shrink-0"
-                    >
-                      View All &amp; Clinic History →
-                    </button>
-                  </div>
-                  {!isLocked && !hasAnyVerifiedCombineMetric ? (
-                    <div
-                      data-testid="untested-combine-prompt"
-                      className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <p className="text-sm font-bold text-[#0A192F]">
-                        {UNTESTED_METRICS_PROMPT}
-                      </p>
-                      <Link
-                        to="/events"
-                        className="min-h-[38px] px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0 transition-colors"
+                {/* 6-Tile PG-Style Top Verified Metrics Strip (hidden when unverified athlete leads with athlete-submitted metrics) */}
+                {!hideEmptyVerifiedOverviewCard && (
+                  <div
+                    data-testid="top-verified-metrics-card"
+                    className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-1.5 min-w-0">
+                        <Zap size={14} className="text-[#007A99] shrink-0" /> Top Verified Clinic Metrics
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('metrics')}
+                        className="text-[11px] font-bold text-[#007A99] hover:underline shrink-0"
                       >
-                        Find a Camp →
-                      </Link>
+                        View All &amp; Clinic History →
+                      </button>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                      <MetricTile label="40-Yd Dash" value={isLocked ? '5.42s' : (bestMetrics.sprint || '')} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
-                      <MetricTile label="5-10-5 Shuttle" value={isLocked ? '4.81s' : (bestMetrics.shuttle || '')} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
-                      <MetricTile label="L-Drill" value={isLocked ? '7.72s' : (displayLDrill === 'N/A' ? '' : displayLDrill)} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
-                      <MetricTile label="Catching %" value={isLocked ? '91%' : (bestMetrics.catching || '')} />
-                      <MetricTile label="Flag Pull %" value={isLocked ? '85%' : (bestMetrics.flag || '')} />
-                      <MetricTile
-                        label="Max Speed (10m fly)"
-                        value={isLocked ? '16.8 mph' : (bestMetrics.mph || '')}
-                        badge={bestMetrics.mph ? verifyBadge('mph') : null}
-                        tooltip={MAX_SPEED_TOOLTIP}
-                        tooltipTestId="tooltip-max-speed"
-                      />
-                    </div>
-                  )}
-                </div>
+                    {!isLocked && !hasVerifiedClinicMetrics ? (
+                      <div
+                        data-testid="untested-combine-prompt"
+                        className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <p className="text-sm font-bold text-[#0A192F]">
+                          {UNTESTED_METRICS_PROMPT}
+                        </p>
+                        <Link
+                          to="/events"
+                          className="min-h-[38px] px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0 transition-colors"
+                        >
+                          Find a Camp →
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                        <MetricTile label="40-Yd Dash" value={isLocked ? '5.42s' : (bestMetrics.sprint || '')} badge={bestMetrics.sprint ? verifyBadge('sprint') : null} highlight />
+                        <MetricTile label="5-10-5 Shuttle" value={isLocked ? '4.81s' : (bestMetrics.shuttle || '')} badge={bestMetrics.shuttle ? verifyBadge('shuttle') : null} highlight />
+                        <MetricTile label="L-Drill" value={isLocked ? '7.72s' : (displayLDrill === 'N/A' ? '' : displayLDrill)} badge={displayLDrill === 'N/A' ? null : verifyBadge('lDrill')} />
+                        <MetricTile label="Catching %" value={isLocked ? '91%' : (bestMetrics.catching || '')} />
+                        <MetricTile label="Flag Pull %" value={isLocked ? '85%' : (bestMetrics.flag || '')} />
+                        <MetricTile
+                          label="Max Speed (10m fly)"
+                          value={isLocked ? '16.8 mph' : (bestMetrics.mph || '')}
+                          badge={bestMetrics.mph ? verifyBadge('mph') : null}
+                          tooltip={MAX_SPEED_TOOLTIP}
+                          tooltipTestId="tooltip-max-speed"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {!isLocked && (
                   <AthleteSubmittedMetricsSection
@@ -1434,6 +1530,7 @@ export const ProfilePage = ({
                     db={db}
                     appId={appId}
                     canEdit={canEditSelfMetrics}
+                    showVerifiedCtaFooter={!hasVerifiedClinicMetrics}
                     onSaved={(nextMetrics) =>
                       setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
                     }
@@ -1470,35 +1567,11 @@ export const ProfilePage = ({
                           </button>
                         )}
                       </div>
-                      {embedUrl ? (
-                        <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200">
-                          <iframe
-                            src={embedUrl}
-                            title={`${player.name} Highlight Reel`}
-                            className="absolute inset-0 w-full h-full"
-                            frameBorder="0"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : safeHighlightHref ? (
-                        <a
-                          href={safeHighlightHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between p-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <PlayCircle size={20} className="text-[#007A99] shrink-0" />
-                            <span className="text-xs font-bold text-slate-900 truncate">{safeHighlightHref}</span>
-                          </div>
-                          <ExternalLink size={15} className="text-[#007A99] shrink-0" />
-                        </a>
-                      ) : (
-                        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-5 text-center">
-                          No highlight video uploaded yet.
-                        </p>
-                      )}
+                      <HighlightVideoBlock
+                        embed={highlightEmbed}
+                        fallbackUrl={safeHighlightHref}
+                        playerName={player.name}
+                      />
                     </div>
                   </div>
 
@@ -1507,31 +1580,42 @@ export const ProfilePage = ({
                     <OffersSection offers={player.offers} />
                     <AwardsSection player={player} db={db} appId={appId} canEdit={false} />
 
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-                        <Calendar size={14} className="text-[#007A99]" /> Latest Verification
-                      </h3>
-                      <div className="space-y-2.5 text-xs">
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-500 font-medium">Clinic</span>
-                          <span className="font-bold text-slate-900 text-right">
-                            {player.combineEvent?.location || player.combineLocation || m.location || 'RushLine Verified Clinic'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-500 font-medium">Date</span>
-                          <span className="font-bold text-slate-900 font-metric">
-                            {player.combineEvent?.date || player.combineDate || m.date || 'Verified'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-500 font-medium">SAT / ACT</span>
-                          <span className="font-bold text-slate-900 font-metric">
-                            {player.satAct || player.sat || 'N/A'}
-                          </span>
+                    {showLatestVerificationCard && (
+                      <div
+                        data-testid="latest-verification-card"
+                        className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4"
+                      >
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
+                          <Calendar size={14} className="text-[#007A99]" /> Latest Verification
+                        </h3>
+                        <div className="space-y-2.5 text-xs">
+                          {(isLocked || hasRealVerificationRecord) && (
+                            <>
+                              <div className="flex justify-between gap-2">
+                                <span className="text-slate-500 font-medium">Clinic</span>
+                                <span className="font-bold text-slate-900 text-right">
+                                  {isLocked ? 'Northern NJ Verification Combine' : verifiedClinicName}
+                                </span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span className="text-slate-500 font-medium">Date</span>
+                                <span className="font-bold text-slate-900 font-metric tabular-nums">
+                                  {isLocked ? 'Oct 18, 2026' : formattedVerifiedClinicDate}
+                                </span>
+                              </div>
+                            </>
+                          )}
+                          {(isLocked || hasSatActScore) && (
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-500 font-medium">SAT / ACT</span>
+                              <span className="font-bold text-slate-900 font-metric tabular-nums">
+                                {isLocked ? '1320' : satActValue}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
+                    )}
 
                     {hasSocialLinks && (
                       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
@@ -1553,7 +1637,7 @@ export const ProfilePage = ({
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3 mb-5">
                     <Zap size={15} className="text-[#007A99]" /> Speed &amp; Agility Verifications
                   </h3>
-                  {!hasAnyVerifiedCombineMetric ? (
+                  {!hasVerifiedClinicMetrics ? (
                     <div className="rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <p className="text-sm font-bold text-[#0A192F]">{UNTESTED_METRICS_PROMPT}</p>
                       <Link
@@ -1602,6 +1686,7 @@ export const ProfilePage = ({
                     db={db}
                     appId={appId}
                     canEdit={canEditSelfMetrics}
+                    showVerifiedCtaFooter={!hasVerifiedClinicMetrics}
                     onSaved={(nextMetrics) =>
                       setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
                     }
@@ -1688,11 +1773,11 @@ export const ProfilePage = ({
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                      <PlayCircle size={15} className="text-[#007A99]" /> Primary Highlight Tape (Hudl / YouTube)
+                      <PlayCircle size={15} className="text-[#007A99]" /> Primary Highlight Tape (YouTube / Hudl / FieldLevel)
                     </h3>
-                    {(safeHighlightHref || embedUrl) && (
+                    {safeHighlightHref && (
                       <a
-                        href={safeHighlightHref || embedUrl}
+                        href={safeHighlightHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-xs font-bold text-[#007A99] hover:underline flex items-center gap-1"
@@ -1701,32 +1786,13 @@ export const ProfilePage = ({
                       </a>
                     )}
                   </div>
-                  {embedUrl ? (
-                    <div className="relative w-full max-w-4xl aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200">
-                      <iframe
-                        src={embedUrl}
-                        title={`${player.name} Highlight Reel`}
-                        className="absolute inset-0 w-full h-full"
-                        frameBorder="0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                        allowFullScreen
-                      />
-                    </div>
-                  ) : safeHighlightHref ? (
-                    <a
-                      href={safeHighlightHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between p-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200"
-                    >
-                      <span className="text-xs font-bold text-slate-900 truncate">{safeHighlightHref}</span>
-                      <ExternalLink size={15} className="text-[#007A99] shrink-0" />
-                    </a>
-                  ) : (
-                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-6 text-center">
-                      No highlight tape uploaded yet.
-                    </p>
-                  )}
+                  <div className="w-full max-w-4xl">
+                    <HighlightVideoBlock
+                      embed={highlightEmbed}
+                      fallbackUrl={safeHighlightHref}
+                      playerName={player.name}
+                    />
+                  </div>
                 </div>
 
                 {reelEmbeds.length > 0 && (
@@ -2282,6 +2348,96 @@ export const ProfilePage = ({
     </div>
   );
 };
+
+function HighlightVideoBlock({ embed, fallbackUrl, playerName }) {
+  if (embed?.type === 'iframe' && embed.embedUrl) {
+    return (
+      <div
+        data-testid={`highlight-embed-${embed.platform}`}
+        className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200"
+      >
+        <iframe
+          src={embed.embedUrl}
+          title={`${playerName || 'Athlete'} Highlight Reel`}
+          loading="lazy"
+          className="absolute inset-0 w-full h-full"
+          frameBorder="0"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
+
+  if (embed?.type === 'card' && embed.externalUrl) {
+    return (
+      <div
+        data-testid={`highlight-card-${embed.platform}`}
+        className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-[#0A192F] text-[#00E5FF] flex items-center justify-center shrink-0 shadow-xs">
+            <PlayCircle size={24} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0A192F] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider">
+              {embed.label}
+            </span>
+            <p className="text-xs sm:text-sm font-medium text-[#475569] leading-relaxed">
+              {embed.helperText}
+            </p>
+          </div>
+        </div>
+        <a
+          href={embed.externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-h-[44px] w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 transition-colors whitespace-nowrap"
+        >
+          <span>{embed.ctaLabel} ↗</span>
+        </a>
+      </div>
+    );
+  }
+
+  if (fallbackUrl) {
+    return (
+      <div
+        data-testid="highlight-card-external"
+        className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-[#0A192F] text-[#00E5FF] flex items-center justify-center shrink-0 shadow-xs">
+            <PlayCircle size={24} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-200 text-[#0A192F] text-[10px] font-extrabold uppercase tracking-wider">
+              Highlight Video
+            </span>
+            <p className="text-xs sm:text-sm font-medium text-[#475569] leading-relaxed">
+              Opens athlete highlight film in a new tab.
+            </p>
+          </div>
+        </div>
+        <a
+          href={fallbackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-h-[44px] w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 transition-colors whitespace-nowrap"
+        >
+          <span>Watch Highlight Film ↗</span>
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center p-6 text-center">
+      <PlayCircle size={28} className="text-slate-300 mb-2" aria-hidden="true" />
+      <p className="text-xs font-semibold text-slate-500">No highlight video uploaded yet.</p>
+    </div>
+  );
+}
 
 function MetricTile({ label, value, badge = null, highlight = false, tooltip = '', tooltipTestId }) {
   const cleanVal = value === null || value === undefined ? '' : String(value).trim();

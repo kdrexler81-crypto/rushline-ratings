@@ -164,6 +164,38 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     );
 
     await expect(page.getByText(/RushLine Score|MS Grade/i).first()).toBeVisible();
+    const desktopTierText = (await page.getByTestId('profile-header-tier-label').innerText()).trim();
+    expect(desktopTierText).not.toMatch(/Average High School Player|Average HS Varsity|Average Middle Schooler/i);
+    expect(['Developing', 'Good', 'Excellent', 'Elite', 'Attend a camp to verify']).toContain(desktopTierText);
+
+    // Primary Action Bar directly below header: Share button prominent (>= 48px, high-contrast outline), owner-only Customize/Auto-Fill hidden from public visitors
+    const actionBar = page.getByTestId('profile-primary-action-bar');
+    await expect(actionBar).toBeVisible();
+    const shareBtn = page.getByTestId('profile-action-share');
+    await expect(shareBtn).toBeVisible();
+    await expect(shareBtn).toContainText(/^Share$/);
+    await expect(page.getByTestId('profile-action-customize')).toHaveCount(0);
+    await expect(page.getByTestId('profile-action-autofill')).toHaveCount(0);
+    const [headingBox, shareBox] = await Promise.all([
+      athleteHeading.boundingBox(),
+      shareBtn.boundingBox(),
+    ]);
+    expect(headingBox && shareBox).toBeTruthy();
+    expect(shareBox.y).toBeGreaterThan(headingBox.y);
+    expect(shareBox.height).toBeGreaterThanOrEqual(48);
+    const shareStyles = await shareBtn.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        bg: cs.backgroundColor,
+        color: cs.color,
+        borderColor: cs.borderTopColor,
+        borderWidth: cs.borderTopWidth,
+      };
+    });
+    expect(shareStyles.bg).toBe('rgb(255, 255, 255)');
+    expect(shareStyles.color).toBe('rgb(10, 25, 47)');
+    expect(shareStyles.borderColor).toBe('rgb(10, 25, 47)');
+    expect(shareStyles.borderWidth).toBe('2px');
 
     // Verified data and advanced metrics must remain gated / blurred
     await expect(page.getByText(/Verified Metrics & Contact Locked/i)).toBeVisible();
@@ -251,6 +283,47 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     await firstRankRow.click();
     await expect(page).toHaveURL(/\/player\//);
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 10000 });
+    const mobileShareBtn = page.getByTestId('profile-action-share');
+    await expect(mobileShareBtn).toBeVisible();
+    await expect(mobileShareBtn).toContainText(/^Share$/);
+    await expect(page.getByTestId('profile-action-customize')).toHaveCount(0);
+    await expect(page.getByTestId('profile-action-autofill')).toHaveCount(0);
+    const mobileShareBox = await mobileShareBtn.boundingBox();
+    expect(mobileShareBox && mobileShareBox.height >= 48).toBe(true);
+
+    // Mobile RushLine Score & Rank headers must render cleanly without truncating ("RUSHLINE S...", "NATIONAL ...") or "Average" tier copy
+    const mobileScoreLabel = page.getByTestId('profile-header-score-label');
+    const mobileNatLabel = page.getByTestId('profile-national-rank-label');
+    const mobileStateLabel = page.getByTestId('profile-state-rank-label');
+    const mobileTierLabel = page.getByTestId('profile-header-tier-label');
+    await expect(mobileScoreLabel).toBeVisible();
+    await expect(mobileNatLabel).toBeVisible();
+    await expect(mobileStateLabel).toBeVisible();
+    await expect(mobileTierLabel).toBeVisible();
+
+    const tierText = (await mobileTierLabel.innerText()).trim();
+    expect(tierText).not.toMatch(/Average High School Player|Average HS Varsity|Average Middle Schooler/i);
+    expect(['Developing', 'Good', 'Excellent', 'Elite', 'Attend a camp to verify']).toContain(tierText);
+
+    for (const [name, locator] of [
+      ['RushLine Score label', mobileScoreLabel],
+      ['National Rank label', mobileNatLabel],
+      ['State Rank label', mobileStateLabel],
+    ]) {
+      const dims = await locator.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          left: rect.left,
+          right: rect.right,
+          innerWidth: window.innerWidth,
+        };
+      });
+      expect(dims.scrollWidth, `${name} truncated on 390x844`).toBeLessThanOrEqual(dims.clientWidth + 1);
+      expect(dims.left, `${name} clipped left on 390x844`).toBeGreaterThanOrEqual(0);
+      expect(dims.right, `${name} clipped right on 390x844`).toBeLessThanOrEqual(dims.innerWidth + 1);
+    }
 
     const profileMetrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,

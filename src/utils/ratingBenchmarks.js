@@ -25,6 +25,21 @@ export const TIER_DEFINITIONS = [
   { name: 'Elite', minScore: 90, nextTier: null, nextThreshold: null },
 ];
 
+export const POSITIVE_TIER_LABELS = Object.freeze(
+  TIER_DEFINITIONS.map((t) => t.name)
+);
+
+/**
+ * Maps any positive RushLine Score (1.0–10.0 or 0–100 benchmark scale) strictly to one of the
+ * four positive RushLine display tiers: Developing, Good, Excellent, or Elite.
+ * Never returns "Average High School Player" / "Average HS Varsity" or negative phrasing.
+ */
+export function getPositiveTierLabel(rawScore) {
+  const benchmark = toBenchmarkScore(rawScore);
+  if (benchmark === null) return null;
+  return getTierProgress(benchmark).currentTier;
+}
+
 export const BENCHMARK_METRICS = [
   {
     key: 'dnaScore',
@@ -513,7 +528,7 @@ export function resolveAthleteRatingForDisplay(player) {
       isVerified: false,
       isSelfReported: true,
       weightCoverage: selfScore.weightCoverage,
-      divisionTierLabel: selfScore.tierLabel,
+      divisionTierLabel: tierProgress.currentTier,
       isMS: selfScore.isMS,
       grade: selfScore.grade,
     };
