@@ -7,7 +7,7 @@ import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import {
   Activity, Megaphone, Building, Search, Camera, Users, GraduationCap,
   Trophy, MapPin, Zap, Ruler, ChevronLeft, Key, Check, Copy, Download,
-  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff
+  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3
 } from 'lucide-react';
 import { calculateDNAScore } from '../utils/dnaScore';
 import { getPlayerProfileUrl } from '../config/site';
@@ -16,6 +16,8 @@ import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
 import { AdminCampManager } from '../components/admin/AdminCampManager';
 import { AdminNewsManager } from '../components/admin/AdminNewsManager';
 import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
+import { AdminSelfReportedMetricsModal } from '../components/admin/AdminSelfReportedMetricsModal';
+import { hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMetricsSection';
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { useApp } from '../context/AppContext';
 import { getVideoEmbedUrl, safeHttpUrl } from '../utils/safeUrl';
@@ -260,7 +262,8 @@ const createEmptySeason = (year = String(new Date().getFullYear())) => ({
 });
 
 export const AdminPanel = ({ onBack }) => {
-  const { app, appId, db, functions, storage, isFirebaseActive: dbConfigured, players, playerPiiById, scouts } = useApp();
+  const { app, appId, db, functions, storage, isFirebaseActive: dbConfigured, authRole, players, playerPiiById, scouts } = useApp();
+  const isAdmin = authRole === 'admin';
 
   // Merge private playerPii fields in memory by playerId (Admin-only view)
   const adminPlayers = useMemo(
@@ -279,6 +282,8 @@ export const AdminPanel = ({ onBack }) => {
   const [athleteSearchTerm, setAthleteSearchTerm] = useState("");
   const [visibilityFilter, setVisibilityFilter] = useState("all"); // 'all' | 'visible' | 'hidden'
   const [togglingHideId, setTogglingHideId] = useState(null);
+  const [selfReportedModalPlayer, setSelfReportedModalPlayer] = useState(null);
+  const [selfReportedNotice, setSelfReportedNotice] = useState('');
   const [codeCopied, setCodeCopied] = useState(false);
   const [activeSeasonIdx, setActiveSeasonIdx] = useState(0);
 
@@ -1034,34 +1039,93 @@ export const AdminPanel = ({ onBack }) => {
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={isToggling}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleHideAthlete(p);
-                              }}
-                              title={isHidden ? 'Unhide profile in public & scout views' : 'Hide profile from public & scout views'}
-                              className={`px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 transition-colors shrink-0 ${
-                                isHidden
-                                  ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200 hover:border-emerald-600'
-                                  : 'bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border-slate-200 hover:border-amber-200'
-                              }`}
-                            >
-                              {isToggling ? (
-                                <Loader2 size={12} className="animate-spin" />
-                              ) : isHidden ? (
-                                <><Eye size={12} /> Unhide</>
-                              ) : (
-                                <><EyeOff size={12} /> Hide</>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  data-testid={`admin-edit-self-reported-${p.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelfReportedModalPlayer(p);
+                                  }}
+                                  title="Inspect, edit, or clear athlete-submitted self-reported metrics"
+                                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer ${
+                                    hasVisibleSelfReportedMetrics(p)
+                                      ? 'bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] border-[#0A192F]'
+                                      : 'bg-white hover:bg-[#0A192F] text-[#0A192F] hover:text-[#00E5FF] border-slate-300 hover:border-[#0A192F]'
+                                  }`}
+                                >
+                                  <Edit3 size={11} aria-hidden="true" />
+                                  <span className="hidden sm:inline">Edit Self-Reported</span>
+                                  <span className="sm:hidden">Self-Rep</span>
+                                </button>
                               )}
-                            </button>
+
+                              <button
+                                type="button"
+                                disabled={isToggling}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleHideAthlete(p);
+                                }}
+                                title={isHidden ? 'Unhide profile in public & scout views' : 'Hide profile from public & scout views'}
+                                className={`px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                                  isHidden
+                                    ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200 hover:border-emerald-600'
+                                    : 'bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border-slate-200 hover:border-amber-200'
+                                }`}
+                              >
+                                {isToggling ? (
+                                  <Loader2 size={12} className="animate-spin" />
+                                ) : isHidden ? (
+                                  <><Eye size={12} /> Unhide</>
+                                ) : (
+                                  <><EyeOff size={12} /> Hide</>
+                                )}
+                              </button>
+                            </div>
                           </div>
                         );
                       })
                     )}
                   </div>
                 </div>
+
+                {selfReportedNotice && (
+                  <div
+                    role="status"
+                    data-testid="admin-self-reported-notice"
+                    className="mt-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2"
+                  >
+                    <span>{selfReportedNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelfReportedNotice('')}
+                      className="text-emerald-700 hover:text-emerald-900 text-[10px] uppercase tracking-wider font-extrabold"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
+                {selectedPlayerDoc && isAdmin && (
+                  <div className="mt-4 bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs font-semibold text-[#0A192F]">
+                      <strong>{selectedPlayerDoc.name}</strong> —{' '}
+                      {hasVisibleSelfReportedMetrics(selectedPlayerDoc)
+                        ? 'has athlete-submitted metrics on file.'
+                        : 'no athlete-submitted metrics currently saved.'}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="admin-selected-edit-self-reported"
+                      onClick={() => setSelfReportedModalPlayer(selectedPlayerDoc)}
+                      className="px-3.5 py-2 rounded-lg bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Edit3 size={12} aria-hidden="true" /> Edit Self-Reported
+                    </button>
+                  </div>
+                )}
 
                 {selectedPlayerDoc?.isHidden === true && (
                   <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1529,6 +1593,20 @@ export const AdminPanel = ({ onBack }) => {
         {activeTab === 'camps' && (
           <AdminCampManager />
         )}
+
+        <AdminSelfReportedMetricsModal
+          player={selfReportedModalPlayer}
+          db={db}
+          appId={appId}
+          isAdmin={isAdmin}
+          onClose={() => setSelfReportedModalPlayer(null)}
+          onSaved={(_playerId) => {
+            const name = selfReportedModalPlayer?.name || 'Athlete';
+            setSelfReportedNotice(
+              `Updated athlete-submitted metrics for ${name}. Verified clinic data and RushLine Score were left unchanged.`
+            );
+          }}
+        />
       
       </div>
     </div>

@@ -1,5 +1,5 @@
 // src/utils/highlightEmbed.js
-// Strict HTTPS-only highlight video URL parser & embed normalizer for YouTube, Hudl, and FieldLevel.
+// Strict HTTPS-only highlight video URL parser & inline embed normalizer for YouTube, Hudl, and FieldLevel.
 
 const YOUTUBE_HOSTS = new Set([
   'www.youtube.com',
@@ -19,10 +19,11 @@ const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+)$/;
 const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+)$/;
 
 /**
- * Parses a highlight video URL and returns normalized embed instructions for
- * YouTube (iframe), Hudl (iframe), or FieldLevel (branded external card).
+ * Parses a highlight video URL and returns inline <iframe> embed instructions by default
+ * for YouTube, Hudl, and FieldLevel.
  *
- * Strictly requires `https://` protocol and allowlisted hosts.
+ * Strictly requires `https://` protocol and allowlisted hosts (`youtube.com`, `youtu.be`,
+ * `hudl.com`, `fieldlevel.com`).
  * Returns `null` for `http:`, `javascript:`, `data:`, malformed strings,
  * path-traversal attempts, or unsupported hosts.
  */
@@ -54,7 +55,7 @@ export function getHighlightEmbed(rawUrl) {
 
   const host = parsed.hostname.toLowerCase();
 
-  // 1. YouTube (watch, youtu.be, shorts, embed)
+  // 1. YouTube (watch?v=, youtu.be/, shorts/, embed/)
   if (YOUTUBE_HOSTS.has(host)) {
     let videoId = '';
     if (host === 'youtu.be') {
@@ -70,24 +71,30 @@ export function getHighlightEmbed(rawUrl) {
       return {
         type: 'iframe',
         platform: 'youtube',
+        platformName: 'YouTube',
         label: 'YouTube Highlight',
         embedUrl: `https://www.youtube.com/embed/${videoId}`,
         externalUrl: parsed.href,
+        ctaLabel: 'Watch on YouTube',
+        helperText: 'Opens official highlight video on YouTube in a new tab.',
       };
     }
     return null;
   }
 
-  // 2. Hudl (video or embed/video)
+  // 2. Hudl (video/ or embed/video/)
   if (HUDL_HOSTS.has(host)) {
     const embedMatch = parsed.pathname.match(HUDL_EMBED_PATH_REGEX);
     if (embedMatch) {
       return {
         type: 'iframe',
         platform: 'hudl',
+        platformName: 'Hudl',
         label: 'Hudl Highlight',
         embedUrl: `https://www.hudl.com/embed/video/${embedMatch[1]}`,
         externalUrl: parsed.href,
+        ctaLabel: 'Watch on Hudl',
+        helperText: 'Opens official game film on Hudl in a new tab.',
       };
     }
     const videoMatch = parsed.pathname.match(HUDL_VIDEO_PATH_REGEX);
@@ -95,21 +102,29 @@ export function getHighlightEmbed(rawUrl) {
       return {
         type: 'iframe',
         platform: 'hudl',
+        platformName: 'Hudl',
         label: 'Hudl Highlight',
         embedUrl: `https://www.hudl.com/embed/video/${videoMatch[1]}`,
         externalUrl: parsed.href,
+        ctaLabel: 'Watch on Hudl',
+        helperText: 'Opens official game film on Hudl in a new tab.',
       };
     }
     return null;
   }
 
-  // 3. FieldLevel (commonly blocks cross-origin iframes via X-Frame-Options/CSP -> branded card)
+  // 3. FieldLevel — default to inline <iframe> embedding (UI falls back to card only on error/toggle)
   if (FIELDLEVEL_HOST_REGEX.test(host)) {
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (!cleanPath || cleanPath === '/') {
+      return null;
+    }
     return {
-      type: 'card',
+      type: 'iframe',
       platform: 'fieldlevel',
+      platformName: 'FieldLevel',
       label: 'FieldLevel Highlight',
-      embedUrl: null,
+      embedUrl: parsed.href,
       externalUrl: parsed.href,
       ctaLabel: 'Watch on FieldLevel',
       helperText: 'Opens official game film and recruiting highlights on FieldLevel in a new tab.',

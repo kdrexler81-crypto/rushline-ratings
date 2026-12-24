@@ -27,19 +27,23 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
       expect(res, `Expected valid YouTube embed for ${url}`).toMatchObject({
         type: 'iframe',
         platform: 'youtube',
+        platformName: 'YouTube',
         label: 'YouTube Highlight',
         embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+        ctaLabel: 'Watch on YouTube',
       });
     }
   });
 
-  it('normalizes Hudl video and embed/video URLs into https://www.hudl.com/embed/video/... iframes', () => {
+  it('normalizes Hudl video and embed/video URLs into https://www.hudl.com/embed/video/... iframes by default', () => {
     const watchRes = getHighlightEmbed('https://www.hudl.com/video/3/12345678/abcdef123456');
     expect(watchRes).toMatchObject({
       type: 'iframe',
       platform: 'hudl',
+      platformName: 'Hudl',
       label: 'Hudl Highlight',
       embedUrl: 'https://www.hudl.com/embed/video/3/12345678/abcdef123456',
+      ctaLabel: 'Watch on Hudl',
     });
 
     const embedRes = getHighlightEmbed('https://hudl.com/embed/video/3/12345678/abcdef123456');
@@ -50,21 +54,26 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
     });
   });
 
-  it('returns a branded external preview card (never an iframe) for FieldLevel URLs', () => {
+  it('defaults FieldLevel highlight/profile URLs to inline iframe embeds with a Watch on FieldLevel secondary link', () => {
     const flUrl = 'https://www.fieldlevel.com/app/profile/harper.athlete/footballflag';
     const res = getHighlightEmbed(flUrl);
     expect(res).toMatchObject({
-      type: 'card',
+      type: 'iframe',
       platform: 'fieldlevel',
+      platformName: 'FieldLevel',
       label: 'FieldLevel Highlight',
-      embedUrl: null,
+      embedUrl: flUrl,
       externalUrl: flUrl,
       ctaLabel: 'Watch on FieldLevel',
     });
 
     const apexRes = getHighlightEmbed('https://fieldlevel.com/app/profile/sample/flag');
-    expect(apexRes?.type).toBe('card');
+    expect(apexRes?.type).toBe('iframe');
     expect(apexRes?.platform).toBe('fieldlevel');
+    expect(apexRes?.embedUrl).toBe('https://fieldlevel.com/app/profile/sample/flag');
+
+    // Bare root domain with no profile/video path is rejected
+    expect(getHighlightEmbed('https://www.fieldlevel.com/')).toBeNull();
   });
 
   it('rejects javascript:, data:, http:, malformed URLs, path traversal, and non-matching hosts', () => {

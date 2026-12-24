@@ -2350,26 +2350,55 @@ export const ProfilePage = ({
 };
 
 function HighlightVideoBlock({ embed, fallbackUrl, playerName }) {
-  if (embed?.type === 'iframe' && embed.embedUrl) {
+  const [useFallbackCard, setUseFallbackCard] = useState(false);
+
+  useEffect(() => {
+    setUseFallbackCard(false);
+  }, [embed?.embedUrl, fallbackUrl]);
+
+  if (embed?.type === 'iframe' && embed.embedUrl && !useFallbackCard) {
     return (
-      <div
-        data-testid={`highlight-embed-${embed.platform}`}
-        className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200"
-      >
-        <iframe
-          src={embed.embedUrl}
-          title={`${playerName || 'Athlete'} Highlight Reel`}
-          loading="lazy"
-          className="absolute inset-0 w-full h-full"
-          frameBorder="0"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-          allowFullScreen
-        />
+      <div data-testid={`highlight-embed-${embed.platform}`} className="w-full min-w-0">
+        <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200">
+          <iframe
+            src={embed.embedUrl}
+            title={`${playerName || 'Athlete'} Highlight Reel`}
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+            onError={() => setUseFallbackCard(true)}
+            className="absolute inset-0 w-full h-full"
+            frameBorder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+          />
+        </div>
+        {embed.externalUrl && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              data-testid={`highlight-toggle-card-${embed.platform}`}
+              onClick={() => setUseFallbackCard(true)}
+              className="text-slate-500 hover:text-[#0A192F] font-medium transition-colors cursor-pointer"
+            >
+              Switch to link view
+            </button>
+            <a
+              href={embed.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`highlight-watch-link-${embed.platform}`}
+              className="inline-flex items-center gap-1 font-bold text-[#007A99] hover:text-[#0A192F] transition-colors whitespace-nowrap"
+            >
+              <span>{embed.ctaLabel || `Watch on ${embed.platformName || 'Platform'}`} ↗</span>
+            </a>
+          </div>
+        )}
       </div>
     );
   }
 
-  if (embed?.type === 'card' && embed.externalUrl) {
+  if (embed?.externalUrl) {
     return (
       <div
         data-testid={`highlight-card-${embed.platform}`}
@@ -2386,6 +2415,15 @@ function HighlightVideoBlock({ embed, fallbackUrl, playerName }) {
             <p className="text-xs sm:text-sm font-medium text-[#475569] leading-relaxed">
               {embed.helperText}
             </p>
+            {embed.type === 'iframe' && embed.embedUrl && (
+              <button
+                type="button"
+                onClick={() => setUseFallbackCard(false)}
+                className="text-xs font-bold text-[#007A99] hover:text-[#0A192F] transition-colors cursor-pointer"
+              >
+                Try inline player
+              </button>
+            )}
           </div>
         </div>
         <a
