@@ -946,7 +946,7 @@ export const AdminPanel = ({ onBack }) => {
   };
 
   const previewEmbed = getHighlightEmbed(metrics.hudlLink);
-  const previewEmbedUrl = previewEmbed?.embedUrl || null;
+  const previewEmbedUrl = previewEmbed?.type === 'iframe' ? previewEmbed.embedUrl : null;
   const previewSafeUrl = previewEmbed?.externalUrl || safeHttpUrl(metrics.hudlLink);
 
   return (
@@ -1502,6 +1502,25 @@ export const AdminPanel = ({ onBack }) => {
                               </a>
                             </div>
                           )}
+                        </div>
+                      ) : previewEmbed?.type === 'link' && previewEmbed.externalUrl ? (
+                        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#0A192F] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider">
+                              {previewEmbed.label}
+                            </span>
+                            <p className="text-[11px] font-medium text-slate-600 mt-1">
+                              Saves as a branded external link card (cannot be framed inline).
+                            </p>
+                          </div>
+                          <a
+                            href={previewEmbed.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-[11px] font-bold shrink-0 whitespace-nowrap transition-colors"
+                          >
+                            {previewEmbed.ctaLabel} ↗
+                          </a>
                         </div>
                       ) : previewSafeUrl ? (
                         <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2">

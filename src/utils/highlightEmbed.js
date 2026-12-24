@@ -18,9 +18,9 @@ const HUDL_HOSTS = new Set([
 
 const FIELDLEVEL_HOST_REGEX = /^(?:[a-z0-9-]+\.)*fieldlevel\.com$/;
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+?)\/?$/;
-const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+?)\/?$/;
-const HUDL_SHORT_PATH_REGEX = /^\/v\/([A-Za-z0-9_-]+)\/?$/;
+const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
+const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
+const HUDL_SHORT_PATH_REGEX = /^\/v\/([A-Za-z0-9_-]+)\/?$/i;
 
 /**
  * Parses a highlight video URL and returns inline <iframe> embed instructions by default
@@ -88,8 +88,15 @@ export function getHighlightEmbed(rawUrl) {
     return null;
   }
 
-  // 2. Hudl (video/, embed/video/, or short share link v/)
+  // 2. Hudl (strictly rewrite video/, embed/video/, and /v/ to https://www.hudl.com/embed/video/...)
+  //    Never pass www.hudl.com/video/..., www.hudl.com/v/..., or www.hudl.com/profile/... as iframe src
+  //    (Hudl blocks framing those endpoints via X-Frame-Options / CSP frame-ancestors).
   if (HUDL_HOSTS.has(host)) {
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (!cleanPath || cleanPath === '/') {
+      return null;
+    }
+
     const embedMatch = parsed.pathname.match(HUDL_EMBED_PATH_REGEX);
     if (embedMatch) {
       return {
@@ -123,13 +130,23 @@ export function getHighlightEmbed(rawUrl) {
         platform: 'hudl',
         platformName: 'Hudl',
         label: 'Hudl Highlight',
-        embedUrl: parsed.href,
+        embedUrl: `https://www.hudl.com/embed/video/${shortMatch[1]}`,
         externalUrl: parsed.href,
         ctaLabel: 'Watch on Hudl',
         helperText: 'Opens official game film on Hudl in a new tab.',
       };
     }
-    return null;
+    // Non-embeddable Hudl URLs (e.g., /profile/... or other pages without a /embed/video/ endpoint)
+    return {
+      type: 'link',
+      platform: 'hudl',
+      platformName: 'Hudl',
+      label: 'Hudl Highlight',
+      embedUrl: null,
+      externalUrl: parsed.href,
+      ctaLabel: 'Watch on Hudl',
+      helperText: 'Opens official Hudl profile and highlights in a new tab.',
+    };
   }
 
   // 3. FieldLevel — default to inline <iframe> embedding (UI falls back to card only on error/toggle)

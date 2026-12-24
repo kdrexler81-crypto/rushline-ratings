@@ -38,7 +38,7 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
     }
   });
 
-  it('normalizes Hudl video, m.hudl, embed/video, and short /v/ share URLs into inline iframe embeds by default', () => {
+  it('strictly rewrites Hudl /video/, /embed/video/, and /v/ URLs to https://www.hudl.com/embed/video/... and returns type: link for Hudl profile URLs', () => {
     const watchRes = getHighlightEmbed('https://www.hudl.com/video/3/12345678/abcdef123456/');
     expect(watchRes).toMatchObject({
       type: 'iframe',
@@ -48,8 +48,11 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
       embedUrl: 'https://www.hudl.com/embed/video/3/12345678/abcdef123456',
       ctaLabel: 'Watch on Hudl',
     });
+    expect(watchRes.embedUrl.startsWith('https://www.hudl.com/embed/video/')).toBe(true);
+    expect(watchRes.embedUrl).not.toContain('hudl.com/video/');
 
     const mobileRes = getHighlightEmbed('https://m.hudl.com/video/3/12345678/abcdef123456');
+    expect(mobileRes?.type).toBe('iframe');
     expect(mobileRes?.embedUrl).toBe('https://www.hudl.com/embed/video/3/12345678/abcdef123456');
 
     const embedRes = getHighlightEmbed('https://hudl.com/embed/video/3/12345678/abcdef123456');
@@ -64,9 +67,34 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
       type: 'iframe',
       platform: 'hudl',
       platformName: 'Hudl',
-      embedUrl: 'https://www.hudl.com/v/2AbCdEf123',
+      embedUrl: 'https://www.hudl.com/embed/video/2AbCdEf123',
       ctaLabel: 'Watch on Hudl',
     });
+    expect(shortRes.embedUrl.startsWith('https://www.hudl.com/embed/video/')).toBe(true);
+
+    // Hudl profile URLs have no /embed/ endpoint — must return type: 'link' (never iframe)
+    const profileUrl = 'https://www.hudl.com/profile/12345678/Jane-Doe';
+    const profileRes = getHighlightEmbed(profileUrl);
+    expect(profileRes).toMatchObject({
+      type: 'link',
+      platform: 'hudl',
+      platformName: 'Hudl',
+      embedUrl: null,
+      externalUrl: profileUrl,
+      ctaLabel: 'Watch on Hudl',
+    });
+
+    const profileHighlightsUrl = 'https://www.hudl.com/profile/12345678/Jane-Doe/highlights';
+    const profileHighlightsRes = getHighlightEmbed(profileHighlightsUrl);
+    expect(profileHighlightsRes).toMatchObject({
+      type: 'link',
+      platform: 'hudl',
+      embedUrl: null,
+      externalUrl: profileHighlightsUrl,
+    });
+
+    // Bare root Hudl domain with no path is still rejected
+    expect(getHighlightEmbed('https://www.hudl.com/')).toBeNull();
   });
 
   it('defaults FieldLevel highlight/profile/video URLs to inline iframe embeds with a Watch on FieldLevel secondary link', () => {
