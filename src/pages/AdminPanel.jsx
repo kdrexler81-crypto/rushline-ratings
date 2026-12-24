@@ -7,7 +7,8 @@ import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import {
   Activity, Megaphone, Building, Search, Camera, Users, GraduationCap,
   Trophy, MapPin, Zap, Ruler, ChevronLeft, Key, Check, Copy, Download,
-  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3, Star
+  Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3, Star,
+  ShieldCheck, AlertTriangle
 } from 'lucide-react';
 import { calculateDNAScore } from '../utils/dnaScore';
 import { getPlayerProfileUrl } from '../config/site';
@@ -297,7 +298,10 @@ export const AdminPanel = ({ onBack }) => {
   );
 
   const [activeTab, setActiveTab] = useState('athlete');
-  const [savingAthlete, setSavingAthlete] = useState(false);
+  const [savingProfileInfo, setSavingProfileInfo] = useState(false);
+  const [savingVerifiedMetrics, setSavingVerifiedMetrics] = useState(false);
+  const [profileSaveStatus, setProfileSaveStatus] = useState(null);
+  const [metricsSaveStatus, setMetricsSaveStatus] = useState(null);
   const [deletingAthlete, setDeletingAthlete] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -360,6 +364,20 @@ export const AdminPanel = ({ onBack }) => {
     () => (selectedExistingId ? players.find((p) => p.id === selectedExistingId) || null : null),
     [players, selectedExistingId]
   );
+
+  const selectedHasUnverifiedSelfReported = useMemo(() => {
+    if (!selectedPlayerDoc || selectedPlayerDoc.isVerified === true) return false;
+    const hasSelfReported =
+      hasVisibleSelfReportedMetrics(selectedPlayerDoc) ||
+      Boolean(
+        selectedPlayerDoc.selfReportedMetrics &&
+        Object.values(selectedPlayerDoc.selfReportedMetrics).some(
+          (v) => v !== null && v !== undefined && v !== ''
+        )
+      );
+    const hasUnverifiedScore = Number(selectedPlayerDoc.dnaScore || 0) > 0;
+    return hasSelfReported || hasUnverifiedScore;
+  }, [selectedPlayerDoc]);
 
   const handleToggleHideAthlete = async (athlete) => {
     if (!athlete?.id || !dbConfigured || !db) return;
@@ -610,6 +628,8 @@ export const AdminPanel = ({ onBack }) => {
     setImportStatus(null);
     setImportUrl('');
     setPastedText('');
+    setProfileSaveStatus(null);
+    setMetricsSaveStatus(null);
 
     if (!playerId) {
       setMetrics(createDefaultMetrics());
@@ -692,117 +712,57 @@ export const AdminPanel = ({ onBack }) => {
     }
   };
 
-  const submitCombineData = async (e) => {
-    e.preventDefault();
-    setSavingAthlete(true);
+  const parsePositiveNum = (val) => {
+    const n = Number(String(val ?? '').replace(/[^0-9.]/g, ''));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  // ACTION 1: Save ONLY non-metric profile metadata (never alters dnaScore, combine metrics, selfReportedMetrics, or isVerified)
+  const handleSaveProfileInfo = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (savingProfileInfo) return;
+    setSavingProfileInfo(true);
+    setProfileSaveStatus(null);
     try {
       const auth = getAuth(app);
-      if (!auth.currentUser) { alert("Firebase Error: No secure session."); setSavingAthlete(false); return; }
-
-      const existingPlayer = selectedExistingId ? adminPlayers.find(p => p.id === selectedExistingId) : null;
-      let historyPool = existingPlayer?.combineHistory ? [...existingPlayer.combineHistory] : [];
-      if (historyPool.length > 0 && historyPool[historyPool.length - 1].date === metrics.combineDate) historyPool.pop();
-
-      const parseNum = (val) => {
-        const n = Number(String(val ?? '').replace(/[^0-9.]/g, ''));
-        return Number.isFinite(n) && n > 0 ? n : 0;
-      };
-      const safeMin = (arr) => {
-        const valid = arr.filter(v => Number.isFinite(v) && v > 0);
-        return valid.length > 0 ? Math.min(...valid) : 0;
-      };
-      const safeMax = (arr) => {
-        const valid = arr.filter(v => Number.isFinite(v) && v > 0);
-        return valid.length > 0 ? Math.max(...valid) : 0;
-      };
-
-      const bestSprint = safeMin([...historyPool.map(e => parseNum(e.metrics?.sprint)), parseNum(metrics.sprint)]);
-      const bestShuttle = safeMin([...historyPool.map(e => parseNum(e.metrics?.shuttle)), parseNum(metrics.shuttle)]);
-      const bestLDrill = safeMin([...historyPool.map(e => parseNum(e.metrics?.lDrill)), parseNum(metrics.lDrill)]);
-      const bestMph = safeMax([...historyPool.map(e => parseNum(e.metrics?.mph)), parseNum(metrics.mph)]);
-      const currentBroadInches = (parseNum(metrics.broadFeet) * 12) + parseNum(metrics.broadInches);
-      const catchingVal = parseNum(metrics.catchingPct);
-      const throwingVal = parseNum(metrics.throwingPct);
-      const flagVal = parseNum(metrics.flagPullingPct);
-      const verticalVal = parseNum(metrics.verticalInches);
-
-      const hasAnyCombineMetric = (
-        bestSprint > 0 || bestShuttle > 0 || bestLDrill > 0 || bestMph > 0 ||
-        catchingVal > 0 || throwingVal > 0 || flagVal > 0 || currentBroadInches > 0 || verticalVal > 0
-      );
-
-      let computedScore = 0;
-      let divisionScale = '';
-      if (hasAnyCombineMetric) {
-        const currentEntry = {
-          date: metrics.combineDate || today,
-          metrics: {
-            sprint: metrics.sprint,
-            shuttle: metrics.shuttle,
-            lDrill: metrics.lDrill,
-            catching: metrics.catchingPct,
-            throwing: metrics.throwingPct,
-            flag: metrics.flagPullingPct,
-          },
-        };
-        const result = calculateDNAScore({
-          player: {
-            primaryPos: metrics.primaryPos,
-            gradYear: Number(metrics.gradYear) || 0,
-            speedVerifications: {
-              sprint: metrics.sprintVerify,
-              shuttle: metrics.shuttleVerify,
-              lDrill: metrics.lDrillVerify,
-            },
-            combineHistory: [...historyPool, currentEntry],
-            combineDate: currentEntry.date,
-            metrics: currentEntry.metrics,
-          },
-        });
-        computedScore = result.score;
-        divisionScale = result.isMS ? `MS Grade ${result.grade}` : 'HS';
+      if (!auth.currentUser) {
+        setProfileSaveStatus({ type: 'error', text: 'Firebase Error: No secure session.' });
+        alert('Firebase Error: No secure session.');
+        setSavingProfileInfo(false);
+        return;
       }
 
-      const newCombineRecord = {
-        location: metrics.combineLocation || 'RushLine Verified Clinic',
-        date: metrics.combineDate || today,
-        timestamp: new Date().toLocaleTimeString(),
-        dnaScore: computedScore,
-        height: (metrics.heightFeet || metrics.heightInches) ? `${metrics.heightFeet || 0}'${metrics.heightInches || 0}"` : "",
-        weight: parseNum(metrics.weight),
-        speedVerifications: {
-          sprint: metrics.sprintVerify,
-          shuttle: metrics.shuttleVerify,
-          lDrill: metrics.lDrillVerify,
-          mph: metrics.mphVerify
-        },
-        metrics: {
-          sprint: metrics.sprint ? `${Number(metrics.sprint).toFixed(2)}s` : "",
-          shuttle: metrics.shuttle ? `${Number(metrics.shuttle).toFixed(2)}s` : "",
-          lDrill: metrics.lDrill ? `${Number(metrics.lDrill).toFixed(2)}s` : "",
-          mph: metrics.mph ? `${metrics.mph} mph` : "",
-          broad: (metrics.broadFeet || metrics.broadInches) ? `${metrics.broadFeet || 0}'${metrics.broadInches || 0}"` : "",
-          vertical: metrics.verticalInches ? `${metrics.verticalInches}"` : "",
-          catching: metrics.catchingPct ? `${metrics.catchingPct}%` : "",
-          throwing: metrics.throwingPct ? `${metrics.throwingPct}%` : "",
-          flag: metrics.flagPullingPct ? `${metrics.flagPullingPct}%` : ""
-        }
-      };
+      const trimmedName = (metrics.name || '').trim();
+      if (!trimmedName) {
+        setProfileSaveStatus({ type: 'error', text: 'Athlete name is required.' });
+        setSavingProfileInfo(false);
+        return;
+      }
+
+      const existingPlayer = selectedExistingId
+        ? adminPlayers.find((p) => p.id === selectedExistingId)
+        : null;
 
       const finalAccessCode = String(
         existingPlayer?.accessCode || metrics.accessCode || generateRandomAccessCode()
       ).trim();
       const cleanGuardianEmail = (metrics.guardianEmail || '').trim();
       const cleanAthleteEmail = (metrics.athleteEmail || '').trim();
+      const formattedHeight =
+        metrics.heightFeet || metrics.heightInches
+          ? `${metrics.heightFeet || 0}'${metrics.heightInches || 0}"`
+          : '';
 
-      // Public non-PII profile payload (never includes accessCode, emails, phones, or address)
-      const playerData = {
-        name: metrics.name.trim(),
+      // Strictly non-metric public profile payload (never includes dnaScore, metrics,
+      // speedVerifications, combineEvent, combineLocation, combineDate, combineHistory,
+      // selfReportedMetrics, isVerified, or any PII keys)
+      const profilePayload = {
+        name: trimmedName,
         primaryPos: metrics.primaryPos,
         secondaryPos: metrics.secondaryPos,
         gradYear: Number(metrics.gradYear) || 2028,
-        city: metrics.city,
-        state: (metrics.state || '').toUpperCase(),
+        city: (metrics.city || '').trim(),
+        state: (metrics.state || '').trim().toUpperCase(),
         dnaTeam: metrics.dnaTeam,
         externalClub: metrics.externalClub,
         gpa: metrics.gpa,
@@ -816,18 +776,11 @@ export const AdminPanel = ({ onBack }) => {
         scoutNotes: metrics.scoutNotes,
         hudlLink: (metrics.hudlLink || '').trim(),
         yearlyStats: metrics.yearlyStats || [],
-        height: newCombineRecord.height,
-        weight: newCombineRecord.weight,
-        dnaScore: computedScore,
-        isVerified: true,
-        combineEvent: { location: newCombineRecord.location, date: newCombineRecord.date },
-        combineLocation: newCombineRecord.location,
-        combineDate: newCombineRecord.date,
-        speedVerifications: newCombineRecord.speedVerifications,
-        metrics: newCombineRecord.metrics,
+        height: formattedHeight,
+        weight: parsePositiveNum(metrics.weight),
         featured: Boolean(metrics.featured),
         featuredBlurb: (metrics.featuredBlurb || '').trim(),
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
       };
 
       // Private PII payload stored strictly in artifacts/{appId}/private/data/playerPii/{playerId}
@@ -841,13 +794,22 @@ export const AdminPanel = ({ onBack }) => {
       };
 
       if (dbConfigured && db) {
-        let finalAvatarUrl = existingPlayer?.avatar || "";
+        let finalAvatarUrl = existingPlayer?.avatar || '';
+        let avatarChanged = false;
         if (photoPreview && photoPreview.startsWith('data:image')) {
-          const storageRef = ref(storage, `avatars/${Date.now()}_${metrics.name.replace(/\s+/g, '_')}.jpg`);
+          const storageRef = ref(storage, `avatars/${Date.now()}_${trimmedName.replace(/\s+/g, '_')}.jpg`);
           await uploadString(storageRef, photoPreview, 'data_url');
           finalAvatarUrl = await getDownloadURL(storageRef);
-        } else if (safeHttpUrl(photoPreview)) {
-          finalAvatarUrl = safeHttpUrl(photoPreview);
+          avatarChanged = true;
+        } else {
+          const safePreview = safeHttpUrl(photoPreview) || '';
+          if (safePreview && safePreview !== (existingPlayer?.avatar || '')) {
+            finalAvatarUrl = safePreview;
+            avatarChanged = true;
+          }
+        }
+        if (avatarChanged) {
+          profilePayload.avatar = finalAvatarUrl;
         }
 
         const batch = writeBatch(db);
@@ -867,52 +829,201 @@ export const AdminPanel = ({ onBack }) => {
               ? String(existingPiiDoc.guardianUid || '') !== String(existingPlayer.guardianUid)
               : false);
 
-          let updatedHistory = existingPlayer?.combineHistory ? [...existingPlayer.combineHistory] : [];
-          if (updatedHistory.length > 0 && updatedHistory[updatedHistory.length - 1].date === newCombineRecord.date) {
-            updatedHistory[updatedHistory.length - 1] = newCombineRecord;
-          } else {
-            updatedHistory.push(newCombineRecord);
-          }
-
           const playerDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'players', selectedExistingId);
           batch.update(playerDocRef, {
-            ...playerData,
+            ...profilePayload,
             ...legacyPiiCleanup,
-            combineHistory: updatedHistory,
-            avatar: finalAvatarUrl,
           });
           if (piiFieldsChanged) {
             const piiDocRef = doc(db, 'artifacts', appId, 'private', 'data', 'playerPii', selectedExistingId);
             batch.set(piiDocRef, piiPayload, { merge: true });
           }
+          await batch.commit();
+          setProfileSaveStatus({
+            type: 'success',
+            text: `Saved profile info for ${trimmedName}. RushLine Score and verification status were untouched.`,
+          });
         } else {
           const newPlayerRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'players'));
           const newPiiRef = doc(db, 'artifacts', appId, 'private', 'data', 'playerPii', newPlayerRef.id);
           batch.set(newPlayerRef, {
-            ...playerData,
+            ...profilePayload,
             avatar: finalAvatarUrl,
             isHidden: false,
             views: 0,
             createdAt: Date.now(),
-            combineHistory: [newCombineRecord],
           });
           batch.set(newPiiRef, piiPayload, { merge: true });
+          await batch.commit();
+          setSelectedExistingId(newPlayerRef.id);
+          setProfileSaveStatus({
+            type: 'success',
+            text: `Created profile for ${trimmedName} (Family Access Code: ${finalAccessCode}). You can now optionally log official combine metrics below.`,
+          });
         }
-        await batch.commit();
+      }
+    } catch (err) {
+      setProfileSaveStatus({ type: 'error', text: `Error saving profile info: ${err.message}` });
+      alert('Error saving profile info: ' + err.message);
+    }
+    setSavingProfileInfo(false);
+  };
+
+  // ACTION 2: Save ONLY official verified combine metrics, history, recalculated dnaScore (v2.1), and isVerified: true
+  const handleSaveVerifiedMetrics = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (savingVerifiedMetrics) return;
+    setMetricsSaveStatus(null);
+
+    if (!selectedExistingId) {
+      setMetricsSaveStatus({
+        type: 'error',
+        text: 'Select an existing athlete or click "Save Profile Info" above first before saving verified combine metrics.',
+      });
+      return;
+    }
+
+    setSavingVerifiedMetrics(true);
+    try {
+      const auth = getAuth(app);
+      if (!auth.currentUser) {
+        setMetricsSaveStatus({ type: 'error', text: 'Firebase Error: No secure session.' });
+        alert('Firebase Error: No secure session.');
+        setSavingVerifiedMetrics(false);
+        return;
       }
 
-      alert(`Saved ${metrics.name}! RushLine Score: ${computedScore}${divisionScale ? ` (${divisionScale} Scale)` : ''} | Family Access Code: ${finalAccessCode}`);
-      setMetrics(createDefaultMetrics());
-      setSelectedExistingId("");
-      setPhotoPreview(null);
-      setActiveSeasonIdx(0);
-      setImportStatus(null);
-      setImportUrl('');
-      setPastedText('');
+      const existingPlayer = adminPlayers.find((p) => p.id === selectedExistingId);
+      let historyPool = existingPlayer?.combineHistory ? [...existingPlayer.combineHistory] : [];
+      if (historyPool.length > 0 && historyPool[historyPool.length - 1].date === metrics.combineDate) {
+        historyPool.pop();
+      }
+
+      const safeMin = (arr) => {
+        const valid = arr.filter((v) => Number.isFinite(v) && v > 0);
+        return valid.length > 0 ? Math.min(...valid) : 0;
+      };
+      const safeMax = (arr) => {
+        const valid = arr.filter((v) => Number.isFinite(v) && v > 0);
+        return valid.length > 0 ? Math.max(...valid) : 0;
+      };
+
+      const bestSprint = safeMin([...historyPool.map((item) => parsePositiveNum(item.metrics?.sprint)), parsePositiveNum(metrics.sprint)]);
+      const bestShuttle = safeMin([...historyPool.map((item) => parsePositiveNum(item.metrics?.shuttle)), parsePositiveNum(metrics.shuttle)]);
+      const bestLDrill = safeMin([...historyPool.map((item) => parsePositiveNum(item.metrics?.lDrill)), parsePositiveNum(metrics.lDrill)]);
+      const bestMph = safeMax([...historyPool.map((item) => parsePositiveNum(item.metrics?.mph)), parsePositiveNum(metrics.mph)]);
+      const currentBroadInches = (parsePositiveNum(metrics.broadFeet) * 12) + parsePositiveNum(metrics.broadInches);
+      const catchingVal = parsePositiveNum(metrics.catchingPct);
+      const throwingVal = parsePositiveNum(metrics.throwingPct);
+      const flagVal = parsePositiveNum(metrics.flagPullingPct);
+      const verticalVal = parsePositiveNum(metrics.verticalInches);
+
+      const hasAnyCombineMetric = (
+        bestSprint > 0 || bestShuttle > 0 || bestLDrill > 0 || bestMph > 0 ||
+        catchingVal > 0 || throwingVal > 0 || flagVal > 0 || currentBroadInches > 0 || verticalVal > 0
+      );
+
+      if (!hasAnyCombineMetric) {
+        setMetricsSaveStatus({
+          type: 'error',
+          text: 'Enter at least one official combine measurement before saving verified metrics & score.',
+        });
+        setSavingVerifiedMetrics(false);
+        return;
+      }
+
+      const currentEntry = {
+        date: metrics.combineDate || today,
+        metrics: {
+          sprint: metrics.sprint,
+          shuttle: metrics.shuttle,
+          lDrill: metrics.lDrill,
+          catching: metrics.catchingPct,
+          throwing: metrics.throwingPct,
+          flag: metrics.flagPullingPct,
+        },
+      };
+
+      const result = calculateDNAScore({
+        player: {
+          primaryPos: existingPlayer?.primaryPos || metrics.primaryPos,
+          gradYear: Number(existingPlayer?.gradYear || metrics.gradYear) || 0,
+          speedVerifications: {
+            sprint: metrics.sprintVerify,
+            shuttle: metrics.shuttleVerify,
+            lDrill: metrics.lDrillVerify,
+          },
+          combineHistory: [...historyPool, currentEntry],
+          combineDate: currentEntry.date,
+          metrics: currentEntry.metrics,
+        },
+      });
+      const computedScore = result.score;
+      const divisionScale = result.isMS ? `MS Grade ${result.grade}` : 'HS';
+
+      const newCombineRecord = {
+        location: metrics.combineLocation || 'RushLine Verified Clinic',
+        date: metrics.combineDate || today,
+        timestamp: new Date().toLocaleTimeString(),
+        dnaScore: computedScore,
+        speedVerifications: {
+          sprint: metrics.sprintVerify,
+          shuttle: metrics.shuttleVerify,
+          lDrill: metrics.lDrillVerify,
+          mph: metrics.mphVerify,
+        },
+        metrics: {
+          sprint: metrics.sprint ? `${Number(metrics.sprint).toFixed(2)}s` : '',
+          shuttle: metrics.shuttle ? `${Number(metrics.shuttle).toFixed(2)}s` : '',
+          lDrill: metrics.lDrill ? `${Number(metrics.lDrill).toFixed(2)}s` : '',
+          mph: metrics.mph ? `${metrics.mph} mph` : '',
+          broad: (metrics.broadFeet || metrics.broadInches) ? `${metrics.broadFeet || 0}'${metrics.broadInches || 0}"` : '',
+          vertical: metrics.verticalInches ? `${metrics.verticalInches}"` : '',
+          catching: metrics.catchingPct ? `${metrics.catchingPct}%` : '',
+          throwing: metrics.throwingPct ? `${metrics.throwingPct}%` : '',
+          flag: metrics.flagPullingPct ? `${metrics.flagPullingPct}%` : '',
+        },
+      };
+
+      const updatedHistory = existingPlayer?.combineHistory ? [...existingPlayer.combineHistory] : [];
+      if (updatedHistory.length > 0 && updatedHistory[updatedHistory.length - 1].date === newCombineRecord.date) {
+        updatedHistory[updatedHistory.length - 1] = newCombineRecord;
+      } else {
+        updatedHistory.push(newCombineRecord);
+      }
+
+      // Strictly verified combine payload (never touches profile bio/metadata, selfReportedMetrics, or playerPii)
+      const verifiedMetricsPayload = {
+        dnaScore: computedScore,
+        isVerified: true,
+        combineEvent: { location: newCombineRecord.location, date: newCombineRecord.date },
+        combineLocation: newCombineRecord.location,
+        combineDate: newCombineRecord.date,
+        speedVerifications: newCombineRecord.speedVerifications,
+        metrics: newCombineRecord.metrics,
+        combineHistory: updatedHistory,
+        updatedAt: Date.now(),
+      };
+
+      if (dbConfigured && db) {
+        const rawPublicPlayer = players.find((p) => p.id === selectedExistingId) || null;
+        const legacyPiiCleanup = buildLegacyPiiCleanupPatch(rawPublicPlayer);
+        const playerDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'players', selectedExistingId);
+        await updateDoc(playerDocRef, {
+          ...verifiedMetricsPayload,
+          ...legacyPiiCleanup,
+        });
+      }
+
+      setMetricsSaveStatus({
+        type: 'success',
+        text: `Saved verified metrics for ${existingPlayer?.name || metrics.name}! Official RushLine Score: ${computedScore}${divisionScale ? ` (${divisionScale} Scale)` : ''} — marked RushLine Verified.`,
+      });
     } catch (err) {
-      alert("Error saving: " + err.message);
+      setMetricsSaveStatus({ type: 'error', text: `Error saving verified metrics: ${err.message}` });
+      alert('Error saving verified metrics: ' + err.message);
     }
-    setSavingAthlete(false);
+    setSavingVerifiedMetrics(false);
   };
 
   const deleteAthlete = async () => {
@@ -1327,7 +1438,9 @@ export const AdminPanel = ({ onBack }) => {
                 )}
               </div>
 
-              <form onSubmit={submitCombineData} className="space-y-8">
+              <div className="space-y-10">
+                {/* SECTION 1: PROFILE INFO, BIO, SOCIALS & FILM (NEVER MODIFIES SCORE OR VERIFICATION) */}
+                <form onSubmit={handleSaveProfileInfo} className="space-y-8">
                 {/* FEATURED ATHLETE SPOTLIGHT TOGGLE */}
               <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1424,7 +1537,10 @@ export const AdminPanel = ({ onBack }) => {
                      <div><InputLabel>Primary Position</InputLabel><select className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-semibold focus:ring-2 focus:ring-[#00E5FF]/30 transition-all focus:outline-none" value={metrics.primaryPos} onChange={e => setMetrics({...metrics, primaryPos: e.target.value})}>{["QB", "RB", "WR", "TE", "C", "DB", "LB", "RUSH", "ATH"].map(pos => <option key={pos} value={pos}>{pos}</option>)}</select></div>
                      <div><InputLabel>Secondary Position</InputLabel><select className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-semibold focus:ring-2 focus:ring-[#00E5FF]/30 transition-all focus:outline-none" value={metrics.secondaryPos} onChange={e => setMetrics({...metrics, secondaryPos: e.target.value})}><option value="">None</option>{["QB", "RB", "WR", "TE", "C", "DB", "LB", "RUSH", "ATH"].map(pos => <option key={pos} value={pos}>{pos}</option>)}</select></div>
                      <div><InputLabel>Grad Year</InputLabel><FormInput required type="number" value={metrics.gradYear} onChange={e => setMetrics({...metrics, gradYear: e.target.value})} /></div>
+                     <div><InputLabel>City</InputLabel><FormInput type="text" placeholder="e.g. Hoboken" value={metrics.city} onChange={e => setMetrics({...metrics, city: e.target.value})} /></div>
                      <div><InputLabel>State</InputLabel><FormInput required maxLength="2" placeholder="NJ" value={metrics.state} onChange={e => setMetrics({...metrics, state: e.target.value.toUpperCase()})} /></div>
+                     <div><InputLabel>Height</InputLabel><div className="flex gap-2"><FormInput type="number" placeholder="Ft" className="w-1/2" value={metrics.heightFeet} onChange={e => setMetrics({...metrics, heightFeet: e.target.value})} /><FormInput type="number" placeholder="In" className="w-1/2" value={metrics.heightInches} onChange={e => setMetrics({...metrics, heightInches: e.target.value})} /></div></div>
+                     <div><InputLabel>Weight (lbs)</InputLabel><FormInput type="number" placeholder="e.g. 125" value={metrics.weight} onChange={e => setMetrics({...metrics, weight: e.target.value})} /></div>
                   </div>
                 </div>
 
@@ -1648,92 +1764,221 @@ export const AdminPanel = ({ onBack }) => {
                   </div>
                 </div>
 
-                {/* COMBINE DETAILS */}
-                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-                  <h3 className="text-xs font-extrabold uppercase tracking-widest mb-6 flex items-center gap-2 text-slate-800"><MapPin size={16} /> Combine Details</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5"><div><InputLabel>Location</InputLabel><FormInput type="text" placeholder="e.g. Horseshoe Lake Turf, NJ" value={metrics.combineLocation} onChange={e => setMetrics({...metrics, combineLocation: e.target.value})} /></div><div><InputLabel>Date</InputLabel><FormInput type="date" value={metrics.combineDate} onChange={e => setMetrics({...metrics, combineDate: e.target.value})} /></div></div>
-                </div>
-
-                {/* SPEED VERIFICATIONS */}
-                <div className="bg-slate-50/70 p-6 rounded-2xl border border-slate-200">
-                  <h3 className="text-xs font-extrabold uppercase tracking-widest mb-6 flex items-center gap-2 text-[#007A99]"><Zap size={16} /> Speed Verifications</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-                    <div>
-                      <InputLabel>40-Yd (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.sprint} onChange={e => setMetrics({...metrics, sprint: e.target.value})} />
-                      <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.sprintVerify} onChange={e => setMetrics({...metrics, sprintVerify: e.target.value})}><option value="laser">Laser</option><option value="stopwatch">Hand-Timed</option><option value="standard">RushLine Verified</option></select>
-                    </div>
-                    <div>
-                      <InputLabel>5-10-5 (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.shuttle} onChange={e => setMetrics({...metrics, shuttle: e.target.value})} />
-                      <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.shuttleVerify} onChange={e => setMetrics({...metrics, shuttleVerify: e.target.value})}><option value="stopwatch">Hand-Timed</option><option value="laser">Laser</option><option value="standard">RushLine Verified</option></select>
-                    </div>
-                    <div>
-                      <InputLabel>L Drill (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.lDrill} onChange={e => setMetrics({...metrics, lDrill: e.target.value})} />
-                      <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.lDrillVerify} onChange={e => setMetrics({...metrics, lDrillVerify: e.target.value})}><option value="stopwatch">Hand-Timed</option><option value="laser">Laser</option><option value="standard">RushLine Verified</option></select>
-                    </div>
-                    <div>
-                      <InputLabel>Max Speed (MPH)</InputLabel><FormInput type="number" step="0.1" value={metrics.mph} onChange={e => setMetrics({...metrics, mph: e.target.value})} />
-                      <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.mphVerify} onChange={e => setMetrics({...metrics, mphVerify: e.target.value})}><option value="laser">Laser</option><option value="stopwatch">Hand-Timed</option><option value="standard">RushLine Verified</option></select>
-                    </div>
+                {profileSaveStatus && (
+                  <div
+                    data-testid="admin-profile-save-status"
+                    className={`rounded-xl px-4 py-3 text-xs font-semibold border ${
+                      profileSaveStatus.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {profileSaveStatus.text}
                   </div>
-                </div>
+                )}
 
-                {/* SKILLS & EXPLOSIVENESS */}
-                <div className="bg-slate-50/70 p-6 rounded-2xl border border-slate-200">
-                  <h3 className="text-xs font-extrabold uppercase tracking-widest mb-6 flex items-center gap-2 text-[#007A99]"><Ruler size={16} /> Skills & Explosiveness</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-                    <div><InputLabel>Catching %</InputLabel><FormInput type="number" value={metrics.catchingPct} onChange={e => setMetrics({...metrics, catchingPct: e.target.value})} /></div>
-                    <div><InputLabel>Throwing %</InputLabel><FormInput type="number" value={metrics.throwingPct} onChange={e => setMetrics({...metrics, throwingPct: e.target.value})} /></div>
-                    <div><InputLabel>Flag Pull %</InputLabel><FormInput type="number" value={metrics.flagPullingPct} onChange={e => setMetrics({...metrics, flagPullingPct: e.target.value})} /></div>
-                    <div className="hidden md:block"></div>
-                    <div><InputLabel>Height</InputLabel><div className="flex gap-2"><FormInput type="number" placeholder="Ft" className="w-1/2" value={metrics.heightFeet} onChange={e => setMetrics({...metrics, heightFeet: e.target.value})} /><FormInput type="number" placeholder="In" className="w-1/2" value={metrics.heightInches} onChange={e => setMetrics({...metrics, heightInches: e.target.value})} /></div></div>
-                    <div><InputLabel>Weight (lbs)</InputLabel><FormInput type="number" value={metrics.weight} onChange={e => setMetrics({...metrics, weight: e.target.value})} /></div>
-                    <div><InputLabel>Broad Jump</InputLabel><div className="flex gap-2"><FormInput type="number" placeholder="Ft" className="w-1/2" value={metrics.broadFeet} onChange={e => setMetrics({...metrics, broadFeet: e.target.value})} /><FormInput type="number" placeholder="In" className="w-1/2" value={metrics.broadInches} onChange={e => setMetrics({...metrics, broadInches: e.target.value})} /></div></div>
-                    <div><InputLabel>Vertical (Inches)</InputLabel><FormInput type="number" step="0.1" value={metrics.verticalInches} onChange={e => setMetrics({...metrics, verticalInches: e.target.value})} /></div>
-                  </div>
-                </div>
-                
                 {deleteError && (
                   <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-4 py-3 rounded-xl">
                     {deleteError}
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-3 sm:gap-4">
-                  <button type="submit" disabled={savingAthlete || deletingAthlete} className="flex-1 hover:-translate-y-0.5 transition-all text-white font-bold py-4 rounded-xl shadow-lg" style={{ background: 'linear-gradient(135deg, #0A192F 0%, #132F4C 100%)' }}>
-                    {savingAthlete ? 'Saving...' : 'Save Profile'}
-                  </button>
-                  {selectedPlayerDoc && (
+                {/* ACTION 1: SAVE PROFILE INFO ONLY */}
+                <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#0A192F]">
+                        Save Profile Info Only
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-600 mt-0.5">
+                        Updates bio, school, highlight film, socials, height/weight, and stats without touching RushLine Score or verification status.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3 sm:gap-4">
                     <button
-                      type="button"
-                      disabled={togglingHideId === selectedPlayerDoc.id || deletingAthlete}
-                      onClick={() => handleToggleHideAthlete(selectedPlayerDoc)}
-                      className={`px-6 py-4 hover:-translate-y-0.5 transition-all font-bold rounded-xl border inline-flex items-center justify-center gap-2 ${
-                        selectedPlayerDoc.isHidden === true
-                          ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200 hover:border-emerald-600'
-                          : 'bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border-amber-200 hover:border-amber-500'
-                      }`}
+                      type="submit"
+                      data-testid="admin-save-profile-info"
+                      disabled={savingProfileInfo || savingVerifiedMetrics || deletingAthlete}
+                      className="flex-1 min-w-[200px] bg-[#0A192F] hover:bg-[#132F4C] disabled:opacity-60 hover:-translate-y-0.5 transition-all text-white font-bold py-4 px-6 rounded-xl shadow-md inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      {togglingHideId === selectedPlayerDoc.id ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : selectedPlayerDoc.isHidden === true ? (
-                        <><Eye size={16} /> Unhide</>
+                      {savingProfileInfo ? (
+                        <><Loader2 size={16} className="animate-spin text-[#00E5FF]" /> Saving Profile Info...</>
                       ) : (
-                        <><EyeOff size={16} /> Hide</>
+                        <>Save Profile Info</>
                       )}
                     </button>
-                  )}
-                  {selectedExistingId && (
-                    <button
-                      type="button"
-                      disabled={deletingAthlete}
-                      onClick={deleteAthlete}
-                      className="px-8 hover:-translate-y-0.5 disabled:opacity-60 transition-all text-white font-bold rounded-xl shadow-md bg-rose-500 hover:bg-rose-600"
-                    >
-                      {deletingAthlete ? 'Deleting...' : 'Delete'}
-                    </button>
-                  )}
+                    {selectedPlayerDoc && (
+                      <button
+                        type="button"
+                        disabled={togglingHideId === selectedPlayerDoc.id || deletingAthlete}
+                        onClick={() => handleToggleHideAthlete(selectedPlayerDoc)}
+                        className={`px-6 py-4 hover:-translate-y-0.5 transition-all font-bold rounded-xl border inline-flex items-center justify-center gap-2 cursor-pointer ${
+                          selectedPlayerDoc.isHidden === true
+                            ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200 hover:border-emerald-600'
+                            : 'bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border-amber-200 hover:border-amber-500'
+                        }`}
+                      >
+                        {togglingHideId === selectedPlayerDoc.id ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : selectedPlayerDoc.isHidden === true ? (
+                          <><Eye size={16} /> Unhide</>
+                        ) : (
+                          <><EyeOff size={16} /> Hide</>
+                        )}
+                      </button>
+                    )}
+                    {selectedExistingId && (
+                      <button
+                        type="button"
+                        disabled={deletingAthlete}
+                        onClick={deleteAthlete}
+                        className="px-8 py-4 hover:-translate-y-0.5 disabled:opacity-60 transition-all text-white font-bold rounded-xl shadow-md bg-rose-500 hover:bg-rose-600 cursor-pointer"
+                      >
+                        {deletingAthlete ? 'Deleting...' : 'Delete'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </form>
+                </form>
+
+                {/* SECTION 2: OFFICIAL VERIFIED COMBINE METRICS & SCORE (SEPARATE SAVE ACTION) */}
+                <form
+                  onSubmit={handleSaveVerifiedMetrics}
+                  data-testid="admin-verified-metrics-section"
+                  className="bg-white border-2 border-[#0A192F] rounded-2xl p-6 space-y-6 shadow-xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0A192F] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider">
+                        <ShieldCheck size={13} aria-hidden="true" /> Official Verified Combine Metrics
+                      </span>
+                      <h3 className="text-base font-extrabold text-[#0A192F] tracking-tight mt-2">
+                        Combine Measurements &amp; Official RushLine Score
+                      </h3>
+                      <p className="text-xs font-medium text-slate-600 mt-0.5">
+                        Saving this section recalculates RushLine Score (v2.1) and marks the athlete RushLine Verified. Profile bio and self-reported metrics stay untouched.
+                      </p>
+                    </div>
+                    {selectedPlayerDoc ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider shrink-0 self-start sm:self-center border tabular-nums ${
+                          selectedPlayerDoc.isVerified
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {selectedPlayerDoc.isVerified
+                          ? `Verified • Score ${Number(selectedPlayerDoc.dnaScore || 0).toFixed(1)}`
+                          : 'Currently Unverified'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200 shrink-0 self-start sm:self-center">
+                        Select or Save Profile First
+                      </span>
+                    )}
+                  </div>
+
+                  {/* COMBINE DETAILS */}
+                  <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200">
+                    <h4 className="text-xs font-extrabold uppercase tracking-widest mb-5 flex items-center gap-2 text-[#0A192F]"><MapPin size={16} /> Combine Details</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <div><InputLabel>Location</InputLabel><FormInput type="text" placeholder="e.g. Horseshoe Lake Turf, NJ" value={metrics.combineLocation} onChange={e => setMetrics({...metrics, combineLocation: e.target.value})} /></div>
+                      <div><InputLabel>Date</InputLabel><FormInput type="date" value={metrics.combineDate} onChange={e => setMetrics({...metrics, combineDate: e.target.value})} /></div>
+                    </div>
+                  </div>
+
+                  {/* SPEED VERIFICATIONS */}
+                  <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200">
+                    <h4 className="text-xs font-extrabold uppercase tracking-widest mb-5 flex items-center gap-2 text-[#007A99]"><Zap size={16} /> Speed Verifications</h4>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
+                      <div>
+                        <InputLabel>40-Yd (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.sprint} onChange={e => setMetrics({...metrics, sprint: e.target.value})} />
+                        <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.sprintVerify} onChange={e => setMetrics({...metrics, sprintVerify: e.target.value})}><option value="laser">Laser</option><option value="stopwatch">Hand-Timed</option><option value="standard">RushLine Verified</option></select>
+                      </div>
+                      <div>
+                        <InputLabel>5-10-5 (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.shuttle} onChange={e => setMetrics({...metrics, shuttle: e.target.value})} />
+                        <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.shuttleVerify} onChange={e => setMetrics({...metrics, shuttleVerify: e.target.value})}><option value="stopwatch">Hand-Timed</option><option value="laser">Laser</option><option value="standard">RushLine Verified</option></select>
+                      </div>
+                      <div>
+                        <InputLabel>L Drill (Sec)</InputLabel><FormInput type="number" step="0.01" value={metrics.lDrill} onChange={e => setMetrics({...metrics, lDrill: e.target.value})} />
+                        <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.lDrillVerify} onChange={e => setMetrics({...metrics, lDrillVerify: e.target.value})}><option value="stopwatch">Hand-Timed</option><option value="laser">Laser</option><option value="standard">RushLine Verified</option></select>
+                      </div>
+                      <div>
+                        <InputLabel>Max Speed (MPH)</InputLabel><FormInput type="number" step="0.1" value={metrics.mph} onChange={e => setMetrics({...metrics, mph: e.target.value})} />
+                        <select className="w-full mt-2 bg-white border border-slate-200 text-[10px] font-bold p-2 rounded-lg" value={metrics.mphVerify} onChange={e => setMetrics({...metrics, mphVerify: e.target.value})}><option value="laser">Laser</option><option value="stopwatch">Hand-Timed</option><option value="standard">RushLine Verified</option></select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* OFFICIAL SKILLS & EXPLOSIVENESS */}
+                  <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200">
+                    <h4 className="text-xs font-extrabold uppercase tracking-widest mb-5 flex items-center gap-2 text-[#007A99]"><Ruler size={16} /> Official Skills &amp; Explosiveness</h4>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-5">
+                      <div><InputLabel>Catching %</InputLabel><FormInput type="number" value={metrics.catchingPct} onChange={e => setMetrics({...metrics, catchingPct: e.target.value})} /></div>
+                      <div><InputLabel>Throwing %</InputLabel><FormInput type="number" value={metrics.throwingPct} onChange={e => setMetrics({...metrics, throwingPct: e.target.value})} /></div>
+                      <div><InputLabel>Flag Pull %</InputLabel><FormInput type="number" value={metrics.flagPullingPct} onChange={e => setMetrics({...metrics, flagPullingPct: e.target.value})} /></div>
+                      <div><InputLabel>Broad Jump</InputLabel><div className="flex gap-2"><FormInput type="number" placeholder="Ft" className="w-1/2" value={metrics.broadFeet} onChange={e => setMetrics({...metrics, broadFeet: e.target.value})} /><FormInput type="number" placeholder="In" className="w-1/2" value={metrics.broadInches} onChange={e => setMetrics({...metrics, broadInches: e.target.value})} /></div></div>
+                      <div><InputLabel>Vertical (Inches)</InputLabel><FormInput type="number" step="0.1" value={metrics.verticalInches} onChange={e => setMetrics({...metrics, verticalInches: e.target.value})} /></div>
+                    </div>
+                  </div>
+
+                  {selectedHasUnverifiedSelfReported && (
+                    <div
+                      data-testid="admin-unverified-supersede-banner"
+                      className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3.5 flex items-start gap-3"
+                    >
+                      <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="text-xs text-amber-900 space-y-1">
+                        <p className="font-extrabold uppercase tracking-wider text-amber-950">
+                          Confirm Verified Override of Athlete-Submitted / Unverified Score
+                        </p>
+                        <p className="font-medium leading-relaxed">
+                          This athlete currently has athlete-submitted metrics or an unverified score on file. Clicking <strong>Save Verified Metrics &amp; Score</strong> will mark her profile <strong>RushLine Verified</strong> and supersede her displayed score with the official verified RushLine Score while leaving her self-reported metrics record untouched.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {!selectedExistingId && (
+                    <p className="text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+                      Select an existing athlete above—or click <strong>Save Profile Info</strong> first for a new athlete—before saving official verified combine metrics.
+                    </p>
+                  )}
+
+                  {metricsSaveStatus && (
+                    <div
+                      data-testid="admin-metrics-save-status"
+                      className={`rounded-xl px-4 py-3 text-xs font-semibold border ${
+                        metricsSaveStatus.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-700'
+                      }`}
+                    >
+                      {metricsSaveStatus.text}
+                    </div>
+                  )}
+
+                  {/* ACTION 2: SAVE VERIFIED METRICS & SCORE */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Only writes official combine measurements, combine history, recalculated RushLine Score, and <code className="font-mono text-[#0A192F]">isVerified: true</code>.
+                    </p>
+                    <button
+                      type="submit"
+                      data-testid="admin-save-verified-metrics"
+                      disabled={!selectedExistingId || savingVerifiedMetrics || savingProfileInfo || deletingAthlete}
+                      className="w-full sm:w-auto min-w-[260px] bg-[#00E5FF] hover:bg-[#33ECFF] disabled:bg-slate-200 disabled:text-slate-500 hover:-translate-y-0.5 transition-all text-[#0A192F] font-extrabold py-4 px-6 rounded-xl shadow-md inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {savingVerifiedMetrics ? (
+                        <><Loader2 size={16} className="animate-spin" /> Calculating &amp; Saving...</>
+                      ) : (
+                        <><ShieldCheck size={17} aria-hidden="true" /> Save Verified Metrics &amp; Score</>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
            </div>
         )}
         
