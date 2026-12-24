@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   POSITION_WEIGHTS,
   GRADE_OFFSETS,
+  HAND_TIME_PENALTY,
   calculateDNAScore,
   calculateMaxSpeedMph,
   extractMetricsFromPlayer,
@@ -93,7 +94,21 @@ describe('DNA Score v2.1 — Weighting & Scale Invariants', () => {
     expect(rusherResult.score).toBe(7.0);
   });
 
-  it('applies hand-timed penalty so hand times score lower than identical laser times', () => {
+  it('applies uniform +0.20s hand-timed penalty across 40-yd, 5-10-5 shuttle, and L-drill so hand times score lower than identical laser times', () => {
+    expect(HAND_TIME_PENALTY).toEqual({ forty: 0.2, shuttle: 0.2, threeCone: 0.2 });
+
+    // Raw hand times 0.20s faster than exact 8.0 laser anchors must resolve to exact 8.0 station subScores
+    const offsetAligned = calculateDNAScore(
+      { forty: 5.24, shuttle: 4.64, threeCone: 7.54, flagPull: 76, catching: 91 },
+      'ATH',
+      'hand',
+      10
+    );
+    expect(offsetAligned.subScores.forty).toBe(8.0);
+    expect(offsetAligned.subScores.shuttle).toBe(8.0);
+    expect(offsetAligned.subScores.threeCone).toBe(8.0);
+    expect(offsetAligned.score).toBe(8.0);
+
     const metrics = { shuttle: 4.84, threeCone: 7.74, forty: 5.44, flagPull: 76, catching: 91 };
     const laserRes = calculateDNAScore(metrics, 'ATH', 'laser', 10);
     const handRes = calculateDNAScore(metrics, 'ATH', 'hand', 10);
@@ -386,7 +401,7 @@ describe('DNA Score v2.1 — Athlete-Submitted (Hand-Timed Adjusted) Scoring', (
       primaryPos: 'ATH',
       grade: 10,
       selfReportedMetrics: {
-        sprint: 5.54, // +0.25 -> 5.79 (6.0)
+        sprint: 5.59, // +0.20 -> 5.79 (6.0)
         shuttle: 4.64, // +0.20 -> 4.84 (8.0)
         lDrill: null,
         flag: null,

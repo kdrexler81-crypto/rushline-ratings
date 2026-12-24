@@ -318,7 +318,7 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
 /**
  * Calculate an unverified RushLine Score preview from athlete-submitted metrics
  * using v2.1 `calculateDNAScore` with hand-timed adjustment penalties explicitly applied
- * (+0.25s 40-yd, +0.20s 5-10-5 shuttle, +0.15s L-drill / 3-cone).
+ * (+0.20s each on 40-yd, 5-10-5 shuttle, and L-drill / 3-cone).
  *
  * Never overrides or computes a replacement score for a RushLine Verified athlete
  * (`isVerified: true` or verified clinic history).

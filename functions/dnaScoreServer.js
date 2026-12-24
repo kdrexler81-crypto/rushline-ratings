@@ -44,7 +44,7 @@ const GRADE_OFFSETS = {
   8: { forty: -0.25, shuttle: -0.15, threeCone: -0.25, flagPull: 5,  catching: 5,  throwing: 5  },
 };
 
-const HAND_TIME_PENALTY = { forty: 0.25, shuttle: 0.20, threeCone: 0.15 };
+const HAND_TIME_PENALTY = { forty: 0.20, shuttle: 0.20, threeCone: 0.20 };
 const LOWER_IS_BETTER = new Set(["shuttle", "threeCone", "forty"]);
 
 function getGradeFromGradYear(gradYear) {
