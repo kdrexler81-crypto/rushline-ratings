@@ -244,6 +244,76 @@ export function hasAnySelfReportedMetrics(player) {
   );
 }
 
+const VERIFIED_METRIC_CHECK_KEYS = [
+  'sprint',
+  'forty',
+  'fortyYd',
+  'dash40',
+  'shuttle',
+  'proShuttle',
+  'lDrill',
+  'threeCone',
+  'ldrill',
+  'catching',
+  'catchingPct',
+  'throwing',
+  'throwingPct',
+  'flag',
+  'flagPull',
+  'flagPullPct',
+  'flagPullingPct',
+  'mph',
+  'broad',
+  'vertical',
+  'tenYd',
+  'twentyYd',
+];
+
+function hasPositiveVerifiedMetricMap(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return VERIFIED_METRIC_CHECK_KEYS.some((key) => {
+    const raw = obj[key];
+    if (raw === null || raw === undefined || typeof raw === 'boolean') return false;
+    const str = String(raw).trim();
+    if (!str || /^n\/a$/i.test(str) || str === '—' || str === '-') return false;
+    const num = Number(str.replace(/[^0-9.]/g, ''));
+    return Number.isFinite(num) && num > 0;
+  });
+}
+
+/**
+ * Returns true only when the athlete actually has at least one non-empty, positive
+ * official verified combine metric (in `metrics`, `verifiedMetrics`, or `combineHistory`)
+ * or a positive verified `combineHistory[].dnaScore`.
+ * Distinguishes true verified combine records from docs accidentally saved with
+ * `isVerified: true`, `dnaScore: 0`, and empty `metrics`.
+ */
+export function hasVerifiedCombineMetrics(player) {
+  if (!player || typeof player !== 'object') return false;
+  if (hasPositiveVerifiedMetricMap(player.metrics)) return true;
+  if (hasPositiveVerifiedMetricMap(player.verifiedMetrics)) return true;
+  if (Array.isArray(player.combineHistory)) {
+    for (const entry of player.combineHistory) {
+      if (hasPositiveVerifiedMetricMap(entry?.metrics)) return true;
+      const entryScore = Number(entry?.dnaScore);
+      if (Number.isFinite(entryScore) && entryScore > 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when an athlete has an active official verified rating/combine record
+ * that must never be overridden by `selfReportedMetrics`.
+ */
+export function hasOfficialVerifiedRating(player) {
+  if (!player || typeof player !== 'object') return false;
+  if (!isAthleteVerified(player)) return false;
+  const topScore = Number(player.dnaScore);
+  if (Number.isFinite(topScore) && topScore > 0) return true;
+  return hasVerifiedCombineMetrics(player);
+}
+
 /**
  * Format a numeric athlete-submitted metric with its unit for display.
  */
@@ -306,7 +376,7 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
   };
 
   return {
-    forty: toFiniteNum(rawMetrics.sprint ?? rawMetrics.forty ?? rawMetrics.fortyYd),
+    forty: toFiniteNum(rawMetrics.sprint ?? rawMetrics.forty ?? rawMetrics.fortyYd ?? rawMetrics.dash40),
     shuttle: toFiniteNum(rawMetrics.shuttle ?? rawMetrics.proShuttle),
     threeCone: toFiniteNum(rawMetrics.lDrill ?? rawMetrics.threeCone ?? rawMetrics.ldrill),
     flagPull: toFiniteNum(rawMetrics.flag ?? rawMetrics.flagPull ?? rawMetrics.flagPullPct, true),
@@ -345,7 +415,7 @@ export function calculateSelfReportedDNAScore(playerOrOptions = {}) {
     ? playerOrOptions
     : null;
 
-  if (player && isAthleteVerified(player)) {
+  if (player && hasOfficialVerifiedRating(player)) {
     return {
       score: 0,
       dnaScore: null,

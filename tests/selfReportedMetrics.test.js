@@ -5,7 +5,15 @@ import {
   validateSelfReportedMetricsForm,
   hasAnySelfReportedMetrics,
   formatSelfReportedMetricValue,
+  calculateSelfReportedDNAScore,
+  hasVerifiedCombineMetrics,
+  hasOfficialVerifiedRating,
 } from '../src/utils/selfReportedMetrics.js';
+import {
+  resolveAthleteRatingForDisplay,
+  getResolvedRushLineScore,
+  formatResolvedRushLineScore,
+} from '../src/utils/ratingBenchmarks.js';
 import {
   ADMIN_EDITABLE_SELF_REPORTED_FIELDS,
   buildAdminSelfReportedFormState,
@@ -173,5 +181,86 @@ describe('Athlete Self-Reported Metrics — Schema, Validation & Formatting', ()
     expect('metrics' in updatePayload).toBe(false);
     expect('combineHistory' in updatePayload).toBe(false);
     expect('name' in updatePayload).toBe(false);
+  });
+
+  it('calculates & displays unverified RushLine Score when doc has isVerified: true, dnaScore: 0, empty verified metrics, and valid selfReportedMetrics', () => {
+    const legacyAccidentalVerifiedDoc = {
+      id: 'ava-lewis-regression',
+      name: 'Ava Lewis',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      isVerified: true,
+      dnaScore: 0,
+      combineLocation: 'RushLine Verified Clinic',
+      combineDate: '2026-04-12',
+      speedVerifications: { sprint: 'laser', shuttle: 'stopwatch', lDrill: 'stopwatch', mph: 'laser' },
+      metrics: {
+        sprint: '',
+        shuttle: '',
+        lDrill: '',
+        mph: '',
+        broad: '',
+        vertical: '',
+        catching: '',
+        throwing: '',
+        flag: '',
+      },
+      combineHistory: [
+        {
+          location: 'RushLine Verified Clinic',
+          date: '2026-04-12',
+          dnaScore: 0,
+          metrics: { sprint: '', shuttle: '', lDrill: '', mph: '', broad: '', vertical: '', catching: '', throwing: '', flag: '' },
+        },
+      ],
+      selfReportedMetrics: {
+        sprint: 5.35,
+        shuttle: 4.82,
+        lDrill: 7.65,
+        mph: 17.4,
+        tenYd: null,
+        twentyYd: null,
+        broad: 84,
+        vertical: 22,
+        catching: null,
+        throwing: null,
+        flag: null,
+      },
+    };
+
+    expect(hasVerifiedCombineMetrics(legacyAccidentalVerifiedDoc)).toBe(false);
+    expect(hasOfficialVerifiedRating(legacyAccidentalVerifiedDoc)).toBe(false);
+
+    const selfCalc = calculateSelfReportedDNAScore(legacyAccidentalVerifiedDoc);
+    expect(selfCalc.skippedBecauseVerified).toBe(false);
+    expect(selfCalc.isUnverifiedPreview).toBe(true);
+    expect(selfCalc.score).toBeGreaterThan(0);
+
+    const resolved = resolveAthleteRatingForDisplay(legacyAccidentalVerifiedDoc);
+    expect(resolved.source).toBe('self_reported');
+    expect(resolved.score).toBeGreaterThan(0);
+    expect(resolved.score).toBe(Number(selfCalc.score.toFixed(1)));
+    expect(resolved.isSelfReported).toBe(true);
+    expect(resolved.isVerified).toBe(false);
+    expect(resolved.timingNote).toBe('Hand-Timed Adjusted');
+    expect(getResolvedRushLineScore(legacyAccidentalVerifiedDoc)).toBe(resolved.score);
+    expect(formatResolvedRushLineScore(legacyAccidentalVerifiedDoc)).toBe(resolved.score.toFixed(1));
+
+    // Confirm a true verified athlete with real verified metrics/score is still never overridden
+    const trueVerifiedDoc = {
+      ...legacyAccidentalVerifiedDoc,
+      dnaScore: 8.4,
+      metrics: { ...legacyAccidentalVerifiedDoc.metrics, sprint: '4.92s', shuttle: '4.45s' },
+    };
+    expect(hasVerifiedCombineMetrics(trueVerifiedDoc)).toBe(true);
+    expect(hasOfficialVerifiedRating(trueVerifiedDoc)).toBe(true);
+    expect(calculateSelfReportedDNAScore(trueVerifiedDoc).skippedBecauseVerified).toBe(true);
+    expect(resolveAthleteRatingForDisplay(trueVerifiedDoc)).toMatchObject({
+      source: 'verified',
+      score: 8.4,
+      isVerified: true,
+      isSelfReported: false,
+    });
   });
 });

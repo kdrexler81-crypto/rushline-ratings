@@ -839,13 +839,17 @@ export const ProfilePage = ({
   const bestMetrics = getBestEverMetrics(player);
   const displayLDrill = bestMetrics.lDrill || 'N/A';
 
-  // For unverified athletes with self-reported metrics, compute hand-timed preview score
-  // without ever overriding a RushLine Verified athlete's official dnaScore.
+  // For unverified athletes (or legacy docs saved with isVerified:true & zero verified metrics)
+  // with self-reported metrics, compute hand-timed preview score without ever overriding an
+  // official RushLine Verified athlete's verified dnaScore.
   const isVerifiedProfile = isAthleteVerified(player);
+  const hasEffectiveVerifiedRating = resolvedHeaderRating.source === 'verified';
   const selfReportedScore =
-    !isLocked && !isVerifiedProfile ? calculateSelfReportedDNAScore(player) : null;
+    !isLocked && !hasEffectiveVerifiedRating ? calculateSelfReportedDNAScore(player) : null;
   const showUnverifiedHeaderScore = Boolean(
-    !isLocked && !isVerifiedProfile && selfReportedScore?.isUnverifiedPreview
+    !isLocked &&
+      (resolvedHeaderRating.source === 'self_reported' ||
+        (!hasEffectiveVerifiedRating && selfReportedScore?.isUnverifiedPreview))
   );
   const officialHeaderScore =
     resolvedHeaderRating.source === 'verified' ||

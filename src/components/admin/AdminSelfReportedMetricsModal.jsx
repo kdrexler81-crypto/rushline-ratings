@@ -10,6 +10,7 @@ import {
   HAND_TIME_PENALTY,
   validateSelfReportedMetricsForm,
   calculateSelfReportedDNAScore,
+  hasOfficialVerifiedRating,
 } from '../../utils/selfReportedMetrics';
 import { getPositiveTierLabel } from '../../utils/ratingBenchmarks';
 import { isAthleteVerified } from '../../config/verification';
@@ -144,7 +145,7 @@ export const AdminSelfReportedMetricsModal = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [player, isAdmin, saving, onClose]);
 
-  const isVerifiedProfile = isAthleteVerified(player);
+  const isVerifiedProfile = hasOfficialVerifiedRating(player);
 
   const liveScorePreview = useMemo(() => {
     if (!player || isVerifiedProfile) return null;

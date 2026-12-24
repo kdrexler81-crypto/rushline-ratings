@@ -4,7 +4,10 @@
 
 import { calculateDNAScore, getGradeFromGradYear, isMiddleSchool } from './dnaScore';
 import { getBestEverMetrics, parsePositiveNumber, parseBroadJumpInches } from './bestMetrics';
-import { calculateSelfReportedDNAScore } from './selfReportedMetrics';
+import {
+  calculateSelfReportedDNAScore,
+  hasVerifiedCombineMetrics,
+} from './selfReportedMetrics';
 import {
   isAthleteVerified,
   VERIFIED_BADGE_LABEL,
@@ -481,34 +484,61 @@ export function resolveAthleteRatingForDisplay(player) {
       }
     }
 
-    if (resolvedScore === null || resolvedScore <= 0) {
+    if (resolvedScore !== null && resolvedScore > 0) {
+      const score = Number(resolvedScore.toFixed(1));
+      const benchmarkScore = toBenchmarkScore(score);
+      const tierProgress = getTierProgress(benchmarkScore ?? 0);
       return {
-        source: 'none',
-        score: null,
-        benchmarkScore: null,
-        tier: null,
-        tierProgress: getTierProgress(0),
+        source: 'verified',
+        score,
+        benchmarkScore,
+        tier: tierProgress.currentTier,
+        tierProgress,
         badgeLabel: VERIFIED_BADGE_LABEL,
         timingNote: null,
         isVerified: true,
         isSelfReported: false,
-        weightCoverage: 0,
+        weightCoverage: 1,
       };
     }
-    const score = Number(resolvedScore.toFixed(1));
-    const benchmarkScore = toBenchmarkScore(score);
-    const tierProgress = getTierProgress(benchmarkScore ?? 0);
+
+    // If a profile was previously saved with `isVerified: true` and `dnaScore: 0`
+    // (no valid verified combine metrics), fall back to `selfReportedMetrics` when present.
+    if (!hasVerifiedCombineMetrics(player)) {
+      const selfScore = calculateSelfReportedDNAScore(player);
+      if (selfScore.isUnverifiedPreview && selfScore.score > 0) {
+        const score = Number(selfScore.score.toFixed(1));
+        const benchmarkScore = toBenchmarkScore(score);
+        const tierProgress = getTierProgress(benchmarkScore ?? 0);
+        return {
+          source: 'self_reported',
+          score,
+          benchmarkScore,
+          tier: tierProgress.currentTier,
+          tierProgress,
+          badgeLabel: UNVERIFIED_BADGE_LABEL,
+          timingNote: 'Hand-Timed Adjusted',
+          isVerified: false,
+          isSelfReported: true,
+          weightCoverage: selfScore.weightCoverage,
+          divisionTierLabel: tierProgress.currentTier,
+          isMS: selfScore.isMS,
+          grade: selfScore.grade,
+        };
+      }
+    }
+
     return {
-      source: 'verified',
-      score,
-      benchmarkScore,
-      tier: tierProgress.currentTier,
-      tierProgress,
+      source: 'none',
+      score: null,
+      benchmarkScore: null,
+      tier: null,
+      tierProgress: getTierProgress(0),
       badgeLabel: VERIFIED_BADGE_LABEL,
       timingNote: null,
       isVerified: true,
       isSelfReported: false,
-      weightCoverage: 1,
+      weightCoverage: 0,
     };
   }
 
@@ -615,7 +645,7 @@ export function extractPlayerMetricValue(player, metricKey) {
   if (verifiedVal !== null) return verifiedVal;
 
   if (
-    !isAthleteVerified(player) &&
+    (!isAthleteVerified(player) || !hasVerifiedCombineMetrics(player)) &&
     player.selfReportedMetrics &&
     typeof player.selfReportedMetrics === 'object'
   ) {

@@ -14,6 +14,7 @@ import {
   validateSelfReportedMetricsForm,
   formatSelfReportedMetricValue,
   calculateSelfReportedDNAScore,
+  hasOfficialVerifiedRating,
 } from '../utils/selfReportedMetrics';
 import { getPositiveTierLabel } from '../utils/ratingBenchmarks';
 import { isAthleteVerified } from '../config/verification';
@@ -61,7 +62,7 @@ export const AthleteSubmittedMetricsSection = ({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const hasMetrics = hasVisibleSelfReportedMetrics(player);
-  const isVerifiedProfile = isAthleteVerified(player);
+  const isVerifiedProfile = hasOfficialVerifiedRating(player);
   const savedScoreResult = useMemo(
     () => calculateSelfReportedDNAScore(player),
     [player]
