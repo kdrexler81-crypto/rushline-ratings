@@ -26,6 +26,9 @@ import {
 import {
   buildSanctioningSummaryText,
   buildItemListJsonLd,
+  buildSanctioningDatasetJsonLd,
+  buildBreadcrumbJsonLd,
+  combineJsonLdGraph,
   formatLastUpdatedDate,
 } from '../utils/pseo';
 import { safeHttpUrl } from '../utils/safeUrl';
@@ -49,17 +52,27 @@ export const SanctioningTrackerPage = () => {
     return { sanctioned, pilot, emerging, totalSchools };
   }, [states]);
 
-  const itemListJsonLd = useMemo(
+  const trackerJsonLd = useMemo(
     () =>
-      buildItemListJsonLd({
-        name: '50-State High School Girls Flag Football Sanctioning Tracker',
-        urlPath: '/high-school-flag-football-sanctioning-tracker',
-        description: summaryText,
-        items: states.map((s) => ({
-          name: `${s.stateName} (${s.governingBody}) — ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
-          url: `/colleges/state/${s.stateSlug}`,
-        })),
-      }),
+      combineJsonLdGraph([
+        buildItemListJsonLd({
+          name: '50-State High School Girls Flag Football Sanctioning Tracker',
+          urlPath: '/high-school-flag-football-sanctioning-tracker',
+          description: summaryText,
+          items: states.map((s) => ({
+            name: `${s.stateName} (${s.governingBody}) — ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
+            url: `/colleges/state/${s.stateSlug}`,
+          })),
+        }),
+        buildSanctioningDatasetJsonLd({ states, description: summaryText }),
+        buildBreadcrumbJsonLd([
+          { name: 'Home', url: '/' },
+          {
+            name: 'High School Sanctioning Tracker',
+            url: '/high-school-flag-football-sanctioning-tracker',
+          },
+        ]),
+      ]),
     [states, summaryText]
   );
 
@@ -67,7 +80,7 @@ export const SanctioningTrackerPage = () => {
     title: 'High School Girls Flag Football Sanctioning Tracker (50 States) | RushLine Ratings',
     description: summaryText,
     canonicalPath: '/high-school-flag-football-sanctioning-tracker',
-    jsonLd: itemListJsonLd,
+    jsonLd: trackerJsonLd,
   });
 
   const filteredStates = useMemo(() => {

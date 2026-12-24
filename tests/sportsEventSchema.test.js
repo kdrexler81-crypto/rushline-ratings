@@ -1,13 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_EVENT_IMAGE_URL,
+  DEFAULT_ORG_LOGO_URL,
   isStrictIso8601Date,
   normalizeIsoEventDate,
   parseEventPrice,
   isAggregatorRegistrationUrl,
   resolveEventSchemaImage,
   buildSportsEventJsonLd,
+  buildOrganizationJsonLd,
+  buildBreadcrumbJsonLd,
+  buildSanctioningDatasetJsonLd,
+  combineJsonLdGraph,
 } from '../src/utils/pseo.js';
+import { buildArticleJsonLd, getDynamicSeoForPath } from '../src/config/seo.js';
 
 describe('SportsEvent JSON-LD hardening', () => {
   it('validates and normalizes strict ISO-8601 dates and fails closed on missing or invalid dates', () => {
@@ -156,5 +162,120 @@ describe('SportsEvent JSON-LD hardening', () => {
     });
     expect(unknownPriceSchema.offers.price).toBeUndefined();
     expect(unknownPriceSchema.offers.priceCurrency).toBeUndefined();
+  });
+});
+
+describe('Organization, BreadcrumbList, Article, and Dataset JSON-LD builders', () => {
+  it('builds verified Organization JSON-LD with brand identity, logo, email, and sameAs', () => {
+    const org = buildOrganizationJsonLd({ includeContext: true });
+    expect(org).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'RushLine Ratings',
+      alternateName: 'RushLine Ratings, powered by DNA Athletics',
+      url: 'https://www.rushlineratings.com/',
+      logo: DEFAULT_ORG_LOGO_URL,
+      email: 'info@dnaflagfootball.com',
+    });
+    expect(org.logo.startsWith('https://www.rushlineratings.com/images/brand/')).toBe(true);
+    expect(org.sameAs).toContain('https://www.dnaflagfootball.com');
+    expect(org.sameAs).toContain('https://www.instagram.com/rushline_ratings/');
+  });
+
+  it('builds 1-indexed BreadcrumbList with absolute canonical HTTPS URLs', () => {
+    const crumbs = buildBreadcrumbJsonLd(
+      [
+        { name: 'Home', url: '/' },
+        { name: 'Colleges', url: '/colleges' },
+        { name: 'New Jersey', url: '/colleges/state/new-jersey' },
+      ],
+      { includeContext: true }
+    );
+    expect(crumbs).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Home',
+          item: 'https://www.rushlineratings.com/',
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Colleges',
+          item: 'https://www.rushlineratings.com/colleges',
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: 'New Jersey',
+          item: 'https://www.rushlineratings.com/colleges/state/new-jersey',
+        },
+      ],
+    });
+  });
+
+  it('builds valid Article JSON-LD for recruiting guides without deprecated FAQPage schema', () => {
+    const article = buildArticleJsonLd({
+      path: '/guides/film-guide',
+      headline: 'Girls Flag Football Recruiting Film Guide',
+      description: 'How to film and order a highlight reel.',
+      image: '/images/guides/film-angle-midfield.webp',
+      datePublished: '2026-12-13',
+      dateModified: '2026-12-23',
+      includeContext: true,
+    });
+    expect(article).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: 'Girls Flag Football Recruiting Film Guide',
+      image: 'https://www.rushlineratings.com/images/guides/film-angle-midfield.webp',
+      author: { '@type': 'Organization', name: 'RushLine Ratings' },
+      publisher: { '@type': 'Organization', name: 'RushLine Ratings' },
+      datePublished: '2026-12-13',
+      dateModified: '2026-12-23',
+    });
+    expect(isStrictIso8601Date(article.datePublished)).toBe(true);
+    expect(isStrictIso8601Date(article.dateModified)).toBe(true);
+
+    const seo = getDynamicSeoForPath('/guides/film-guide');
+    const types = (seo.jsonLd['@graph'] || [seo.jsonLd]).map((n) => n['@type']);
+    expect(types).toContain('Article');
+    expect(types).toContain('BreadcrumbList');
+    expect(types).not.toContain('FAQPage');
+  });
+
+  it('builds Dataset JSON-LD for the 50-state sanctioning tracker pointing to all 3 public JSON feeds', () => {
+    const dataset = buildSanctioningDatasetJsonLd({ includeContext: true });
+    expect(dataset).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'Dataset',
+      name: "High School Girls' Flag Football 50-State Sanctioning Tracker",
+      url: 'https://www.rushlineratings.com/high-school-flag-football-sanctioning-tracker',
+      creator: {
+        '@type': 'Organization',
+        name: 'RushLine Ratings',
+        url: 'https://www.rushlineratings.com/',
+      },
+    });
+    expect(dataset.description).toContain('New Jersey');
+    expect(dataset.description).toContain('May 4, 2026');
+    expect(dataset.description).toContain('Spring 2027');
+    expect(dataset.distribution).toHaveLength(3);
+    expect(dataset.distribution.map((d) => d.contentUrl)).toEqual([
+      'https://www.rushlineratings.com/data/sanctioning.json',
+      'https://www.rushlineratings.com/data/colleges-summary.json',
+      'https://www.rushlineratings.com/data/methodology.json',
+    ]);
+    for (const d of dataset.distribution) {
+      expect(d['@type']).toBe('DataDownload');
+      expect(d.encodingFormat).toBe('application/json');
+    }
+
+    const combined = combineJsonLdGraph([dataset, buildBreadcrumbJsonLd([{ name: 'Home', url: '/' }])]);
+    expect(combined['@context']).toBe('https://schema.org');
+    expect(combined['@graph']).toHaveLength(2);
   });
 });

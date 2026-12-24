@@ -36,6 +36,8 @@ import {
   formatLastUpdatedDate,
   buildCollegeSummaryText,
   buildItemListJsonLd,
+  buildBreadcrumbJsonLd,
+  combineJsonLdGraph,
 } from '../utils/pseo';
 import { SANCTIONING_LAST_UPDATED, SANCTIONING_STATUS_META } from '../data/stateSanctioning';
 import { SITE_URL } from '../config/site';
@@ -110,17 +112,24 @@ export const CollegeHubPage = ({ mode }) => {
         title: `${matchedCollege.name} Women’s Flag Football | RushLine Ratings`,
         description: desc,
         canonicalPath: `/colleges/program/${progSlug}`,
-        jsonLd: {
-          '@context': 'https://schema.org',
-          '@type': 'CollegeOrUniversity',
-          name: matchedCollege.name,
-          url: getOfficialCollegeLink(matchedCollege) || `${SITE_URL}/colleges/program/${progSlug}`,
-          address: {
-            '@type': 'PostalAddress',
-            addressRegion: matchedCollege.state || '',
-            addressCountry: 'US',
+        jsonLd: combineJsonLdGraph([
+          {
+            '@type': 'CollegeOrUniversity',
+            name: matchedCollege.name,
+            url: getOfficialCollegeLink(matchedCollege) || `${SITE_URL}/colleges/program/${progSlug}`,
+            address: {
+              '@type': 'PostalAddress',
+              addressRegion: matchedCollege.state || '',
+              addressCountry: 'US',
+            },
           },
-        },
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Colleges', url: '/colleges' },
+            ...(stateObj ? [{ name: stateObj.stateName, url: `/colleges/state/${stateObj.stateSlug}` }] : []),
+            { name: matchedCollege.name, url: `/colleges/program/${progSlug}` },
+          ]),
+        ]),
       };
     }
 
@@ -134,15 +143,22 @@ export const CollegeHubPage = ({ mode }) => {
         title: `${divisionHub.label} Women’s Flag Football Colleges (${matchingColleges.length}) | RushLine Ratings`,
         description: summary,
         canonicalPath: `/colleges/division/${divisionHub.slug}`,
-        jsonLd: buildItemListJsonLd({
-          name: `${divisionHub.label} Women’s Flag Football Programs`,
-          urlPath: `/colleges/division/${divisionHub.slug}`,
-          description: summary,
-          items: matchingColleges.map((c) => ({
-            name: c.name,
-            url: `/colleges/program/${getCollegeSlug(c)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${divisionHub.label} Women’s Flag Football Programs`,
+            urlPath: `/colleges/division/${divisionHub.slug}`,
+            description: summary,
+            items: matchingColleges.map((c) => ({
+              name: c.name,
+              url: `/colleges/program/${getCollegeSlug(c)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Colleges', url: '/colleges' },
+            { name: divisionHub.label, url: `/colleges/division/${divisionHub.slug}` },
+          ]),
+        ]),
       };
     }
 
@@ -157,15 +173,22 @@ export const CollegeHubPage = ({ mode }) => {
         title: `${liveStateRecord.stateName} Women’s Flag Football Colleges & Recruiting | RushLine Ratings`,
         description: summary,
         canonicalPath: `/colleges/state/${liveStateRecord.stateSlug}`,
-        jsonLd: buildItemListJsonLd({
-          name: `${liveStateRecord.stateName} Women’s Flag Football College Programs`,
-          urlPath: `/colleges/state/${liveStateRecord.stateSlug}`,
-          description: summary,
-          items: matchingColleges.map((c) => ({
-            name: c.name,
-            url: `/colleges/program/${getCollegeSlug(c)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${liveStateRecord.stateName} Women’s Flag Football College Programs`,
+            urlPath: `/colleges/state/${liveStateRecord.stateSlug}`,
+            description: summary,
+            items: matchingColleges.map((c) => ({
+              name: c.name,
+              url: `/colleges/program/${getCollegeSlug(c)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Colleges', url: '/colleges' },
+            { name: liveStateRecord.stateName, url: `/colleges/state/${liveStateRecord.stateSlug}` },
+          ]),
+        ]),
       };
     }
 
@@ -178,15 +201,22 @@ export const CollegeHubPage = ({ mode }) => {
       title: `${conferenceName} Women’s Flag Football Programs | RushLine Ratings`,
       description: confSummary,
       canonicalPath: `/colleges/conference/${params.conferenceSlug || ''}`,
-      jsonLd: buildItemListJsonLd({
-        name: `${conferenceName} Women’s Flag Football Programs`,
-        urlPath: `/colleges/conference/${params.conferenceSlug || ''}`,
-        description: confSummary,
-        items: matchingColleges.map((c) => ({
-          name: c.name,
-          url: `/colleges/program/${getCollegeSlug(c)}`,
-        })),
-      }),
+      jsonLd: combineJsonLdGraph([
+        buildItemListJsonLd({
+          name: `${conferenceName} Women’s Flag Football Programs`,
+          urlPath: `/colleges/conference/${params.conferenceSlug || ''}`,
+          description: confSummary,
+          items: matchingColleges.map((c) => ({
+            name: c.name,
+            url: `/colleges/program/${getCollegeSlug(c)}`,
+          })),
+        }),
+        buildBreadcrumbJsonLd([
+          { name: 'Home', url: '/' },
+          { name: 'Colleges', url: '/colleges' },
+          { name: conferenceName, url: `/colleges/conference/${params.conferenceSlug || ''}` },
+        ]),
+      ]),
     };
   }, [mode, matchedCollege, divisionHub, liveStateRecord, conferenceName, matchingColleges, collegeCount, collegeCountLabel, params.slug, params.conferenceSlug]);
 

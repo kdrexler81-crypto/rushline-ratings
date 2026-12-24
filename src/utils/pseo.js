@@ -3,7 +3,7 @@
 // slugs, division/state/conference/event hubs, expiry guardrails, 2-sentence data summaries,
 // and Schema.org SportsEvent / ItemList JSON-LD builders (zero PII, zero coach emails).
 
-import { SITE_URL, BRAND_NAME } from '../config/site.js';
+import { SITE_URL, BRAND_NAME, SUPPORT_EMAIL } from '../config/site.js';
 import { STATE_SANCTIONING_DATA, SANCTIONING_LAST_UPDATED } from '../data/stateSanctioning.js';
 import { getRegionForState, EVENT_REGIONS, inferCategorySlug } from './eventsHub.js';
 import { safeHttpUrl } from './safeUrl.js';
@@ -156,6 +156,31 @@ export function getEventSlug(event = {}) {
 }
 
 export const DEFAULT_EVENT_IMAGE_URL = `${SITE_URL}/images/brand/og-image.webp`;
+export const DEFAULT_ORG_LOGO_URL = `${SITE_URL}/images/brand/logo-light.webp`;
+export const BRAND_CONTACT_EMAIL = 'info@dnaflagfootball.com';
+
+export const VERIFIED_ORGANIZATION_SAME_AS = [
+  'https://www.dnaflagfootball.com',
+  'https://www.instagram.com/rushline_ratings/',
+];
+
+export const PUBLIC_DATA_FEEDS = [
+  {
+    name: '50-State High School Girls Flag Football Sanctioning Data (JSON)',
+    contentUrl: `${SITE_URL}/data/sanctioning.json`,
+    encodingFormat: 'application/json',
+  },
+  {
+    name: 'College Women’s Flag Football Program Directory Summary (JSON)',
+    contentUrl: `${SITE_URL}/data/colleges-summary.json`,
+    encodingFormat: 'application/json',
+  },
+  {
+    name: 'RushLine Score v2.1 Verification & Scoring Methodology (JSON)',
+    contentUrl: `${SITE_URL}/data/methodology.json`,
+    encodingFormat: 'application/json',
+  },
+];
 
 export const AGGREGATOR_BLOCKLIST_DOMAINS = [
   'fieldlevel.com',
@@ -558,6 +583,159 @@ export function buildSanctioningSummaryText(states = STATE_SANCTIONING_DATA) {
   const pilot = states.filter((s) => s.status === 'pilot');
   const totalSchools = states.reduce((acc, s) => acc + (Number(s.participatingSchools) || 0), 0);
   return `As of ${SANCTIONING_LAST_UPDATED}, ${sanctioned.length} U.S. states have officially sanctioned high school girls flag football—including New Jersey’s May 4, 2026 NJSIAA vote ahead of its inaugural Spring 2027 state championship—while ${pilot.length} additional states run formal high school pilot leagues. Across all 50 states, more than ${totalSchools.toLocaleString('en-US')} high schools now field varsity, pilot, or emerging girls flag football teams.`;
+}
+
+/**
+ * Normalizes a route path or absolute HTTPS URL to an absolute canonical URL.
+ */
+export function toAbsoluteSiteUrl(rawUrl = '/') {
+  const str = String(rawUrl || '').trim();
+  if (!str || str === '/') return `${SITE_URL}/`;
+  if (/^https?:\/\//i.test(str)) {
+    const safe = safeHttpUrl(str);
+    return safe || `${SITE_URL}/`;
+  }
+  return `${SITE_URL}${str.startsWith('/') ? str : `/${str}`}`;
+}
+
+/**
+ * Shared RushLine Ratings Organization JSON-LD node (sitewide brand identity).
+ */
+export function buildOrganizationJsonLd({ includeContext = false } = {}) {
+  return {
+    ...(includeContext ? { '@context': 'https://schema.org' } : {}),
+    '@type': 'Organization',
+    '@id': `${SITE_URL}/#organization`,
+    name: BRAND_NAME,
+    alternateName: 'RushLine Ratings, powered by DNA Athletics',
+    url: `${SITE_URL}/`,
+    logo: DEFAULT_ORG_LOGO_URL,
+    email: BRAND_CONTACT_EMAIL,
+    sameAs: [...VERIFIED_ORGANIZATION_SAME_AS],
+    parentOrganization: {
+      '@type': 'Organization',
+      name: 'DNA Athletics LLC',
+      url: 'https://www.dnaflagfootball.com',
+    },
+    contactPoint: [
+      {
+        '@type': 'ContactPoint',
+        contactType: 'customer support',
+        email: SUPPORT_EMAIL,
+      },
+    ],
+  };
+}
+
+/**
+ * Compact Organization reference for Article author/publisher and Dataset creator fields.
+ */
+export function buildOrganizationRef() {
+  return {
+    '@type': 'Organization',
+    '@id': `${SITE_URL}/#organization`,
+    name: BRAND_NAME,
+    url: `${SITE_URL}/`,
+    logo: DEFAULT_ORG_LOGO_URL,
+  };
+}
+
+/**
+ * Schema.org BreadcrumbList JSON-LD for nested college, event, guide, and tracker routes.
+ */
+export function buildBreadcrumbJsonLd(items = [], { includeContext = false } = {}) {
+  const validItems = (Array.isArray(items) ? items : [])
+    .map((entry) => ({
+      name: String(entry?.name || '').trim(),
+      url: String(entry?.url || '').trim(),
+    }))
+    .filter((entry) => entry.name && entry.url);
+
+  if (validItems.length === 0) return null;
+
+  return {
+    ...(includeContext ? { '@context': 'https://schema.org' } : {}),
+    '@type': 'BreadcrumbList',
+    itemListElement: validItems.map((entry, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: entry.name,
+      item: toAbsoluteSiteUrl(entry.url),
+    })),
+  };
+}
+
+/**
+ * Schema.org Dataset JSON-LD for /high-school-flag-football-sanctioning-tracker,
+ * pointing to the real zero-PII public JSON feeds generated in public/data/*.json.
+ */
+export function buildSanctioningDatasetJsonLd({
+  states = STATE_SANCTIONING_DATA,
+  description = '',
+  includeContext = false,
+} = {}) {
+  const url = `${SITE_URL}/high-school-flag-football-sanctioning-tracker`;
+  const summary =
+    (typeof description === 'string' && description.trim()) ||
+    buildSanctioningSummaryText(states);
+
+  return {
+    ...(includeContext ? { '@context': 'https://schema.org' } : {}),
+    '@type': 'Dataset',
+    '@id': `${url}#dataset`,
+    name: "High School Girls' Flag Football 50-State Sanctioning Tracker",
+    description: summary,
+    url,
+    creator: {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: BRAND_NAME,
+      url: `${SITE_URL}/`,
+    },
+    license: `${SITE_URL}/`,
+    distribution: PUBLIC_DATA_FEEDS.map((feed) => ({
+      '@type': 'DataDownload',
+      name: feed.name,
+      contentUrl: feed.contentUrl,
+      encodingFormat: feed.encodingFormat,
+    })),
+  };
+}
+
+/**
+ * Combines 1 or more Schema.org JSON-LD nodes into a single clean JSON-LD object
+ * (automatically stripping duplicate @context keys and using @graph when 2+ nodes exist).
+ */
+export function combineJsonLdGraph(nodes = []) {
+  const flat = [];
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node['@graph'])) {
+      for (const child of node['@graph']) {
+        if (child && typeof child === 'object') {
+          const { '@context': _c, ...rest } = child;
+          void _c;
+          flat.push(rest);
+        }
+      }
+      continue;
+    }
+    const { '@context': _c, ...rest } = node;
+    void _c;
+    flat.push(rest);
+  }
+
+  if (flat.length === 0) return null;
+  if (flat.length === 1) {
+    return {
+      '@context': 'https://schema.org',
+      ...flat[0],
+    };
+  }
+  return {
+    '@context': 'https://schema.org',
+    '@graph': flat,
+  };
 }
 
 /**

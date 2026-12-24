@@ -36,6 +36,8 @@ import {
   buildEventSummaryText,
   buildItemListJsonLd,
   buildSportsEventJsonLd,
+  buildBreadcrumbJsonLd,
+  combineJsonLdGraph,
 } from '../utils/pseo';
 import { inferCategorySlug, compareEventsOfficialFirst } from '../utils/eventsHub';
 import { SANCTIONING_LAST_UPDATED } from '../data/stateSanctioning';
@@ -100,6 +102,18 @@ export const EventHubPage = ({ mode, categorySlugProp }) => {
       const evSlug = getEventSlug(matchedEvent);
       const expired = isEventExpired(matchedEvent);
       const st = findStateByCode(matchedEvent.state);
+      const catSlug = inferCategorySlug(matchedEvent);
+      const matchedCatHub = EVENT_CATEGORY_HUBS.find((c) => c.categorySlug === catSlug);
+      const breadcrumbNode = buildBreadcrumbJsonLd([
+        { name: 'Home', url: '/' },
+        { name: 'Events', url: '/events' },
+        ...(st
+          ? [{ name: st.stateName, url: `/events/state/${st.stateSlug}` }]
+          : matchedCatHub
+          ? [{ name: matchedCatHub.shortLabel, url: `/events/${matchedCatHub.slug}` }]
+          : []),
+        { name: matchedEvent.title || 'Girls Flag Football Event', url: `/events/${evSlug}` },
+      ]);
       return {
         title: `${matchedEvent.title}${st ? ` (${st.stateCode})` : ''} | RushLine Ratings`,
         description: expired
@@ -107,7 +121,9 @@ export const EventHubPage = ({ mode, categorySlugProp }) => {
           : `${matchedEvent.title} on ${matchedEvent.date || 'Upcoming Date'} in ${matchedEvent.city || ''}, ${matchedEvent.state || ''}. Verified registration details and recruiting context on RushLine Ratings.`,
         canonicalPath: `/events/${evSlug}`,
         robots: expired ? 'noindex' : undefined,
-        jsonLd: expired ? null : buildSportsEventJsonLd(matchedEvent, evSlug),
+        jsonLd: expired
+          ? null
+          : combineJsonLdGraph([buildSportsEventJsonLd(matchedEvent, evSlug), breadcrumbNode]),
       };
     }
 
@@ -120,15 +136,22 @@ export const EventHubPage = ({ mode, categorySlugProp }) => {
         title: `${categoryHub.label} — Girls Flag Football | RushLine Ratings`,
         description: summary,
         canonicalPath: `/events/${categoryHub.slug}`,
-        jsonLd: buildItemListJsonLd({
-          name: categoryHub.label,
-          urlPath: `/events/${categoryHub.slug}`,
-          description: summary,
-          items: upcomingFilteredEvents.map((ev) => ({
-            name: ev.title,
-            url: `/events/${getEventSlug(ev)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: categoryHub.label,
+            urlPath: `/events/${categoryHub.slug}`,
+            description: summary,
+            items: upcomingFilteredEvents.map((ev) => ({
+              name: ev.title,
+              url: `/events/${getEventSlug(ev)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Events', url: '/events' },
+            { name: categoryHub.shortLabel, url: `/events/${categoryHub.slug}` },
+          ]),
+        ]),
       };
     }
 
@@ -142,15 +165,22 @@ export const EventHubPage = ({ mode, categorySlugProp }) => {
         title: `${liveStateRecord.stateName} Girls Flag Football Events, Camps & Combines | RushLine Ratings`,
         description: summary,
         canonicalPath: `/events/state/${liveStateRecord.stateSlug}`,
-        jsonLd: buildItemListJsonLd({
-          name: `${liveStateRecord.stateName} Girls Flag Football Events`,
-          urlPath: `/events/state/${liveStateRecord.stateSlug}`,
-          description: summary,
-          items: upcomingFilteredEvents.map((ev) => ({
-            name: ev.title,
-            url: `/events/${getEventSlug(ev)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${liveStateRecord.stateName} Girls Flag Football Events`,
+            urlPath: `/events/state/${liveStateRecord.stateSlug}`,
+            description: summary,
+            items: upcomingFilteredEvents.map((ev) => ({
+              name: ev.title,
+              url: `/events/${getEventSlug(ev)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Events', url: '/events' },
+            { name: liveStateRecord.stateName, url: `/events/state/${liveStateRecord.stateSlug}` },
+          ]),
+        ]),
       };
     }
 

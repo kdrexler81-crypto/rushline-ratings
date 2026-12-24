@@ -1444,7 +1444,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     for (const check of [
       { route: '/', expectedTypes: ['Organization', 'WebSite'] },
       { route: '/events', expectedTypes: ['CollectionPage', 'ItemList'] },
-      { route: '/guides/film-guide', expectedTypes: ['Article', 'FAQPage'] },
+      { route: '/guides/film-guide', expectedTypes: ['Article', 'BreadcrumbList'] },
     ]) {
       await page.goto(check.route, { waitUntil: 'domcontentloaded' });
       const rawLd = await page
@@ -2379,8 +2379,9 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     ).toEqual([]);
   });
 
-  test('SEO Structured Data Gate: all pre-rendered SportsEvent JSON-LD blocks in dist/**/*.html have valid ISO-8601 startDate, endDate, image, performer, and clean offers', async () => {
+  test('SEO Structured Data Gate: all pre-rendered Organization, BreadcrumbList, Article, Dataset, and SportsEvent JSON-LD blocks in dist/**/*.html are valid', async () => {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const publicDir = path.resolve(process.cwd(), 'public');
     const htmlFiles = [];
     const walkDist = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -2433,30 +2434,54 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       return !Number.isNaN(Date.parse(trimmed));
     };
 
-    const extractSportsEvents = (node, out = []) => {
+    const isValidHttpsUrl = (val) => {
+      if (typeof val !== 'string' || !val.startsWith('https://')) return false;
+      try {
+        return new URL(val).protocol === 'https:';
+      } catch {
+        return false;
+      }
+    };
+
+    const extractNodesByType = (node, targetType, out = []) => {
       if (!node || typeof node !== 'object') return out;
       if (Array.isArray(node)) {
-        for (const item of node) extractSportsEvents(item, out);
+        for (const item of node) extractNodesByType(item, targetType, out);
         return out;
       }
       const nodeType = node['@type'];
-      if (nodeType === 'SportsEvent' || (Array.isArray(nodeType) && nodeType.includes('SportsEvent'))) {
+      if (nodeType === targetType || (Array.isArray(nodeType) && nodeType.includes(targetType))) {
         out.push(node);
       }
       if (Array.isArray(node['@graph'])) {
-        for (const child of node['@graph']) extractSportsEvents(child, out);
+        for (const child of node['@graph']) extractNodesByType(child, targetType, out);
       }
       return out;
     };
 
     const scriptRegex = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
     let totalSportsEventBlocks = 0;
+    let totalBreadcrumbBlocks = 0;
+    let totalGuideArticleFiles = 0;
+    let homeOrgValidated = false;
+    let njCollegeBreadcrumbValidated = false;
+    let activeEventBreadcrumbValidated = false;
+    let guideBreadcrumbValidated = false;
+    let sanctioningDatasetValidated = false;
     const violations = [];
 
     for (const file of htmlFiles) {
       const rel = path.relative(distDir, file).replace(/\\/g, '/');
       const html = fs.readFileSync(file, 'utf8');
       const isNoindex = /<meta\s+name="robots"\s+content="noindex"/i.test(html);
+      const isGuideRoute = /^guides\/[^/]+\/index\.html$/.test(rel);
+      const isSanctioningRoute = rel === 'high-school-flag-football-sanctioning-tracker/index.html';
+
+      const pageOrgNodes = [];
+      const pageBreadcrumbNodes = [];
+      const pageArticleNodes = [];
+      const pageDatasetNodes = [];
+      const pageSportsEventNodes = [];
 
       let match;
       while ((match = scriptRegex.exec(html)) !== null) {
@@ -2468,99 +2493,269 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
           continue;
         }
 
-        const sportsEvents = extractSportsEvents(parsed);
-        for (const ev of sportsEvents) {
-          totalSportsEventBlocks += 1;
-
-          if (rel === 'events/index.html') {
-            violations.push(`${rel}: /events directory hub must not emit SportsEvent JSON-LD`);
+        // Guard against deprecated or ineligible schema types
+        for (const disallowedType of ['FAQPage', 'HowTo', 'Product']) {
+          if (extractNodesByType(parsed, disallowedType).length > 0) {
+            violations.push(`${rel}: emitted disallowed schema type ${disallowedType}`);
           }
-          if (isNoindex) {
-            violations.push(`${rel}: noindex/expired page leaked SportsEvent JSON-LD`);
-          }
+        }
 
-          // Critical: valid strict ISO-8601 startDate
-          if (!isStrictIso8601(ev.startDate)) {
-            violations.push(`${rel}: missing or invalid ISO-8601 startDate (${JSON.stringify(ev.startDate)})`);
-          }
+        pageOrgNodes.push(...extractNodesByType(parsed, 'Organization'));
+        pageBreadcrumbNodes.push(...extractNodesByType(parsed, 'BreadcrumbList'));
+        pageArticleNodes.push(...extractNodesByType(parsed, 'Article'));
+        pageDatasetNodes.push(...extractNodesByType(parsed, 'Dataset'));
+        pageSportsEventNodes.push(...extractNodesByType(parsed, 'SportsEvent'));
+      }
 
-          // Recommended: valid strict ISO-8601 endDate >= startDate
-          if (!isStrictIso8601(ev.endDate)) {
-            violations.push(`${rel}: missing or invalid ISO-8601 endDate (${JSON.stringify(ev.endDate)})`);
-          } else if (
-            isStrictIso8601(ev.startDate) &&
-            ev.endDate.slice(0, 10) < ev.startDate.slice(0, 10)
-          ) {
-            violations.push(`${rel}: endDate (${ev.endDate}) precedes startDate (${ev.startDate})`);
-          }
-
-          // Recommended: absolute HTTPS image URL
-          const images = Array.isArray(ev.image) ? ev.image : [ev.image];
-          const validHttpsImages = images.filter((img) => {
-            if (typeof img !== 'string' || !img.startsWith('https://')) return false;
-            try {
-              return new URL(img).protocol === 'https:';
-            } catch {
-              return false;
+      // 1. Validate Organization on /
+      if (rel === 'index.html') {
+        if (pageOrgNodes.length === 0) {
+          violations.push('index.html: missing Organization JSON-LD');
+        } else {
+          for (const org of pageOrgNodes) {
+            if (org.name !== 'RushLine Ratings') {
+              violations.push(`index.html: invalid Organization.name (${JSON.stringify(org.name)})`);
             }
-          });
-          if (validHttpsImages.length === 0) {
-            violations.push(`${rel}: missing or non-HTTPS image (${JSON.stringify(ev.image)})`);
+            if (!isValidHttpsUrl(org.url)) {
+              violations.push(`index.html: invalid Organization.url (${JSON.stringify(org.url)})`);
+            }
+            const logoUrl = typeof org.logo === 'string' ? org.logo : org.logo?.url;
+            if (!isValidHttpsUrl(logoUrl)) {
+              violations.push(`index.html: invalid Organization.logo (${JSON.stringify(org.logo)})`);
+            }
+            if (!org.email || !String(org.email).includes('@')) {
+              violations.push(`index.html: missing Organization.email`);
+            }
+            if (!Array.isArray(org.sameAs) || org.sameAs.length === 0 || !org.sameAs.every(isValidHttpsUrl)) {
+              violations.push(`index.html: invalid Organization.sameAs (${JSON.stringify(org.sameAs)})`);
+            }
           }
+          homeOrgValidated = true;
+        }
+      }
 
-          // Recommended: performer Organization with non-empty name
-          if (
-            !ev.performer ||
-            ev.performer['@type'] !== 'Organization' ||
-            typeof ev.performer.name !== 'string' ||
-            !ev.performer.name.trim()
-          ) {
-            violations.push(`${rel}: missing or invalid performer (${JSON.stringify(ev.performer)})`);
+      // 2. Validate every emitted BreadcrumbList (sequential 1-indexed positions & absolute HTTPS item URLs)
+      for (const crumb of pageBreadcrumbNodes) {
+        totalBreadcrumbBlocks += 1;
+        const elems = Array.isArray(crumb.itemListElement) ? crumb.itemListElement : [];
+        if (elems.length < 2) {
+          violations.push(`${rel}: BreadcrumbList must contain at least 2 items (got ${elems.length})`);
+        }
+        elems.forEach((el, idx) => {
+          if (el['@type'] !== 'ListItem') {
+            violations.push(`${rel}: BreadcrumbList item ${idx + 1} missing @type ListItem`);
           }
+          if (el.position !== idx + 1) {
+            violations.push(`${rel}: BreadcrumbList position expected ${idx + 1}, got ${el.position}`);
+          }
+          if (typeof el.name !== 'string' || !el.name.trim()) {
+            violations.push(`${rel}: BreadcrumbList item ${idx + 1} missing name`);
+          }
+          if (typeof el.item !== 'string' || !el.item.startsWith('https://www.rushlineratings.com/')) {
+            violations.push(`${rel}: BreadcrumbList item ${idx + 1} non-canonical HTTPS URL (${JSON.stringify(el.item)})`);
+          }
+        });
+      }
 
-          // Optional offers (only when primary non-aggregator registration URL exists)
-          if (ev.offers !== undefined) {
-            if (!ev.offers || ev.offers['@type'] !== 'Offer') {
-              violations.push(`${rel}: invalid offers @type (${JSON.stringify(ev.offers)})`);
-            } else {
-              if (ev.offers.availability !== 'https://schema.org/InStock') {
-                violations.push(`${rel}: unexpected offers.availability (${JSON.stringify(ev.offers.availability)})`);
+      if (rel === 'colleges/state/new-jersey/index.html') {
+        if (pageBreadcrumbNodes.length === 0) {
+          violations.push(`${rel}: missing BreadcrumbList JSON-LD`);
+        } else {
+          njCollegeBreadcrumbValidated = true;
+        }
+      }
+      if (pageSportsEventNodes.length > 0 && /^events\/[^/]+\/index\.html$/.test(rel)) {
+        if (pageBreadcrumbNodes.length === 0) {
+          violations.push(`${rel}: active /events/[slug] missing BreadcrumbList JSON-LD`);
+        } else {
+          activeEventBreadcrumbValidated = true;
+        }
+      }
+
+      // 3. Validate Article + BreadcrumbList on every /guides/* HTML file
+      if (isGuideRoute) {
+        totalGuideArticleFiles += 1;
+        if (pageBreadcrumbNodes.length === 0) {
+          violations.push(`${rel}: guide route missing BreadcrumbList JSON-LD`);
+        } else {
+          guideBreadcrumbValidated = true;
+        }
+        if (pageArticleNodes.length === 0) {
+          violations.push(`${rel}: guide route missing Article JSON-LD`);
+        }
+        for (const art of pageArticleNodes) {
+          if (typeof art.headline !== 'string' || !art.headline.trim()) {
+            violations.push(`${rel}: Article missing headline`);
+          }
+          if (typeof art.description !== 'string' || !art.description.trim()) {
+            violations.push(`${rel}: Article missing description`);
+          }
+          if (!isValidHttpsUrl(art.image)) {
+            violations.push(`${rel}: Article missing valid HTTPS image (${JSON.stringify(art.image)})`);
+          }
+          if (!isStrictIso8601(art.datePublished)) {
+            violations.push(`${rel}: Article invalid ISO-8601 datePublished (${JSON.stringify(art.datePublished)})`);
+          }
+          if (!isStrictIso8601(art.dateModified)) {
+            violations.push(`${rel}: Article invalid ISO-8601 dateModified (${JSON.stringify(art.dateModified)})`);
+          }
+          if (!art.author?.name || !art.publisher?.name) {
+            violations.push(`${rel}: Article missing author/publisher Organization`);
+          }
+        }
+      }
+
+      // 4. Validate Dataset + BreadcrumbList on /high-school-flag-football-sanctioning-tracker
+      if (isSanctioningRoute) {
+        if (pageBreadcrumbNodes.length === 0) {
+          violations.push(`${rel}: sanctioning tracker missing BreadcrumbList JSON-LD`);
+        }
+        if (pageDatasetNodes.length === 0) {
+          violations.push(`${rel}: sanctioning tracker missing Dataset JSON-LD`);
+        } else {
+          for (const ds of pageDatasetNodes) {
+            if (typeof ds.name !== 'string' || !ds.name.trim()) {
+              violations.push(`${rel}: Dataset missing name`);
+            }
+            if (typeof ds.description !== 'string' || !ds.description.trim()) {
+              violations.push(`${rel}: Dataset missing description`);
+            }
+            if (!isValidHttpsUrl(ds.url)) {
+              violations.push(`${rel}: Dataset invalid url (${JSON.stringify(ds.url)})`);
+            }
+            if (!ds.creator || ds.creator['@type'] !== 'Organization' || !ds.creator.name) {
+              violations.push(`${rel}: Dataset missing Organization creator`);
+            }
+            const dists = Array.isArray(ds.distribution) ? ds.distribution : [];
+            if (dists.length < 3) {
+              violations.push(`${rel}: Dataset expected >= 3 DataDownload distributions (got ${dists.length})`);
+            }
+            for (const d of dists) {
+              if (d['@type'] !== 'DataDownload' || d.encodingFormat !== 'application/json') {
+                violations.push(`${rel}: Dataset distribution invalid DataDownload (${JSON.stringify(d)})`);
+                continue;
               }
-              try {
-                const offerParsed = new URL(ev.offers.url);
-                if (offerParsed.protocol !== 'https:' && offerParsed.protocol !== 'http:') {
-                  violations.push(`${rel}: non-HTTP offers.url (${ev.offers.url})`);
-                }
-                const host = offerParsed.hostname.toLowerCase().replace(/^www\./, '');
-                if (aggregatorBlocklist.some((b) => host === b || host.endsWith(`.${b}`))) {
-                  violations.push(`${rel}: offers.url uses blocked aggregator domain (${ev.offers.url})`);
-                }
-              } catch {
-                violations.push(`${rel}: invalid offers.url (${JSON.stringify(ev.offers.url)})`);
+              if (!isValidHttpsUrl(d.contentUrl)) {
+                violations.push(`${rel}: Dataset distribution invalid contentUrl (${JSON.stringify(d.contentUrl)})`);
+                continue;
               }
-              if (ev.offers.price !== undefined) {
-                if (typeof ev.offers.price !== 'number' || !Number.isFinite(ev.offers.price) || ev.offers.price < 0) {
-                  violations.push(`${rel}: invalid numeric offers.price (${JSON.stringify(ev.offers.price)})`);
-                }
-                if (ev.offers.priceCurrency !== 'USD') {
-                  violations.push(`${rel}: missing USD offers.priceCurrency when price is set`);
-                }
-              } else if (ev.offers.priceCurrency !== undefined) {
-                violations.push(`${rel}: offers.priceCurrency emitted without numeric price`);
+              const feedPath = new URL(d.contentUrl).pathname.replace(/^\/+/, '');
+              const pubFeedFile = path.join(publicDir, feedPath);
+              const distFeedFile = path.join(distDir, feedPath);
+              if (!fs.existsSync(pubFeedFile)) {
+                violations.push(`${rel}: Dataset distribution missing public file (${feedPath})`);
               }
+              if (!fs.existsSync(distFeedFile)) {
+                violations.push(`${rel}: Dataset distribution missing dist file (${feedPath})`);
+              } else {
+                const rawFeed = fs.readFileSync(distFeedFile, 'utf8');
+                try {
+                  JSON.parse(rawFeed);
+                } catch (err) {
+                  violations.push(`${rel}: Dataset distribution invalid JSON in ${feedPath} (${err.message})`);
+                }
+                if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(rawFeed)) {
+                  violations.push(`${rel}: Dataset distribution ${feedPath} leaked an email address`);
+                }
+              }
+            }
+          }
+          sanctioningDatasetValidated = true;
+        }
+      }
+
+      // 5. Validate every emitted SportsEvent block
+      for (const ev of pageSportsEventNodes) {
+        totalSportsEventBlocks += 1;
+
+        if (rel === 'events/index.html') {
+          violations.push(`${rel}: /events directory hub must not emit SportsEvent JSON-LD`);
+        }
+        if (isNoindex) {
+          violations.push(`${rel}: noindex/expired page leaked SportsEvent JSON-LD`);
+        }
+
+        // Critical: valid strict ISO-8601 startDate
+        if (!isStrictIso8601(ev.startDate)) {
+          violations.push(`${rel}: missing or invalid ISO-8601 startDate (${JSON.stringify(ev.startDate)})`);
+        }
+
+        // Recommended: valid strict ISO-8601 endDate >= startDate
+        if (!isStrictIso8601(ev.endDate)) {
+          violations.push(`${rel}: missing or invalid ISO-8601 endDate (${JSON.stringify(ev.endDate)})`);
+        } else if (
+          isStrictIso8601(ev.startDate) &&
+          ev.endDate.slice(0, 10) < ev.startDate.slice(0, 10)
+        ) {
+          violations.push(`${rel}: endDate (${ev.endDate}) precedes startDate (${ev.startDate})`);
+        }
+
+        // Recommended: absolute HTTPS image URL
+        const images = Array.isArray(ev.image) ? ev.image : [ev.image];
+        const validHttpsImages = images.filter(isValidHttpsUrl);
+        if (validHttpsImages.length === 0) {
+          violations.push(`${rel}: missing or non-HTTPS image (${JSON.stringify(ev.image)})`);
+        }
+
+        // Recommended: performer Organization with non-empty name
+        if (
+          !ev.performer ||
+          ev.performer['@type'] !== 'Organization' ||
+          typeof ev.performer.name !== 'string' ||
+          !ev.performer.name.trim()
+        ) {
+          violations.push(`${rel}: missing or invalid performer (${JSON.stringify(ev.performer)})`);
+        }
+
+        // Optional offers (only when primary non-aggregator registration URL exists)
+        if (ev.offers !== undefined) {
+          if (!ev.offers || ev.offers['@type'] !== 'Offer') {
+            violations.push(`${rel}: invalid offers @type (${JSON.stringify(ev.offers)})`);
+          } else {
+            if (ev.offers.availability !== 'https://schema.org/InStock') {
+              violations.push(`${rel}: unexpected offers.availability (${JSON.stringify(ev.offers.availability)})`);
+            }
+            try {
+              const offerParsed = new URL(ev.offers.url);
+              if (offerParsed.protocol !== 'https:' && offerParsed.protocol !== 'http:') {
+                violations.push(`${rel}: non-HTTP offers.url (${ev.offers.url})`);
+              }
+              const host = offerParsed.hostname.toLowerCase().replace(/^www\./, '');
+              if (aggregatorBlocklist.some((b) => host === b || host.endsWith(`.${b}`))) {
+                violations.push(`${rel}: offers.url uses blocked aggregator domain (${ev.offers.url})`);
+              }
+            } catch {
+              violations.push(`${rel}: invalid offers.url (${JSON.stringify(ev.offers.url)})`);
+            }
+            if (ev.offers.price !== undefined) {
+              if (typeof ev.offers.price !== 'number' || !Number.isFinite(ev.offers.price) || ev.offers.price < 0) {
+                violations.push(`${rel}: invalid numeric offers.price (${JSON.stringify(ev.offers.price)})`);
+              }
+              if (ev.offers.priceCurrency !== 'USD') {
+                violations.push(`${rel}: missing USD offers.priceCurrency when price is set`);
+              }
+            } else if (ev.offers.priceCurrency !== undefined) {
+              violations.push(`${rel}: offers.priceCurrency emitted without numeric price`);
             }
           }
         }
       }
     }
 
+    expect(homeOrgValidated, 'Expected Organization JSON-LD on dist/index.html').toBe(true);
+    expect(njCollegeBreadcrumbValidated, 'Expected BreadcrumbList JSON-LD on /colleges/state/new-jersey').toBe(true);
+    expect(activeEventBreadcrumbValidated, 'Expected BreadcrumbList JSON-LD on active /events/[slug]').toBe(true);
+    expect(guideBreadcrumbValidated, 'Expected BreadcrumbList JSON-LD on /guides/*').toBe(true);
+    expect(totalBreadcrumbBlocks, 'Expected BreadcrumbList blocks across nested routes').toBeGreaterThan(50);
+    expect(totalGuideArticleFiles, 'Expected >= 4 pre-rendered /guides/* Article pages').toBeGreaterThanOrEqual(4);
+    expect(sanctioningDatasetValidated, 'Expected Dataset JSON-LD on /high-school-flag-football-sanctioning-tracker').toBe(true);
     expect(
       totalSportsEventBlocks,
       'Expected at least 1 pre-rendered /events/[slug] page with valid SportsEvent JSON-LD in dist/'
     ).toBeGreaterThan(0);
     expect(
       violations,
-      `SportsEvent JSON-LD schema gate violations:\n${violations.slice(0, 15).join('\n')}`
+      `Structured Data JSON-LD gate violations:\n${violations.slice(0, 15).join('\n')}`
     ).toEqual([]);
   });
 });

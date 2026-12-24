@@ -630,6 +630,10 @@ async function run() {
     const expiredRouteSet = new Set(expiredEventRoutes);
     let sportsEventJsonLdCount = 0;
     let sportsEventJsonLdSkippedCount = 0;
+    let breadcrumbJsonLdCount = 0;
+    let articleJsonLdCount = 0;
+    let datasetJsonLdCount = 0;
+    let organizationJsonLdCount = 0;
 
     const renderOptions = {
       collegeCount,
@@ -675,12 +679,68 @@ async function run() {
           ? seo.jsonLd['@graph']
           : [seo.jsonLd]
         : [];
-      const sportsEventNodes = jsonLdNodes.filter(
-        (node) =>
-          node &&
-          (node['@type'] === 'SportsEvent' ||
-            (Array.isArray(node['@type']) && node['@type'].includes('SportsEvent')))
-      );
+      const hasType = (node, targetType) =>
+        node &&
+        (node['@type'] === targetType ||
+          (Array.isArray(node['@type']) && node['@type'].includes(targetType)));
+
+      for (const deprecatedType of ['FAQPage', 'HowTo', 'Product']) {
+        if (jsonLdNodes.some((node) => hasType(node, deprecatedType))) {
+          throw new Error(`Route ${route} emitted ineligible ${deprecatedType} JSON-LD.`);
+        }
+      }
+
+      const orgNodes = jsonLdNodes.filter((node) => hasType(node, 'Organization'));
+      if (orgNodes.length > 0) organizationJsonLdCount += orgNodes.length;
+      for (const node of orgNodes) {
+        if (!node.name || !node.url || typeof node.logo !== 'string' || !node.logo.startsWith('https://')) {
+          throw new Error(`Route ${route} emitted invalid Organization JSON-LD.`);
+        }
+      }
+
+      const breadcrumbNodes = jsonLdNodes.filter((node) => hasType(node, 'BreadcrumbList'));
+      if (breadcrumbNodes.length > 0) breadcrumbJsonLdCount += breadcrumbNodes.length;
+      for (const node of breadcrumbNodes) {
+        const elems = Array.isArray(node.itemListElement) ? node.itemListElement : [];
+        if (elems.length === 0) {
+          throw new Error(`Route ${route} emitted empty BreadcrumbList JSON-LD.`);
+        }
+        elems.forEach((el, idx) => {
+          if (
+            el.position !== idx + 1 ||
+            !el.name ||
+            typeof el.item !== 'string' ||
+            !el.item.startsWith('https://')
+          ) {
+            throw new Error(`Route ${route} emitted invalid BreadcrumbList item at position ${idx + 1}.`);
+          }
+        });
+      }
+
+      const articleNodes = jsonLdNodes.filter((node) => hasType(node, 'Article'));
+      if (articleNodes.length > 0) articleJsonLdCount += articleNodes.length;
+      for (const node of articleNodes) {
+        if (
+          !node.headline ||
+          typeof node.image !== 'string' ||
+          !node.image.startsWith('https://') ||
+          !isStrictIso8601Date(node.datePublished) ||
+          !isStrictIso8601Date(node.dateModified)
+        ) {
+          throw new Error(`Route ${route} emitted invalid Article JSON-LD.`);
+        }
+      }
+
+      const datasetNodes = jsonLdNodes.filter((node) => hasType(node, 'Dataset'));
+      if (datasetNodes.length > 0) datasetJsonLdCount += datasetNodes.length;
+      for (const node of datasetNodes) {
+        const dist = Array.isArray(node.distribution) ? node.distribution : [];
+        if (!node.name || !node.description || dist.length === 0) {
+          throw new Error(`Route ${route} emitted invalid Dataset JSON-LD.`);
+        }
+      }
+
+      const sportsEventNodes = jsonLdNodes.filter((node) => hasType(node, 'SportsEvent'));
       for (const node of sportsEventNodes) {
         if (!isStrictIso8601Date(node.startDate) || !isStrictIso8601Date(node.endDate)) {
           throw new Error(
@@ -749,6 +809,9 @@ async function run() {
     );
     console.log(
       `[prerender] Valid SportsEvent JSON-LD emitted on ${sportsEventJsonLdCount}/${activeEventRoutes.length} active /events/[slug] pages (${sportsEventJsonLdSkippedCount} skipped without valid startDate, ${expiredEventRoutes.length} expired omitted)`
+    );
+    console.log(
+      `[prerender] Structured data summary: Organization=${organizationJsonLdCount} | BreadcrumbList=${breadcrumbJsonLdCount} | Article=${articleJsonLdCount} | Dataset=${datasetJsonLdCount} | SportsEvent=${sportsEventJsonLdCount}`
     );
     console.log(
       '[prerender] Generated public/sitemap.xml, public/llms.txt, public/data/sanctioning.json, public/data/colleges-summary.json, public/data/methodology.json'

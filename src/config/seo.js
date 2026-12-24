@@ -1,8 +1,10 @@
 // src/config/seo.js
 // Single source of truth for per-route SEO metadata, canonical URLs, and JSON-LD structured data.
-import { SITE_URL as CANONICAL_ORIGIN, BRAND_NAME, SUPPORT_EMAIL } from './site.js';
+import { SITE_URL as CANONICAL_ORIGIN, BRAND_NAME } from './site.js';
 import { DEFAULT_COLLEGE_COUNT, formatCollegeCount } from './constants.js';
 import {
+  DEFAULT_ORG_LOGO_URL,
+  EVENT_CATEGORY_HUBS,
   findDivisionHub,
   findStateBySlug,
   findStateByCode,
@@ -10,11 +12,18 @@ import {
   getCollegeSlug,
   getConferenceSlug,
   getEventSlug,
+  getTodayIsoDate,
   isEventExpired,
+  normalizeIsoEventDate,
   getOfficialCollegeLink,
   buildCollegeSummaryText,
   buildEventSummaryText,
   buildSanctioningSummaryText,
+  buildOrganizationJsonLd,
+  buildOrganizationRef,
+  buildBreadcrumbJsonLd,
+  buildSanctioningDatasetJsonLd,
+  combineJsonLdGraph,
   buildItemListJsonLd,
   buildSportsEventJsonLd,
 } from '../utils/pseo.js';
@@ -22,31 +31,11 @@ import { inferCategorySlug } from '../utils/eventsHub.js';
 import { STATE_SANCTIONING_DATA, SANCTIONING_STATUS_META } from '../data/stateSanctioning.js';
 
 export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/images/brand/og-image.webp`;
-export const DEFAULT_LOGO_URL = `${CANONICAL_ORIGIN}/images/brand/logo-dark.webp`;
+export const DEFAULT_LOGO_URL = DEFAULT_ORG_LOGO_URL;
 
-const ORGANIZATION_SCHEMA = {
-  '@type': 'Organization',
-  '@id': `${CANONICAL_ORIGIN}/#organization`,
-  name: BRAND_NAME,
-  url: `${CANONICAL_ORIGIN}/`,
-  logo: {
-    '@type': 'ImageObject',
-    url: DEFAULT_LOGO_URL,
-  },
-  sameAs: ['https://www.instagram.com/rushline_ratings/'],
-  parentOrganization: {
-    '@type': 'Organization',
-    name: 'DNA Athletics LLC',
-    url: 'https://www.dnaflagfootball.com',
-  },
-  contactPoint: [
-    {
-      '@type': 'ContactPoint',
-      contactType: 'customer support',
-      email: SUPPORT_EMAIL,
-    },
-  ],
-};
+export { buildOrganizationJsonLd, buildBreadcrumbJsonLd, buildSanctioningDatasetJsonLd };
+
+const ORGANIZATION_SCHEMA = buildOrganizationJsonLd();
 
 const WEBSITE_SCHEMA = {
   '@type': 'WebSite',
@@ -60,56 +49,68 @@ const WEBSITE_SCHEMA = {
   },
 };
 
-const buildArticleAndFaqSchema = ({ path, headline, description, faqs = [] }) => {
+export function buildArticleJsonLd({
+  path,
+  headline,
+  description,
+  image = DEFAULT_OG_IMAGE,
+  datePublished = '2026-12-13',
+  dateModified = '2026-12-23',
+  includeContext = false,
+} = {}) {
   const url = `${CANONICAL_ORIGIN}${path}`;
-  const graph = [
-    {
-      '@type': 'Article',
-      '@id': `${url}#article`,
-      headline,
-      description,
-      url,
-      mainEntityOfPage: {
-        '@type': 'WebPage',
-        '@id': url,
-      },
-      image: DEFAULT_OG_IMAGE,
-      author: {
-        '@type': 'Organization',
-        name: BRAND_NAME,
-      },
-      publisher: {
-        '@type': 'Organization',
-        name: BRAND_NAME,
-        logo: {
-          '@type': 'ImageObject',
-          url: DEFAULT_LOGO_URL,
-        },
-      },
-      datePublished: '2026-12-13',
-      dateModified: '2026-12-21',
-    },
-  ];
-
-  if (faqs.length > 0) {
-    graph.push({
-      '@type': 'FAQPage',
-      '@id': `${url}#faq`,
-      mainEntity: faqs.map(({ q, a }) => ({
-        '@type': 'Question',
-        name: q,
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: a,
-        },
-      })),
-    });
-  }
+  const fallbackDate = getTodayIsoDate();
+  const normalizedPublished = normalizeIsoEventDate(datePublished) || fallbackDate;
+  const normalizedModified = normalizeIsoEventDate(dateModified) || normalizedPublished;
+  const resolvedImage =
+    typeof image === 'string' && image.startsWith('https://')
+      ? image
+      : typeof image === 'string' && image.startsWith('/')
+      ? `${CANONICAL_ORIGIN}${image}`
+      : DEFAULT_OG_IMAGE;
 
   return {
-    '@context': 'https://schema.org',
-    '@graph': graph,
+    ...(includeContext ? { '@context': 'https://schema.org' } : {}),
+    '@type': 'Article',
+    '@id': `${url}#article`,
+    headline: String(headline || '').trim(),
+    description: String(description || '').trim(),
+    url,
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': url,
+    },
+    image: resolvedImage,
+    author: buildOrganizationRef(),
+    publisher: buildOrganizationRef(),
+    datePublished: normalizedPublished,
+    dateModified: normalizedModified,
   };
+}
+
+const buildGuideSchema = ({
+  path,
+  headline,
+  description,
+  image = DEFAULT_OG_IMAGE,
+  breadcrumbParent = { name: 'For Athletes', url: '/for-athletes' },
+  datePublished = '2026-12-13',
+  dateModified = '2026-12-23',
+}) => {
+  const articleNode = buildArticleJsonLd({
+    path,
+    headline,
+    description,
+    image,
+    datePublished,
+    dateModified,
+  });
+  const breadcrumbNode = buildBreadcrumbJsonLd([
+    { name: 'Home', url: '/' },
+    breadcrumbParent,
+    { name: headline, url: path },
+  ]);
+  return combineJsonLdGraph([articleNode, breadcrumbNode]);
 };
 
 export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
@@ -247,21 +248,13 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
       ogDescription: `9th–12th grade milestones for GPA, laser-timed combines, highlight film, and contacting ${countLabel} college flag programs.`,
       canonicalPath: '/guides/recruiting-timeline',
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildArticleAndFaqSchema({
+      jsonLd: buildGuideSchema({
         path: '/guides/recruiting-timeline',
         headline: '4-Year Girls Flag Football Recruiting Timeline (9th–12th Grade)',
         description:
-          'Plain-English 9th through 12th grade recruiting milestones covering academics, verified combine testing, film, and college coach outreach.',
-        faqs: [
-          {
-            q: 'When should a girls flag football athlete start contacting college coaches?',
-            a: 'Athletes should build their baseline profile and film in 9th and 10th grade, then begin active target-school outreach, camp visits, and regular film updates during 11th grade.',
-          },
-          {
-            q: 'Do you need combine numbers to start a RushLine Ratings profile?',
-            a: 'No. Free Athlete Submitted profiles go live immediately so athletes can track their GPA, highlight film, and target schools, and earn RushLine Verified status at any official combine.',
-          },
-        ],
+          'A plain-English 9th through 12th grade recruiting timeline for girls flag football covering GPA, verified combine testing, highlight film, and college coach outreach.',
+        image: `${CANONICAL_ORIGIN}/images/hubs/feature-roadmap-tab.webp`,
+        breadcrumbParent: { name: 'For Athletes', url: '/for-athletes' },
       }),
     },
     '/guides/film-guide': {
@@ -273,21 +266,13 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
         'Camera angles, ideal reel length, first-30-seconds clip ordering by position, and mistakes to cut from your flag football highlights.',
       canonicalPath: '/guides/film-guide',
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildArticleAndFaqSchema({
+      jsonLd: buildGuideSchema({
         path: '/guides/film-guide',
         headline: 'Girls Flag Football Recruiting Film Guide',
         description:
-          'How to film, edit, and order a 7v7 girls flag football highlight reel that college coaches actually grade.',
-        faqs: [
-          {
-            q: 'How long should a girls flag football recruiting highlight reel be?',
-            a: 'Keep your primary recruiting reel between 2 and 3.5 minutes, leading with your top 4 to 6 plays in the first 30 seconds.',
-          },
-          {
-            q: 'What camera angle do college flag football coaches prefer?',
-            a: 'Coaches prefer an elevated sideline or wide end-zone angle showing pre-snap alignment, route spacing, and open-field flag-pull angles rather than zoomed-in ground clips.',
-          },
-        ],
+          'How to film, edit, and order a girls flag football recruiting highlight reel: ideal length, camera angles, position clip order, and what college coaches actually look for.',
+        image: `${CANONICAL_ORIGIN}/images/guides/film-angle-midfield.webp`,
+        breadcrumbParent: { name: 'For Athletes', url: '/for-athletes' },
       }),
     },
     '/guides/eligibility': {
@@ -299,21 +284,13 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
         'Compare NCAA Emerging Sport status, NAIA scholarships, and NJCAA eligibility rules with official governing-body checklists.',
       canonicalPath: '/guides/eligibility',
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildArticleAndFaqSchema({
+      jsonLd: buildGuideSchema({
         path: '/guides/eligibility',
         headline: 'NCAA, NAIA & NJCAA Women’s Flag Football Eligibility Guide',
         description:
-          'Plain-English comparison of NCAA, NAIA, and NJCAA eligibility accounts, GPA standards, and women’s flag football championship pathways.',
-        faqs: [
-          {
-            q: 'Which college divisions currently offer women’s flag football scholarships?',
-            a: 'NAIA sponsors women’s flag football as a full championship sport with varsity athletic scholarships, NJCAA elevates to full championship status in 2027–28, and NCAA approved women’s flag football as an Emerging Sport across Divisions I, II, and III.',
-          },
-          {
-            q: 'When should families register with the NCAA Eligibility Center or PlayNAIA?',
-            a: 'Families should verify core-course progress in 9th and 10th grade and open their NCAA Eligibility Center or PlayNAIA account by sophomore or early junior year before official visits.',
-          },
-        ],
+          'Plain-English eligibility comparison across NCAA, NAIA (PlayNAIA), and NJCAA women’s flag football: GPA baselines, clearinghouse accounts, scholarships, and registration milestones.',
+        image: `${CANONICAL_ORIGIN}/images/hubs/feature-college-directory.webp`,
+        breadcrumbParent: { name: 'For Parents', url: '/for-parents' },
       }),
     },
     '/guides/verification-standards': {
@@ -325,21 +302,13 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
         'How laser-timed measurables, clinic drills, middle school grade scaling, and profile locking make RushLine Verified scores trustworthy.',
       canonicalPath: '/guides/verification-standards',
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildArticleAndFaqSchema({
+      jsonLd: buildGuideSchema({
         path: '/guides/verification-standards',
-        headline: 'RushLine Ratings Verification Standards & Methodology',
+        headline: 'Verification Standards & RushLine Score Methodology',
         description:
-          'How RushLine Ratings weights laser-timed measurables (70–75%) and clinic drills (25–30%), keeps Max Speed display-only, scales grades 6–8, and audits verified profiles.',
-        faqs: [
-          {
-            q: 'What is the difference between RushLine Verified and Athlete Submitted profiles?',
-            a: 'Athlete Submitted profiles are free, self-created recruiting profiles that go live immediately. RushLine Verified profiles carry staff-locked, laser-timed combine measurables recorded in person at an official clinic or combine.',
-          },
-          {
-            q: 'How is the RushLine Score weighted?',
-            a: 'Laser-timed measurables account for 70–75% of the score and live clinic drills account for 25–30%. Max Speed (10m fly) is displayed for context only and never skews the composite rating, while 6th–8th grade athletes use scaled middle school benchmarks.',
-          },
-        ],
+          'Plain-language guide to RushLine Ratings verification standards: 70–75% laser-timed measurables, 25–30% clinic drills, display-only Max Speed, middle school scaling, and profile auditing.',
+        image: `${CANONICAL_ORIGIN}/images/hubs/recruiter-leaderboard.webp`,
+        breadcrumbParent: { name: 'For Recruiters', url: '/for-recruiters' },
       }),
     },
     '/about': {
@@ -367,15 +336,28 @@ export function buildRouteSeo(collegeCount = DEFAULT_COLLEGE_COUNT) {
         'Live 50-state high school girls flag football sanctioning map, NJSIAA May 4, 2026 New Jersey spotlight, governing bodies, and school participation.',
       canonicalPath: '/high-school-flag-football-sanctioning-tracker',
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildItemListJsonLd({
-        name: '50-State High School Girls Flag Football Sanctioning Tracker',
-        urlPath: '/high-school-flag-football-sanctioning-tracker',
-        description: buildSanctioningSummaryText(STATE_SANCTIONING_DATA),
-        items: STATE_SANCTIONING_DATA.map((s) => ({
-          name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
-          url: `/colleges/state/${s.stateSlug}`,
-        })),
-      }),
+      jsonLd: combineJsonLdGraph([
+        buildItemListJsonLd({
+          name: '50-State High School Girls Flag Football Sanctioning Tracker',
+          urlPath: '/high-school-flag-football-sanctioning-tracker',
+          description: buildSanctioningSummaryText(STATE_SANCTIONING_DATA),
+          items: STATE_SANCTIONING_DATA.map((s) => ({
+            name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
+            url: `/colleges/state/${s.stateSlug}`,
+          })),
+        }),
+        buildSanctioningDatasetJsonLd({
+          states: STATE_SANCTIONING_DATA,
+          description: buildSanctioningSummaryText(STATE_SANCTIONING_DATA),
+        }),
+        buildBreadcrumbJsonLd([
+          { name: 'Home', url: '/' },
+          {
+            name: 'High School Sanctioning Tracker',
+            url: '/high-school-flag-football-sanctioning-tracker',
+          },
+        ]),
+      ]),
     },
   };
 }
@@ -447,15 +429,25 @@ export function getDynamicSeoForPath(
     return {
       ...staticRoutes['/high-school-flag-football-sanctioning-tracker'],
       description: summary,
-      jsonLd: buildItemListJsonLd({
-        name: '50-State High School Girls Flag Football Sanctioning Tracker',
-        urlPath: '/high-school-flag-football-sanctioning-tracker',
-        description: summary,
-        items: states.map((s) => ({
-          name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
-          url: `/colleges/state/${s.stateSlug}`,
-        })),
-      }),
+      jsonLd: combineJsonLdGraph([
+        buildItemListJsonLd({
+          name: '50-State High School Girls Flag Football Sanctioning Tracker',
+          urlPath: '/high-school-flag-football-sanctioning-tracker',
+          description: summary,
+          items: states.map((s) => ({
+            name: `${s.stateName} (${s.governingBody}) - ${SANCTIONING_STATUS_META[s.status]?.label || s.status}`,
+            url: `/colleges/state/${s.stateSlug}`,
+          })),
+        }),
+        buildSanctioningDatasetJsonLd({ states, description: summary }),
+        buildBreadcrumbJsonLd([
+          { name: 'Home', url: '/' },
+          {
+            name: 'High School Sanctioning Tracker',
+            url: '/high-school-flag-football-sanctioning-tracker',
+          },
+        ]),
+      ]),
     };
   }
 
@@ -479,15 +471,22 @@ export function getDynamicSeoForPath(
         description: summary,
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
-        jsonLd: buildItemListJsonLd({
-          name: `${hub.label} Women’s Flag Football Programs`,
-          urlPath: normalized,
-          description: summary,
-          items: matching.map((c) => ({
-            name: c.name,
-            url: `/colleges/program/${getCollegeSlug(c)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${hub.label} Women’s Flag Football Programs`,
+            urlPath: normalized,
+            description: summary,
+            items: matching.map((c) => ({
+              name: c.name,
+              url: `/colleges/program/${getCollegeSlug(c)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Colleges', url: '/colleges' },
+            { name: hub.label, url: normalized },
+          ]),
+        ]),
       };
     }
   }
@@ -513,15 +512,22 @@ export function getDynamicSeoForPath(
         description: summary,
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
-        jsonLd: buildItemListJsonLd({
-          name: `${st.stateName} Women’s Flag Football College Programs`,
-          urlPath: normalized,
-          description: summary,
-          items: matching.map((c) => ({
-            name: c.name,
-            url: `/colleges/program/${getCollegeSlug(c)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${st.stateName} Women’s Flag Football College Programs`,
+            urlPath: normalized,
+            description: summary,
+            items: matching.map((c) => ({
+              name: c.name,
+              url: `/colleges/program/${getCollegeSlug(c)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Colleges', url: '/colleges' },
+            { name: st.stateName, url: normalized },
+          ]),
+        ]),
       };
     }
   }
@@ -547,15 +553,22 @@ export function getDynamicSeoForPath(
       description: summary,
       canonicalPath: normalized,
       ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: buildItemListJsonLd({
-        name: `${confName} Women’s Flag Football Programs`,
-        urlPath: normalized,
-        description: summary,
-        items: matching.map((c) => ({
-          name: c.name,
-          url: `/colleges/program/${getCollegeSlug(c)}`,
-        })),
-      }),
+      jsonLd: combineJsonLdGraph([
+        buildItemListJsonLd({
+          name: `${confName} Women’s Flag Football Programs`,
+          urlPath: normalized,
+          description: summary,
+          items: matching.map((c) => ({
+            name: c.name,
+            url: `/colleges/program/${getCollegeSlug(c)}`,
+          })),
+        }),
+        buildBreadcrumbJsonLd([
+          { name: 'Home', url: '/' },
+          { name: 'Colleges', url: '/colleges' },
+          { name: confName, url: normalized },
+        ]),
+      ]),
     };
   }
 
@@ -566,6 +579,12 @@ export function getDynamicSeoForPath(
     const college = (colleges || []).find((c) => getCollegeSlug(c) === slug);
     if (college) {
       const st = findStateByCode(college.state);
+      const breadcrumbItems = [
+        { name: 'Home', url: '/' },
+        { name: 'Colleges', url: '/colleges' },
+        ...(st ? [{ name: st.stateName, url: `/colleges/state/${st.stateSlug}` }] : []),
+        { name: college.name, url: normalized },
+      ];
       return {
         title: `${college.name} Women’s Flag Football | RushLine Ratings`,
         description: `${college.name} (${college.division || 'College'} Women’s Flag Football${
@@ -573,17 +592,19 @@ export function getDynamicSeoForPath(
         }): division, conference, official recruiting link, and state pathway on RushLine Ratings.`,
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
-        jsonLd: {
-          '@context': 'https://schema.org',
-          '@type': 'CollegeOrUniversity',
-          name: college.name,
-          url: getOfficialCollegeLink(college) || `${CANONICAL_ORIGIN}${normalized}`,
-          address: {
-            '@type': 'PostalAddress',
-            addressRegion: college.state || '',
-            addressCountry: 'US',
+        jsonLd: combineJsonLdGraph([
+          {
+            '@type': 'CollegeOrUniversity',
+            name: college.name,
+            url: getOfficialCollegeLink(college) || `${CANONICAL_ORIGIN}${normalized}`,
+            address: {
+              '@type': 'PostalAddress',
+              addressRegion: college.state || '',
+              addressCountry: 'US',
+            },
           },
-        },
+          buildBreadcrumbJsonLd(breadcrumbItems),
+        ]),
       };
     }
   }
@@ -608,15 +629,22 @@ export function getDynamicSeoForPath(
         description: summary,
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
-        jsonLd: buildItemListJsonLd({
-          name: `${st.stateName} Girls Flag Football Events`,
-          urlPath: normalized,
-          description: summary,
-          items: matching.map((ev) => ({
-            name: ev.title,
-            url: `/events/${getEventSlug(ev)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: `${st.stateName} Girls Flag Football Events`,
+            urlPath: normalized,
+            description: summary,
+            items: matching.map((ev) => ({
+              name: ev.title,
+              url: `/events/${getEventSlug(ev)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Events', url: '/events' },
+            { name: st.stateName, url: normalized },
+          ]),
+        ]),
       };
     }
   }
@@ -639,15 +667,22 @@ export function getDynamicSeoForPath(
         description: summary,
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
-        jsonLd: buildItemListJsonLd({
-          name: catHub.label,
-          urlPath: normalized,
-          description: summary,
-          items: matching.map((ev) => ({
-            name: ev.title,
-            url: `/events/${getEventSlug(ev)}`,
-          })),
-        }),
+        jsonLd: combineJsonLdGraph([
+          buildItemListJsonLd({
+            name: catHub.label,
+            urlPath: normalized,
+            description: summary,
+            items: matching.map((ev) => ({
+              name: ev.title,
+              url: `/events/${getEventSlug(ev)}`,
+            })),
+          }),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', url: '/' },
+            { name: 'Events', url: '/events' },
+            { name: catHub.shortLabel, url: normalized },
+          ]),
+        ]),
       };
     }
 
@@ -657,6 +692,18 @@ export function getDynamicSeoForPath(
     if (ev) {
       const expired = isEventExpired(ev);
       const st = findStateByCode(ev.state);
+      const catSlug = inferCategorySlug(ev);
+      const matchedCatHub = EVENT_CATEGORY_HUBS.find((c) => c.categorySlug === catSlug);
+      const breadcrumbNode = buildBreadcrumbJsonLd([
+        { name: 'Home', url: '/' },
+        { name: 'Events', url: '/events' },
+        ...(st
+          ? [{ name: st.stateName, url: `/events/state/${st.stateSlug}` }]
+          : matchedCatHub
+          ? [{ name: matchedCatHub.shortLabel, url: `/events/${matchedCatHub.slug}` }]
+          : []),
+        { name: ev.title || 'Girls Flag Football Event', url: normalized },
+      ]);
       return {
         title: `${ev.title}${st ? ` (${st.stateCode})` : ''} | RushLine Ratings`,
         description: expired
@@ -665,7 +712,9 @@ export function getDynamicSeoForPath(
         canonicalPath: normalized,
         ogImage: DEFAULT_OG_IMAGE,
         robots: expired ? 'noindex' : undefined,
-        jsonLd: expired ? null : buildSportsEventJsonLd(ev, slug),
+        jsonLd: expired
+          ? null
+          : combineJsonLdGraph([buildSportsEventJsonLd(ev, slug), breadcrumbNode]),
       };
     }
   }
