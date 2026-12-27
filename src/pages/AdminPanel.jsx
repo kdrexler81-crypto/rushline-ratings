@@ -1360,8 +1360,11 @@ export const AdminPanel = ({ onBack }) => {
               <AdminClinicCsvUploadCard
                 appId={appId}
                 app={app}
+                db={db}
                 functions={functions}
                 dbConfigured={dbConfigured}
+                players={players}
+                playerPiiById={playerPiiById}
               />
 
               {/* QUICK AUTO-FILL FROM HUDL / MAXPREPS / PASTE TEXT */}

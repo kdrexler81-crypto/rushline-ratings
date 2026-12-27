@@ -1,0 +1,238 @@
+// tests/clinicCsv.test.js
+import { describe, it, expect } from 'vitest';
+import {
+  CLINIC_CSV_TEMPLATE_HEADERS,
+  FORBIDDEN_PUBLIC_PII_KEYS,
+  buildClinicCsvTemplateContent,
+  parseClinicCsvDocument,
+  buildClinicImportRowPlan,
+} from '../src/utils/clinicCsv.js';
+import { calculateDNAScore } from '../src/utils/dnaScore.js';
+
+describe('Admin Upload Clinic CSV — 14-Column Template, Parser, Privacy & Scoring', () => {
+  it('generates a downloadable CSV template with the exact 14 RushLine headers in order and zero drill % columns', () => {
+    const expectedHeaders = [
+      'Athlete Name',
+      'Athlete Email',
+      'Parent Email',
+      'City',
+      'Club/High School',
+      'Graduation Year',
+      'Primary Position',
+      'Secondary Position',
+      '40-Yd',
+      '5-10-5',
+      'L-Drill',
+      'Max Speed',
+      'Broad Jump',
+      'Vertical',
+    ];
+
+    expect(CLINIC_CSV_TEMPLATE_HEADERS).toEqual(expectedHeaders);
+    expect(CLINIC_CSV_TEMPLATE_HEADERS).toHaveLength(14);
+
+    const csv = buildClinicCsvTemplateContent();
+    const headerLine = csv.trim().split('\n')[0].replace(/\r$/, '');
+    expect(headerLine.split(',')).toEqual(expectedHeaders);
+    expect(csv).not.toMatch(/catching|throwing|flag\s*pull/i);
+  });
+
+  it('parses all 14 headers including the "L Drill" alias and ignores Catching %, Throwing %, and Flag Pull % without requiring them', () => {
+    const csv = [
+      'Athlete Name,Athlete Email,Parent Email,City,Club/High School,Graduation Year,Primary Position,Secondary Position,40-Yd,5-10-5,L Drill,Max Speed,Broad Jump,Vertical,Catching %,Throwing %,Flag Pull %',
+      'Jordan Rivera, Jordan@Example.COM , Parent.Rivera@Example.COM ,Succasunna,Roxbury HS / NJ Flag,2028,WR,DB,5.44,4.84,7.74,18.4,84,23.5,95%,88%,90%',
+    ].join('\r\n');
+
+    const doc = parseClinicCsvDocument(csv);
+    expect(doc.missingRequiredHeaders).toEqual([]);
+    expect(doc.ignoredDrillHeaders).toEqual(['Catching %', 'Throwing %', 'Flag Pull %']);
+    expect(doc.rows).toHaveLength(1);
+
+    const row = doc.rows[0];
+    expect(row.athleteName).toBe('Jordan Rivera');
+    expect(row.lDrill).toBe('7.74');
+    expect(row.externalClub).toBe('Roxbury HS / NJ Flag');
+    expect('catching' in row).toBe(false);
+    expect('throwing' in row).toBe(false);
+    expect('flag' in row).toBe(false);
+    expect('flagPull' in row).toBe(false);
+  });
+
+  it('routes Athlete Email and Parent Email strictly to playerPii, never onto public players payload, and flags identical emails', () => {
+    const csv = [
+      CLINIC_CSV_TEMPLATE_HEADERS.join(','),
+      'Maya Prospect, SameEmail@Example.COM , sameemail@example.com ,Dover,DNA Flag NJ,2029,QB,ATH,5.20,4.65,7.45,19.1,7\'2",24',
+    ].join('\r\n');
+
+    const parsed = parseClinicCsvDocument(csv);
+    expect(parsed.missingRequiredHeaders).toEqual([]);
+
+    const plan = buildClinicImportRowPlan(parsed.rows[0], 1, {
+      clinicCohortId: 'spring-2027-combine',
+      clinicDate: '2027-04-10',
+    });
+
+    expect(plan.valid).toBe(true);
+    expect(plan.warnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Parent Email matches Athlete Email/i)])
+    );
+
+    // Emails must be trimmed & lowercased in private playerPii only
+    expect(plan.playerPiiPayload.athleteEmail).toBe('sameemail@example.com');
+    expect(plan.playerPiiPayload.guardianEmail).toBe('sameemail@example.com');
+
+    // Public players/{playerId} payload must contain ZERO forbidden PII keys
+    for (const key of FORBIDDEN_PUBLIC_PII_KEYS) {
+      expect(key in plan.publicPlayerPayload, `Unexpected PII key "${key}" on public payload`).toBe(false);
+    }
+    expect(JSON.stringify(plan.publicPlayerPayload)).not.toContain('sameemail@example.com');
+
+    // Canonical public fields
+    expect(plan.publicPlayerPayload.name).toBe('Maya Prospect');
+    expect(plan.publicPlayerPayload.city).toBe('Dover');
+    expect(plan.publicPlayerPayload.externalClub).toBe('DNA Flag NJ');
+    expect(plan.publicPlayerPayload.gradYear).toBe(2029);
+    expect(plan.publicPlayerPayload.primaryPos).toBe('QB');
+    expect(plan.publicPlayerPayload.secondaryPos).toBe('ATH');
+    expect(plan.publicPlayerPayload.hasGuardianEmail).toBe(true);
+  });
+
+  it('preserves historical drill metrics and non-CSV profile fields when updating an existing athlete', () => {
+    const existingPlayer = {
+      id: 'player-existing-1',
+      name: 'Taylor Verified',
+      primaryPos: 'WR',
+      secondaryPos: 'DB',
+      gradYear: 2028,
+      city: 'Randolph',
+      state: 'NJ',
+      gpa: '3.95',
+      hudlLink: 'https://www.hudl.com/video/3/12345/abc',
+      bio: 'Team captain',
+      isHidden: false,
+      metrics: {
+        sprint: '5.50s',
+        catching: '92%',
+        throwing: '81%',
+        flag: '88%',
+      },
+      combineHistory: [
+        {
+          date: '2026-10-01',
+          location: 'Horseshoe Lake Turf, NJ',
+          metrics: {
+            sprint: '5.50s',
+            catching: '92%',
+            throwing: '81%',
+            flag: '88%',
+          },
+        },
+      ],
+    };
+
+    const existingPiiById = {
+      'player-existing-1': {
+        guardianEmail: 'parent.taylor@example.com',
+        athleteEmail: 'taylor@example.com',
+      },
+    };
+
+    const plan = buildClinicImportRowPlan(
+      {
+        athleteName: 'Taylor Verified',
+        athleteEmail: '',
+        parentEmail: 'parent.taylor@example.com',
+        city: '',
+        externalClub: 'Morris Elite',
+        gradYear: '2028',
+        primaryPos: 'WR',
+        secondaryPos: '',
+        forty: '5.20',
+        shuttle: '4.65',
+        lDrill: '',
+        mph: '18.5',
+        broadJump: '',
+        vertical: '',
+      },
+      1,
+      {
+        players: [existingPlayer],
+        playerPiiById: existingPiiById,
+        clinicCohortId: 'spring-2027-combine',
+        clinicDate: '2027-04-10',
+      }
+    );
+
+    expect(plan.valid).toBe(true);
+    expect(plan.action).toBe('update');
+    expect(plan.existingPlayerId).toBe('player-existing-1');
+
+    // Non-CSV fields and blank optional CSV fields must NOT be overwritten with blanks
+    expect('state' in plan.publicPlayerPayload).toBe(false);
+    expect('gpa' in plan.publicPlayerPayload).toBe(false);
+    expect('hudlLink' in plan.publicPlayerPayload).toBe(false);
+    expect('bio' in plan.publicPlayerPayload).toBe(false);
+    expect('isHidden' in plan.publicPlayerPayload).toBe(false);
+    expect('city' in plan.publicPlayerPayload).toBe(false);
+    expect('secondaryPos' in plan.publicPlayerPayload).toBe(false);
+    expect('athleteEmail' in plan.playerPiiPayload).toBe(false);
+    expect(plan.publicPlayerPayload.externalClub).toBe('Morris Elite');
+
+    // Historical drill percentages must remain completely intact
+    expect(plan.publicPlayerPayload.metrics.catching).toBe('92%');
+    expect(plan.publicPlayerPayload.metrics.throwing).toBe('81%');
+    expect(plan.publicPlayerPayload.metrics.flag).toBe('88%');
+    expect(plan.publicPlayerPayload.metrics.sprint).toBe('5.20s');
+    expect(plan.publicPlayerPayload.metrics.shuttle).toBe('4.65s');
+    expect(plan.publicPlayerPayload.metrics.mph).toBe('18.5 mph');
+    expect(plan.publicPlayerPayload.combineHistory).toHaveLength(2);
+  });
+
+  it('keeps blank measurables null/omitted (never 0 or NaN), keeps Max Speed display-only, and preserves MS grade scaling', () => {
+    const baseRow = {
+      athleteName: 'Chloe Middle',
+      parentEmail: 'parent.chloe@example.com',
+      gradYear: '2032', // Middle school grad year
+      primaryPos: 'ATH',
+      forty: '5.80',
+      shuttle: '5.10',
+      lDrill: '',
+      mph: '15.0',
+      broadJump: '',
+      vertical: '',
+    };
+
+    const fastMphRow = { ...baseRow, mph: '23.5' };
+
+    const planLowMph = buildClinicImportRowPlan(baseRow, 1, {
+      clinicCohortId: 'ms-clinic-2027',
+      clinicDate: '2027-04-10',
+    });
+    const planHighMph = buildClinicImportRowPlan(fastMphRow, 1, {
+      clinicCohortId: 'ms-clinic-2027',
+      clinicDate: '2027-04-10',
+    });
+
+    // Blank cells must be null and omitted from metrics (never 0 or NaN)
+    expect(planLowMph.parsedMetrics.lDrill).toBeNull();
+    expect(planLowMph.parsedMetrics.broadJump).toBeNull();
+    expect(planLowMph.parsedMetrics.vertical).toBeNull();
+    expect('lDrill' in planLowMph.publicPlayerPayload.metrics).toBe(false);
+    expect('broad' in planLowMph.publicPlayerPayload.metrics).toBe(false);
+    expect('vertical' in planLowMph.publicPlayerPayload.metrics).toBe(false);
+
+    // Max Speed is strictly display-only — dnaScore must be identical regardless of mph
+    expect(planLowMph.computedScore).toBe(planHighMph.computedScore);
+    expect(planLowMph.scoreResult.isMS).toBe(true);
+    expect(planLowMph.publicPlayerPayload.divisionScale).toBe('MS');
+
+    // Must match direct dnaScore.js calculation with zero drift
+    const directMsScore = calculateDNAScore({
+      metrics: { forty: 5.8, shuttle: 5.1 },
+      position: 'ATH',
+      gradYear: 2032,
+      timingMethod: 'laser',
+    });
+    expect(planLowMph.computedScore).toBe(directMsScore.score);
+  });
+});

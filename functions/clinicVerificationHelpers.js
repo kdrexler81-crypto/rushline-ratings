@@ -424,10 +424,28 @@ function prepareClinicImportBatch({
       throwing: row.throwing ?? row.throwing_pct ?? nestedMetrics.throwing,
       mph: row.mph ?? row.maxSpeed ?? row.max_speed ?? nestedMetrics.mph,
       fly10m: row.fly10m ?? row.fly_10m ?? nestedMetrics.fly10m,
-      broadJump: row.broadJump ?? row.broad_jump ?? nestedMetrics.broadJump,
+      broadJump: row.broadJump ?? row.broad_jump ?? row.broad ?? nestedMetrics.broadJump,
       vertical: row.vertical ?? nestedMetrics.vertical,
     };
     const verifiedMetrics = sanitizeVerifiedMetricsMap(combinedRawMetrics);
+
+    const rawSecondaryPos = row.secondaryPos ?? row.secondary_pos ?? "";
+    const secondaryPos =
+      typeof rawSecondaryPos === "string" && rawSecondaryPos.trim()
+        ? rawSecondaryPos.trim().toUpperCase().slice(0, 30)
+        : "";
+    const cleanCity =
+      typeof row.city === "string" && row.city.trim()
+        ? row.city.replace(/[\r\n]+/g, " ").trim().slice(0, 100)
+        : "";
+    const cleanClub =
+      typeof (row.externalClub ?? row.clubHighSchool ?? row.club_high_school) === "string" &&
+      String(row.externalClub ?? row.clubHighSchool ?? row.club_high_school).trim()
+        ? String(row.externalClub ?? row.clubHighSchool ?? row.club_high_school)
+            .replace(/[\r\n]+/g, " ")
+            .trim()
+            .slice(0, 150)
+        : "";
 
     codeWrites.push({
       codeHash,
@@ -438,6 +456,9 @@ function prepareClinicImportBatch({
         clinicEvent: rowClinicEvent,
         clinicLocation: rowClinicLocation,
         primaryPos,
+        ...(secondaryPos ? { secondaryPos } : {}),
+        ...(cleanCity ? { city: cleanCity } : {}),
+        ...(cleanClub ? { externalClub: cleanClub } : {}),
         gradYear,
         expectedGuardianEmailHash: sha256Hex(normalizedGuardianEmail),
         verifiedMetrics,

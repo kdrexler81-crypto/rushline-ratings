@@ -2824,6 +2824,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(page).toHaveURL(/\/athlete$/, { timeout: 15000 });
     await dismissTutorialIfOpen(page);
 
+    await page.getByTestId('athlete-tab-profile').click();
     await page.getByRole('button', { name: /Customize Profile/i }).click();
     const deleteProfileBtn = page.getByRole('button', { name: /Permanently Delete/i });
     await deleteProfileBtn.scrollIntoViewIfNeeded();
@@ -3081,13 +3082,19 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     const modal = page.getByTestId('self-reported-metrics-modal');
     await expect(modal).toBeVisible();
 
+    // Catching %, Throwing %, and Flag Pull % are locked to RushLine Verified clinics only
+    await expect(modal.getByTestId('self-metric-input-catching')).toHaveCount(0);
+    await expect(modal.getByTestId('self-metric-input-throwing')).toHaveCount(0);
+    await expect(modal.getByTestId('self-metric-input-flag')).toHaveCount(0);
+    await expect(modal.getByTestId('verified-only-skills-note')).toBeVisible();
+
     // Verify invalid / out-of-bounds inputs are rejected client-side
     await modal.getByTestId('self-metric-input-sprint').fill('abc');
-    await modal.getByTestId('self-metric-input-catching').fill('150');
+    await modal.getByTestId('self-metric-input-broad').fill('200');
     await modal.getByTestId('self-reported-metrics-save-btn').click();
     await expect(modal.getByTestId('self-reported-form-error')).toBeVisible();
     await expect(modal.getByTestId('self-metric-error-sprint')).toBeVisible();
-    await expect(modal.getByTestId('self-metric-error-catching')).toBeVisible();
+    await expect(modal.getByTestId('self-metric-error-broad')).toBeVisible();
 
     // Submit valid values; leave remaining fields blank (must save as null, never NaN)
     await modal.getByTestId('self-metric-input-sprint').fill('5.18');
@@ -3095,14 +3102,16 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await modal.getByTestId('self-metric-input-lDrill').fill('7.55');
     await modal.getByTestId('self-metric-input-mph').fill('17.6');
     await modal.getByTestId('self-metric-input-broad').fill('84');
-    await modal.getByTestId('self-metric-input-catching').fill('90');
     await modal.getByTestId('self-reported-metrics-save-btn').click();
 
     await expect(modal).toBeHidden({ timeout: 10000 });
     await expect(selfSection.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
     await expect(selfSection.getByTestId('self-reported-value-shuttle')).toHaveText('4.68s');
     await expect(selfSection.getByTestId('self-reported-value-mph')).toHaveText('17.6 mph');
-    await expect(selfSection.getByTestId('self-reported-value-catching')).toHaveText('90%');
+    await expect(selfSection.getByTestId('self-reported-value-broad')).toHaveText(`7'0" (84")`);
+    await expect(selfSection.getByTestId('self-reported-value-catching')).toHaveCount(0);
+    await expect(selfSection.getByTestId('self-reported-value-throwing')).toHaveCount(0);
+    await expect(selfSection.getByTestId('self-reported-value-flag')).toHaveCount(0);
 
     // Confirm Firestore doc persisted numeric values + null blanks + server timestamp without altering verified fields
     const afterDesktopSave = await getFirestoreDoc('players', 'player-athlete-1');
@@ -3111,7 +3120,10 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(afterDesktopSave.data?.selfReportedMetrics?.lDrill).toBe(7.55);
     expect(afterDesktopSave.data?.selfReportedMetrics?.mph).toBe(17.6);
     expect(afterDesktopSave.data?.selfReportedMetrics?.broad).toBe(84);
-    expect(afterDesktopSave.data?.selfReportedMetrics?.catching).toBe(90);
+    expect(afterDesktopSave.data?.selfReportedMetrics?.tenYd).toBeNull();
+    expect(afterDesktopSave.data?.selfReportedMetrics?.twentyYd).toBeNull();
+    expect(afterDesktopSave.data?.selfReportedMetrics?.vertical).toBeNull();
+    expect(afterDesktopSave.data?.selfReportedMetrics?.catching).toBeNull();
     expect(afterDesktopSave.data?.selfReportedMetrics?.throwing).toBeNull();
     expect(afterDesktopSave.data?.selfReportedMetrics?.flag).toBeNull();
     expect(afterDesktopSave.data?.dnaScore).toBe(8.6);
@@ -3125,7 +3137,8 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.18s');
     await expect(page.getByTestId('self-reported-value-shuttle')).toHaveText('4.68s');
     await expect(page.getByTestId('self-reported-value-lDrill')).toHaveText('7.55s');
-    await expect(page.getByTestId('self-reported-value-catching')).toHaveText('90%');
+    await expect(page.getByTestId('self-reported-value-broad')).toHaveText(`7'0" (84")`);
+    await expect(page.getByTestId('self-reported-value-catching')).toHaveCount(0);
 
     const desktopOverflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -3144,15 +3157,19 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await mobileSelfSection.getByTestId('edit-self-reported-metrics-btn').click();
     const mobileModal = page.getByTestId('self-reported-metrics-modal');
     await expect(mobileModal).toBeVisible();
+    await expect(mobileModal.getByTestId('self-metric-input-catching')).toHaveCount(0);
+    await expect(mobileModal.getByTestId('self-metric-input-throwing')).toHaveCount(0);
+    await expect(mobileModal.getByTestId('self-metric-input-flag')).toHaveCount(0);
     await mobileModal.getByTestId('self-metric-input-sprint').fill('5.14');
-    await mobileModal.getByTestId('self-metric-input-flag').fill('86');
+    await mobileModal.getByTestId('self-metric-input-tenYd').fill('1.72');
     await mobileModal.getByTestId('self-reported-metrics-save-btn').click();
     await expect(mobileModal).toBeHidden({ timeout: 10000 });
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByTestId('athlete-tab-profile').click();
     await expect(page.getByTestId('self-reported-value-sprint')).toHaveText('5.14s', { timeout: 15000 });
-    await expect(page.getByTestId('self-reported-value-flag')).toHaveText('86%');
+    await expect(page.getByTestId('self-reported-value-tenYd')).toHaveText('1.72s');
+    await expect(page.getByTestId('self-reported-value-flag')).toHaveCount(0);
 
     const mobileOverflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -3236,40 +3253,43 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     const unverifiedModal = page.getByTestId('self-reported-metrics-modal');
     await expect(unverifiedModal).toBeVisible();
 
-    // 8.0 laser anchors -> hand-timed adjustment yields 7.1 (strictly lower than laser 8.0)
+    // Skill percentages remain absent for unverified athletes too
+    await expect(unverifiedModal.getByTestId('self-metric-input-catching')).toHaveCount(0);
+    await expect(unverifiedModal.getByTestId('self-metric-input-throwing')).toHaveCount(0);
+    await expect(unverifiedModal.getByTestId('self-metric-input-flag')).toHaveCount(0);
+
+    // 8.0 laser timed anchors -> +0.20s hand-timed adjustment (Max Speed display-only) yields 6.6 (strictly lower than laser 8.0)
     await unverifiedModal.getByTestId('self-metric-input-sprint').fill('5.44');
     await unverifiedModal.getByTestId('self-metric-input-shuttle').fill('4.84');
     await unverifiedModal.getByTestId('self-metric-input-lDrill').fill('7.74');
-    await unverifiedModal.getByTestId('self-metric-input-catching').fill('91');
-    await unverifiedModal.getByTestId('self-metric-input-flag').fill('76');
     await unverifiedModal.getByTestId('self-metric-input-mph').fill('19.2');
-    await expect(unverifiedModal.getByTestId('self-reported-modal-score-preview')).toContainText('7.1');
+    await expect(unverifiedModal.getByTestId('self-reported-modal-score-preview')).toContainText('6.6');
     await unverifiedModal.getByTestId('self-reported-metrics-save-btn').click();
     await expect(unverifiedModal).toBeHidden({ timeout: 10000 });
 
     await expect(unverifiedSection.getByTestId('self-reported-score-card')).toBeVisible();
-    await expect(unverifiedSection.getByTestId('self-reported-score-value')).toHaveText('7.1');
+    await expect(unverifiedSection.getByTestId('self-reported-score-value')).toHaveText('6.6');
     await expect(unverifiedSection.getByTestId('self-reported-hand-timed-note')).toContainText(/Hand-timed/i);
-    await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.6');
     await expect(page.getByTestId('profile-header-unverified-score-badge')).toContainText(/Unverified/i);
 
-    // Tier Progress & Standing renders hand-timed score (7.1 -> Index 71.0 / Good) with Athlete Submitted badge
+    // Tier Progress & Standing renders hand-timed score (6.6 -> Index 66.0 / Good) with Athlete Submitted badge
     const tierSection = page.getByTestId('tier-progress-section');
     await tierSection.scrollIntoViewIfNeeded();
     await expect(tierSection).toBeVisible();
     await expect(tierSection).toHaveAttribute('data-rating-source', 'self_reported');
     await expect(tierSection.getByTestId('tier-progress-current-tier')).toHaveText('Good');
     await expect(tierSection.getByTestId('tier-progress-source-badge')).toContainText(/Athlete Submitted/i);
-    await expect(tierSection.getByTestId('tier-progress-score-value')).toHaveText('7.1');
-    await expect(tierSection.getByTestId('tier-progress-index-value')).toContainText('Index 71.0 / 100');
+    await expect(tierSection.getByTestId('tier-progress-score-value')).toHaveText('6.6');
+    await expect(tierSection.getByTestId('tier-progress-index-value')).toContainText('Index 66.0 / 100');
 
-    // Share Rating Card thumbnail renders hand-timed score (7.1 / Good) with Athlete Submitted badge and non-blank canvas
+    // Share Rating Card thumbnail renders hand-timed score (6.6 / Good) with Athlete Submitted badge and non-blank canvas
     const ratingCardThumb = page.getByTestId('rating-card-thumbnail');
     await ratingCardThumb.scrollIntoViewIfNeeded();
     await expect(ratingCardThumb).toBeVisible();
     await expect(ratingCardThumb).toHaveAttribute('data-rating-source', 'self_reported');
     await expect(ratingCardThumb.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
-    await expect(ratingCardThumb.getByTestId('thumbnail-rating-score')).toHaveText('7.1');
+    await expect(ratingCardThumb.getByTestId('thumbnail-rating-score')).toHaveText('6.6');
     await expect(ratingCardThumb.getByTestId('thumbnail-rating-tier')).toHaveText('Good');
     const thumbHasPixels = await ratingCardThumb
       .getByTestId('rating-card-thumbnail-canvas')
@@ -3288,10 +3308,10 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     // Reload and confirm computed unverified score persists across Profile, Tier Progress, and Share Rating Card
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByTestId('athlete-tab-profile').click();
-    await expect(page.getByTestId('self-reported-score-value')).toHaveText('7.1', { timeout: 15000 });
-    await expect(page.getByTestId('profile-header-score-value')).toHaveText('7.1');
-    await expect(page.getByTestId('tier-progress-score-value')).toHaveText('7.1');
-    await expect(page.getByTestId('thumbnail-rating-score')).toHaveText('7.1');
+    await expect(page.getByTestId('self-reported-score-value')).toHaveText('6.6', { timeout: 15000 });
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.6');
+    await expect(page.getByTestId('tier-progress-score-value')).toHaveText('6.6');
+    await expect(page.getByTestId('thumbnail-rating-score')).toHaveText('6.6');
     await expect(page.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
     const unverifiedDoc = await getFirestoreDoc('players', 'player-disposable');
     expect(unverifiedDoc.data?.isVerified).toBe(false);
