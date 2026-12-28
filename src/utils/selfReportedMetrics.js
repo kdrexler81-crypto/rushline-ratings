@@ -4,10 +4,11 @@
 // Strictly isolated from staff-verified combine metrics (`metrics`, `verifiedMetrics`,
 // `combineHistory`) and official verified `dnaScore`.
 
-import { calculateDNAScore, HAND_TIME_PENALTY } from './dnaScore';
+import { calculateDNAScore, HAND_TIME_PENALTY, UNVERIFIED_JUMP_PENALTY } from './dnaScore';
+import { parseBroadJumpInches } from './bestMetrics';
 import { isAthleteVerified } from '../config/verification';
 
-export { HAND_TIME_PENALTY };
+export { HAND_TIME_PENALTY, UNVERIFIED_JUMP_PENALTY };
 
 export const SELF_REPORTED_METRIC_FIELDS = Object.freeze([
   {
@@ -349,8 +350,8 @@ export function formatSelfReportedMetricValue(key, rawValue) {
 }
 
 /**
- * Map self-reported metric keys (`sprint`, `shuttle`, `lDrill`, `flag`, `catching`,
- * `throwing`) to the canonical v2.1 `calculateDNAScore` keys.
+ * Map self-reported metric keys (`sprint`, `shuttle`, `lDrill`, `vertical`, `broad`,
+ * `flag`, `catching`, `throwing`) to the canonical v2.2 `calculateDNAScore` keys.
  * Max Speed (`mph`) is intentionally omitted — it remains strictly display-only.
  */
 export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
@@ -359,6 +360,8 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
       forty: null,
       shuttle: null,
       threeCone: null,
+      vertical: null,
+      broad: null,
       flagPull: null,
       catching: null,
       throwing: null,
@@ -379,6 +382,8 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
     forty: toFiniteNum(rawMetrics.sprint ?? rawMetrics.forty ?? rawMetrics.fortyYd ?? rawMetrics.dash40),
     shuttle: toFiniteNum(rawMetrics.shuttle ?? rawMetrics.proShuttle),
     threeCone: toFiniteNum(rawMetrics.lDrill ?? rawMetrics.threeCone ?? rawMetrics.ldrill),
+    vertical: toFiniteNum(rawMetrics.vertical ?? rawMetrics.vert ?? rawMetrics.verticalJump ?? rawMetrics.verticalInches),
+    broad: parseBroadJumpInches(rawMetrics.broad ?? rawMetrics.broadJump ?? rawMetrics.broadInches),
     flagPull: toFiniteNum(rawMetrics.flag ?? rawMetrics.flagPull ?? rawMetrics.flagPullPct, true),
     catching: toFiniteNum(rawMetrics.catching ?? rawMetrics.catchingPct, true),
     throwing: toFiniteNum(rawMetrics.throwing ?? rawMetrics.throwingPct, true),
@@ -387,8 +392,9 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
 
 /**
  * Calculate an unverified RushLine Score preview from athlete-submitted metrics
- * using v2.1 `calculateDNAScore` with hand-timed adjustment penalties explicitly applied
- * (+0.20s each on 40-yd, 5-10-5 shuttle, and L-drill / 3-cone).
+ * using v2.2 `calculateDNAScore` with unverified adjustment penalties explicitly applied
+ * (+0.20s each on 40-yd, 5-10-5 shuttle, and L-drill / 3-cone; -1.5 in on Vertical Jump;
+ * -3.0 in on Broad Jump).
  *
  * Never overrides or computes a replacement score for a RushLine Verified athlete
  * (`isVerified: true` or verified clinic history).
@@ -457,10 +463,13 @@ export function calculateSelfReportedDNAScore(playerOrOptions = {}) {
     ...(grade !== undefined && grade !== null ? { grade } : {}),
     timingMethod: 'hand',
     isHandTimed: true,
+    isUnverified: true,
     speedVerifications: {
       sprint: 'stopwatch',
       shuttle: 'stopwatch',
       lDrill: 'stopwatch',
+      vertical: 'unverified',
+      broad: 'unverified',
     },
   });
 

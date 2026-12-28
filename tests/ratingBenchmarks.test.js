@@ -474,8 +474,8 @@ describe('RatingCardGenerator — Public-Safe Data Extraction', () => {
     expect(unverifiedSelfCard.verified).toBe(false);
     expect(unverifiedSelfCard.verificationLabel).toBe('Athlete Submitted');
     expect(unverifiedSelfCard.timingNote).toBe('Hand-Timed Adjusted');
-    expect(unverifiedSelfCard.rawScoreDisplay).toBe('7.1');
-    expect(unverifiedSelfCard.benchmarkScore).toBe(71);
+    expect(unverifiedSelfCard.rawScoreDisplay).toBe('7.0');
+    expect(unverifiedSelfCard.benchmarkScore).toBe(70);
     expect(unverifiedSelfCard.tierProgress.currentTier).toBe('Good');
     expect(unverifiedSelfCard.displayMaxSpeed).toBe('18.4 mph');
     expect(unverifiedSelfCard.clinicCohort).toBe('');

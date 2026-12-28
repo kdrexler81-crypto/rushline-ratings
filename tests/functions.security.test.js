@@ -1556,17 +1556,17 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
   });
 
   it('maintains 100% mathematical parity between functions/dnaScoreServer.js and src/utils/dnaScore.js across positions, MS scaling, Max Speed display-only, and blank inputs', () => {
-    expect(DNA_SCORE_VERSION).toBe('2.1');
+    expect(DNA_SCORE_VERSION).toBe('2.2');
 
     const sampleMetrics = [
-      { shuttle: 4.84, threeCone: 7.74, forty: 5.44, flagPull: 76, catching: 91, throwing: 79, mph: 19.5 },
-      { shuttle: 5.25, threeCone: 8.32, forty: 5.95, flagPull: 56, catching: 79, throwing: 64, mph: 14.2 },
-      { shuttle: 4.65, threeCone: 7.45, forty: 5.20, flagPull: 85, catching: 95, throwing: 86 },
-      { shuttle: 5.09, forty: 5.79, threeCone: '', flagPull: null, catching: undefined },
-      { shuttle: '', threeCone: '', forty: '', flagPull: '', catching: '' },
+      { shuttle: 4.84, threeCone: 7.74, forty: 5.44, vertical: 22.0, broad: 85.0, flagPull: 76, catching: 91, throwing: 79, mph: 19.5 },
+      { shuttle: 5.25, threeCone: 8.32, forty: 5.95, vertical: 16.5, broad: 74.0, flagPull: 56, catching: 79, throwing: 64, mph: 14.2 },
+      { shuttle: 4.65, threeCone: 7.45, forty: 5.20, vertical: 24.0, broad: 88.5, flagPull: 85, catching: 95, throwing: 86 },
+      { shuttle: 5.09, forty: 5.79, threeCone: '', vertical: null, broad: '', flagPull: null, catching: undefined },
+      { shuttle: '', threeCone: '', forty: '', vertical: '', broad: '', flagPull: '', catching: '' },
     ];
 
-    for (const pos of ['ATH', 'WR', 'DB', 'QB', 'RUSHER']) {
+    for (const pos of ['WR', 'DB', 'LB', 'RUSHER', 'QB', 'ATH']) {
       for (const grade of [6, 7, 8, 10, 12]) {
         for (const timing of ['laser', 'hand']) {
           for (const metrics of sampleMetrics) {
