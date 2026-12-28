@@ -6,7 +6,6 @@
 
 import { collection, doc, getDocs, updateDoc } from 'firebase/firestore';
 import { calculateDNAScore, DNA_SCORE_VERSION } from './dnaScore';
-import { calculateSelfReportedDNAScore } from './selfReportedMetrics';
 
 export const RECALC_SKIP_REASONS = Object.freeze([
   'no_metrics',
@@ -15,11 +14,120 @@ export const RECALC_SKIP_REASONS = Object.freeze([
   'error',
 ]);
 
+// Explicitly forces v2.2 unverified penalties (+0.20s across 40yd/5-10-5/L-drill,
+// -1.5 in Vertical Jump, -3.0 in Broad Jump), overriding any stale `speedVerifications`
+// (e.g. default `sprint: 'laser'`) stored on an unverified athlete document.
+const FORCED_UNVERIFIED_SPEED_VERIFICATIONS = Object.freeze({
+  sprint: 'stopwatch',
+  shuttle: 'stopwatch',
+  lDrill: 'stopwatch',
+  vertical: 'unverified',
+  broad: 'unverified',
+});
+
 const parsePositiveScore = (raw) => {
   if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Number(n.toFixed(1)) : null;
 };
+
+const isPresent = (val) =>
+  val !== undefined && val !== null && typeof val !== 'boolean' && String(val).trim() !== '';
+
+/**
+ * Normalizes a raw metric object (from `metrics`, `verifiedMetrics`, `combineHistory`,
+ * `eventHistory`, `events`, `selfReportedMetrics`, or root player fields) into canonical
+ * `dnaScore.js` keys.
+ *
+ * Intentionally omits display-only / non-weighted keys (`mph`, `maxSpeed`, `fly10m`,
+ * `tenYd`, `twentyYd`).
+ */
+function normalizeMetricRecord(m) {
+  if (!m || typeof m !== 'object') return null;
+
+  const forty = m.forty ?? m.sprint ?? m.fortyYd ?? m.dash40 ?? m.fortyYard;
+  const shuttle = m.shuttle ?? m.proShuttle ?? m.proAgility ?? m.shuttle5105;
+  const threeCone = m.threeCone ?? m.lDrill ?? m.ldrill ?? m.cone3;
+  const vertical = m.vertical ?? m.vert ?? m.verticalJump ?? m.verticalInches;
+
+  let broad = m.broad ?? m.broadJump;
+  if (!isPresent(broad) && isPresent(m.broadFeet)) {
+    const feet = Number(String(m.broadFeet).replace(/[^0-9.]/g, ''));
+    const inches = isPresent(m.broadInches)
+      ? Number(String(m.broadInches).replace(/[^0-9.]/g, ''))
+      : 0;
+    if (Number.isFinite(feet) && feet > 0) {
+      broad = feet * 12 + (Number.isFinite(inches) && inches >= 0 ? inches : 0);
+    }
+  }
+  if (!isPresent(broad)) {
+    broad = m.broadInches;
+  }
+
+  const flagPull = m.flagPull ?? m.flag ?? m.flagPullingPct ?? m.flagPullPct;
+  const catching = m.catching ?? m.catchingPct;
+  const throwing = m.throwing ?? m.throwingPct;
+
+  const normalized = {};
+  if (isPresent(forty)) normalized.forty = forty;
+  if (isPresent(shuttle)) normalized.shuttle = shuttle;
+  if (isPresent(threeCone)) normalized.threeCone = threeCone;
+  if (isPresent(vertical)) normalized.vertical = vertical;
+  if (isPresent(broad)) normalized.broad = broad;
+  if (isPresent(flagPull)) normalized.flagPull = flagPull;
+  if (isPresent(catching)) normalized.catching = catching;
+  if (isPresent(throwing)) normalized.throwing = throwing;
+
+  return Object.keys(normalized).length > 0 ? normalized : null;
+}
+
+/**
+ * Collects all normalized combine/event/root metric records from a player doc
+ * (excluding `selfReportedMetrics`), preserving entry dates so 10/17/26 L-Drill
+ * exclusion in `dnaScore.js` continues to apply.
+ */
+function collectCombineMetricRecords(player) {
+  const records = [];
+  const topDate =
+    player?.combineEvent?.date ||
+    player?.combineDate ||
+    player?.metrics?.date ||
+    '';
+
+  for (const historyArr of [player?.combineHistory, player?.eventHistory, player?.events]) {
+    if (!Array.isArray(historyArr)) continue;
+    for (const entry of historyArr) {
+      if (!entry || typeof entry !== 'object') continue;
+      const source = entry.metrics && typeof entry.metrics === 'object' ? entry.metrics : entry;
+      const normalized = normalizeMetricRecord(source);
+      if (normalized) {
+        records.push({ date: entry.date || '', metrics: normalized });
+      }
+    }
+  }
+
+  if (player?.verifiedMetrics && typeof player.verifiedMetrics === 'object') {
+    const normalized = normalizeMetricRecord(player.verifiedMetrics);
+    if (normalized) {
+      records.push({ date: topDate, metrics: normalized });
+    }
+  }
+
+  if (player?.metrics && typeof player.metrics === 'object') {
+    const normalized = normalizeMetricRecord(player.metrics);
+    if (normalized) {
+      records.push({ date: topDate, metrics: normalized });
+    }
+  }
+
+  // Include legacy root-level metric fields (e.g. player.sprint, player.broad) if present
+  const rootNormalized = normalizeMetricRecord(player);
+  if (rootNormalized) {
+    records.push({ date: topDate, metrics: rootNormalized });
+  }
+
+  return records;
+}
 
 /**
  * Recalculates per-entry `combineHistory[].dnaScore` values under v2.2 so
@@ -34,9 +142,10 @@ function recalculateCombineHistoryEntries(player) {
   let changed = false;
   const nextCombineHistory = player.combineHistory.map((entry) => {
     if (!entry || typeof entry !== 'object') return entry;
-    const entryMetrics =
-      entry.metrics && typeof entry.metrics === 'object' ? entry.metrics : null;
-    if (!entryMetrics) return entry;
+    const entrySource =
+      entry.metrics && typeof entry.metrics === 'object' ? entry.metrics : entry;
+    const normalizedEntryMetrics = normalizeMetricRecord(entrySource);
+    if (!normalizedEntryMetrics) return entry;
 
     const entryRes = calculateDNAScore({
       player: {
@@ -45,7 +154,7 @@ function recalculateCombineHistoryEntries(player) {
         grade: player.grade,
         speedVerifications: entry.speedVerifications || player.speedVerifications,
         combineDate: entry.date,
-        metrics: entryMetrics,
+        metrics: normalizedEntryMetrics,
       },
       ...(player.grade !== undefined && player.grade !== null ? { grade: player.grade } : {}),
     });
@@ -74,14 +183,18 @@ function recalculateCombineHistoryEntries(player) {
  * Evaluates a single athlete document for v2.2 recalculation without mutating Firestore.
  *
  * - Verified/combine athletes (`isVerified !== false` with scoreable verified combine
- *   metrics in `metrics`, `verifiedMetrics`, or `combineHistory`): recalculates official
- *   `dnaScore`, `dnaScoreVersion`, `dnaTier`, `divisionScale`, and per-entry `combineHistory`.
- * - Unverified / self-reported athletes: recalculates `unverifiedPreviewScore`,
- *   `unverifiedPreviewTier`, `unverifiedPreviewVersion`, and `divisionScale` using v2.2
- *   unverified penalties (+0.20s runs, -1.5 in Vertical, -3.0 in Broad), never touching
- *   official `dnaScore` or setting `isVerified: true`.
- * - Zero-metric or display-only (`mph` / splits only) athletes: skipped cleanly with
- *   never writing `0.0` or `NaN`.
+ *   metrics in `metrics`, `verifiedMetrics`, `combineHistory`, `eventHistory`, `events`,
+ *   or root fields): recalculates official `dnaScore`, `dnaScoreVersion`, `dnaTier`,
+ *   `divisionScale`, and per-entry `combineHistory`.
+ * - Unverified athletes (`isVerified === false`) with scoreable numbers in
+ *   `selfReportedMetrics`, `metrics`, or `combineHistory`, OR any athlete with no
+ *   scoreable verified combine metrics who has scoreable `selfReportedMetrics`:
+ *   recalculates strictly via the v2.2 unverified penalty path (+0.20s runs, -1.5 in
+ *   Vertical, -3.0 in Broad) and writes ONLY isolated preview fields
+ *   (`unverifiedPreviewScore`, `unverifiedPreviewTier`, `unverifiedPreviewVersion`,
+ *   `divisionScale`), never touching official `dnaScore` or flipping `isVerified`.
+ * - Zero-metric or display-only (`mph` / `tenYd` / `twentyYd` only) athletes: skipped
+ *   cleanly with never writing `0.0` or `NaN`.
  */
 export function evaluatePlayerRecalculation(player, { cleanupPatch = {} } = {}) {
   const id = player?.id || '';
@@ -105,153 +218,157 @@ export function evaluatePlayerRecalculation(player, { cleanupPatch = {} } = {}) 
     };
   }
 
-  // Merge all verified combine sources (combineHistory + verifiedMetrics + metrics)
-  // without letting empty strings in one source clobber populated values in another.
-  const verifiedHistory = Array.isArray(player.combineHistory) ? [...player.combineHistory] : [];
-  if (player.verifiedMetrics && typeof player.verifiedMetrics === 'object') {
-    verifiedHistory.push({
-      date: player.combineEvent?.date || player.combineDate || '',
-      metrics: player.verifiedMetrics,
+  const gradeOption =
+    player.grade !== undefined && player.grade !== null ? { grade: player.grade } : {};
+  const combineRecords = collectCombineMetricRecords(player);
+
+  // 1. Official Verified Combine Recalculation (strictly for verified / non-false athletes)
+  let hasValidVerifiedScore = false;
+  if (player.isVerified !== false && combineRecords.length > 0) {
+    const verifiedResult = calculateDNAScore({
+      player: {
+        ...player,
+        combineHistory: combineRecords,
+        metrics: {},
+      },
+      ...gradeOption,
     });
-  }
 
-  const verifiedInput = {
-    ...player,
-    combineHistory: verifiedHistory,
-    metrics: player.metrics && typeof player.metrics === 'object' ? player.metrics : {},
-  };
+    if (Number.isFinite(verifiedResult.score) && verifiedResult.score > 0) {
+      hasValidVerifiedScore = true;
+      const nextScore = verifiedResult.score;
+      const nextTier = verifiedResult.tier;
+      const nextDivision = verifiedResult.isMS ? 'MS' : 'HS';
+      const prevScore = parsePositiveScore(player.dnaScore);
+      const { nextCombineHistory, changed: historyChanged } = recalculateCombineHistoryEntries(player);
 
-  const verifiedResult = calculateDNAScore({
-    player: verifiedInput,
-    ...(player.grade !== undefined && player.grade !== null ? { grade: player.grade } : {}),
-  });
-  const hasValidVerifiedScore =
-    Number.isFinite(verifiedResult.score) && verifiedResult.score > 0;
+      const scoreValueChanged = prevScore !== nextScore;
+      const metadataChanged =
+        player.dnaTier !== nextTier ||
+        player.divisionScale !== nextDivision ||
+        player.dnaScoreVersion !== DNA_SCORE_VERSION ||
+        historyChanged ||
+        hasCleanup;
 
-  // 1. Official Verified Combine Recalculation
-  if (player.isVerified !== false && hasValidVerifiedScore) {
-    const nextScore = verifiedResult.score;
-    const nextTier = verifiedResult.tier;
-    const nextDivision = verifiedResult.isMS ? 'MS' : 'HS';
-    const prevScore = parsePositiveScore(player.dnaScore);
-    const { nextCombineHistory, changed: historyChanged } = recalculateCombineHistoryEntries(player);
+      if (!scoreValueChanged && !metadataChanged) {
+        return {
+          id,
+          name,
+          category: 'verified',
+          action: 'unchanged',
+          reason: null,
+          patch: null,
+          previousScore: prevScore,
+          nextScore,
+          scoreValueChanged: false,
+          defaultedPosition,
+        };
+      }
 
-    const scoreValueChanged = prevScore !== nextScore;
-    const metadataChanged =
-      player.dnaTier !== nextTier ||
-      player.divisionScale !== nextDivision ||
-      player.dnaScoreVersion !== DNA_SCORE_VERSION ||
-      historyChanged ||
-      hasCleanup;
-
-    if (!scoreValueChanged && !metadataChanged) {
       return {
         id,
         name,
         category: 'verified',
-        action: 'unchanged',
+        action: 'update',
         reason: null,
-        patch: null,
+        patch: {
+          ...cleanupPatch,
+          dnaScore: nextScore,
+          dnaScoreVersion: DNA_SCORE_VERSION,
+          dnaTier: nextTier,
+          divisionScale: nextDivision,
+          ...(historyChanged ? { combineHistory: nextCombineHistory } : {}),
+        },
         previousScore: prevScore,
         nextScore,
-        scoreValueChanged: false,
+        scoreValueChanged,
         defaultedPosition,
       };
     }
-
-    return {
-      id,
-      name,
-      category: 'verified',
-      action: 'update',
-      reason: null,
-      patch: {
-        ...cleanupPatch,
-        dnaScore: nextScore,
-        dnaScoreVersion: DNA_SCORE_VERSION,
-        dnaTier: nextTier,
-        divisionScale: nextDivision,
-        ...(historyChanged ? { combineHistory: nextCombineHistory } : {}),
-      },
-      previousScore: prevScore,
-      nextScore,
-      scoreValueChanged,
-      defaultedPosition,
-    };
   }
 
-  // 2. Unverified / Self-Reported Preview Recalculation (never touches official `dnaScore` or `isVerified`)
-  let selfResult = calculateSelfReportedDNAScore(player);
-  let hasValidSelfScore =
-    selfResult?.isUnverifiedPreview &&
-    Number.isFinite(selfResult.score) &&
-    selfResult.score > 0;
+  // 2. Unverified / Self-Reported Preview Recalculation
+  // Routes:
+  //  - Any explicitly unverified athlete (`isVerified === false`) with scoreable metrics
+  //    in `selfReportedMetrics`, `metrics`, `combineHistory`, `eventHistory`, `events`, or root fields.
+  //  - Any athlete with no scoreable verified combine metrics (`!hasValidVerifiedScore`)
+  //    who has scoreable metrics in `selfReportedMetrics` (including legacy docs that had
+  //    `isVerified: true` + stale `dnaScore` or display-only `metrics.mph`).
+  // Always enforces v2.2 unverified penalties (+0.20s runs, -1.5 in Vertical, -3.0 in Broad),
+  // never modifies official `dnaScore`, and never flips `isVerified` to `true`.
+  const unverifiedRecords = [];
+  if (player.selfReportedMetrics && typeof player.selfReportedMetrics === 'object') {
+    const normalizedSelf = normalizeMetricRecord(player.selfReportedMetrics);
+    if (normalizedSelf) {
+      unverifiedRecords.push({ date: '', metrics: normalizedSelf });
+    }
+  }
+  if (player.isVerified === false && combineRecords.length > 0) {
+    unverifiedRecords.push(...combineRecords);
+  }
 
-  // Fallback for explicitly unverified (`isVerified: false`) profiles whose metrics
-  // were stored on `metrics` rather than `selfReportedMetrics`
-  if (!hasValidSelfScore && player.isVerified === false && hasValidVerifiedScore) {
-    const unverifiedLegacy = calculateDNAScore({
-      player: verifiedInput,
-      ...(player.grade !== undefined && player.grade !== null ? { grade: player.grade } : {}),
+  if (unverifiedRecords.length > 0) {
+    const unverifiedResult = calculateDNAScore({
+      player: {
+        ...player,
+        speedVerifications: FORCED_UNVERIFIED_SPEED_VERIFICATIONS,
+        combineHistory: unverifiedRecords,
+        metrics: {},
+      },
+      ...gradeOption,
       timingMethod: 'hand',
       isHandTimed: true,
       isUnverified: true,
+      speedVerifications: FORCED_UNVERIFIED_SPEED_VERIFICATIONS,
     });
-    if (Number.isFinite(unverifiedLegacy.score) && unverifiedLegacy.score > 0) {
-      selfResult = {
-        ...unverifiedLegacy,
-        isUnverifiedPreview: true,
-      };
-      hasValidSelfScore = true;
-    }
-  }
 
-  if (hasValidSelfScore) {
-    const nextScore = selfResult.score;
-    const nextTier = selfResult.tier;
-    const nextDivision = selfResult.isMS ? 'MS' : 'HS';
-    const prevPreviewScore = parsePositiveScore(player.unverifiedPreviewScore);
+    if (Number.isFinite(unverifiedResult.score) && unverifiedResult.score > 0) {
+      const nextScore = unverifiedResult.score;
+      const nextTier = unverifiedResult.tier;
+      const nextDivision = unverifiedResult.isMS ? 'MS' : 'HS';
+      const prevPreviewScore = parsePositiveScore(player.unverifiedPreviewScore);
 
-    const scoreValueChanged = prevPreviewScore !== nextScore;
-    const metadataChanged =
-      player.unverifiedPreviewTier !== nextTier ||
-      player.unverifiedPreviewVersion !== DNA_SCORE_VERSION ||
-      player.divisionScale !== nextDivision ||
-      hasCleanup;
+      const scoreValueChanged = prevPreviewScore !== nextScore;
+      const metadataChanged =
+        player.unverifiedPreviewTier !== nextTier ||
+        player.unverifiedPreviewVersion !== DNA_SCORE_VERSION ||
+        player.divisionScale !== nextDivision ||
+        hasCleanup;
 
-    if (!scoreValueChanged && !metadataChanged) {
+      if (!scoreValueChanged && !metadataChanged) {
+        return {
+          id,
+          name,
+          category: 'self_reported',
+          action: 'unchanged',
+          reason: null,
+          patch: null,
+          previousScore: prevPreviewScore,
+          nextScore,
+          scoreValueChanged: false,
+          defaultedPosition,
+        };
+      }
+
       return {
         id,
         name,
         category: 'self_reported',
-        action: 'unchanged',
+        action: 'update',
         reason: null,
-        patch: null,
+        patch: {
+          ...cleanupPatch,
+          unverifiedPreviewScore: nextScore,
+          unverifiedPreviewTier: nextTier,
+          unverifiedPreviewVersion: DNA_SCORE_VERSION,
+          divisionScale: nextDivision,
+        },
         previousScore: prevPreviewScore,
         nextScore,
-        scoreValueChanged: false,
+        scoreValueChanged,
         defaultedPosition,
       };
     }
-
-    return {
-      id,
-      name,
-      category: 'self_reported',
-      action: 'update',
-      reason: null,
-      patch: {
-        ...cleanupPatch,
-        unverifiedPreviewScore: nextScore,
-        unverifiedPreviewTier: nextTier,
-        unverifiedPreviewVersion: DNA_SCORE_VERSION,
-        divisionScale: nextDivision,
-      },
-      previousScore: prevPreviewScore,
-      nextScore,
-      scoreValueChanged,
-      defaultedPosition,
-    };
   }
 
   // 3. No scoreable metrics (e.g. blank profile or display-only Max Speed / splits only).

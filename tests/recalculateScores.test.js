@@ -19,11 +19,124 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
     expect(codeOnly).not.toMatch(/\borderBy\s*\(/);
   });
 
-  it('recalculates all 79 mixed athlete profiles (verified, verifiedMetrics-only, self-reported, partial, unchanged, display-only, empty, error) so updated + unchanged + skipped === 79', async () => {
+  it('routes unverified athletes with metrics in metrics, combineHistory, or selfReportedMetrics through v2.2 unverified penalties without flipping isVerified or overwriting dnaScore', () => {
+    // 1. Explicitly unverified (`isVerified: false`) with metrics in `metrics` AND stale `speedVerifications: { sprint: 'laser' }`
+    //    Raw marks offset by exact v2.2 unverified penalties (-0.20s runs, +1.5 in vertical, +3.0 in broad) -> exact 8.0
+    const unverifiedMetricsDoc = {
+      id: 'unver-metrics-1',
+      name: 'Unverified Metrics Athlete',
+      primaryPos: 'WR',
+      grade: 10,
+      isVerified: false,
+      dnaScore: 0,
+      speedVerifications: { sprint: 'laser', shuttle: 'laser', lDrill: 'laser' },
+      metrics: {
+        sprint: '5.24s',    // +0.20 -> 5.44 (8.0)
+        shuttle: '4.64s',   // +0.20 -> 4.84 (8.0)
+        lDrill: '7.54s',    // +0.20 -> 7.74 (8.0)
+        vertical: '23.5"',  // -1.5  -> 22.0 (8.0)
+        broad: '88"',       // -3.0  -> 85.0 (8.0)
+        mph: '19.5 mph',    // display-only
+      },
+      selfReportedMetrics: {},
+    };
+    const resMetrics = evaluatePlayerRecalculation(unverifiedMetricsDoc, {
+      cleanupPatch: { guardianEmail: '__DELETE_FIELD__' },
+    });
+    expect(resMetrics.category).toBe('self_reported');
+    expect(resMetrics.action).toBe('update');
+    expect(resMetrics.nextScore).toBe(8.0);
+    expect(resMetrics.patch).toEqual({
+      guardianEmail: '__DELETE_FIELD__',
+      unverifiedPreviewScore: 8.0,
+      unverifiedPreviewTier: getTierLabel(8.0, 10),
+      unverifiedPreviewVersion: '2.2',
+      divisionScale: 'HS',
+    });
+    expect('dnaScore' in resMetrics.patch).toBe(false);
+    expect('isVerified' in resMetrics.patch).toBe(false);
+
+    // Confirm same raw marks WITHOUT penalty offset score strictly lower (confirming forced unverified penalties override laser speedVerifications)
+    const raw8LaserMarksUnverified = evaluatePlayerRecalculation({
+      ...unverifiedMetricsDoc,
+      metrics: { sprint: '5.44s', shuttle: '4.84s', lDrill: '7.74s', vertical: '22"', broad: '85"' },
+    });
+    expect(raw8LaserMarksUnverified.nextScore).toBeLessThan(8.0);
+
+    // 2. Explicitly unverified (`isVerified: false`) with metrics ONLY in `combineHistory` (respecting 10/17/26 L-Drill exclusion)
+    const unverifiedHistoryDoc = {
+      id: 'unver-history-1',
+      name: 'Unverified History Athlete',
+      primaryPos: 'DB',
+      grade: 10,
+      isVerified: false,
+      metrics: {},
+      selfReportedMetrics: {},
+      combineHistory: [
+        { date: '2026-10-17', metrics: { lDrill: '7.00s', sprint: '5.24s' } }, // 10/17 lDrill excluded; sprint +0.20 -> 5.44 (8.0)
+        { date: '2026-11-01', metrics: { vertical: '23.5"', broad: `7'4"` } }, // vertical -1.5 -> 22.0 (8.0); broad 88 - 3 -> 85.0 (8.0)
+      ],
+    };
+    const resHistory = evaluatePlayerRecalculation(unverifiedHistoryDoc);
+    expect(resHistory.category).toBe('self_reported');
+    expect(resHistory.action).toBe('update');
+    expect(resHistory.nextScore).toBe(8.0);
+    expect('dnaScore' in resHistory.patch).toBe(false);
+    expect('isVerified' in resHistory.patch).toBe(false);
+
+    // 3. Legacy `isVerified: true` doc with NO scoreable verified combine metrics (only stale `dnaScore: 6.5` and display-only `metrics.mph`)
+    //    AND scoreable `selfReportedMetrics` -> MUST NOT skip as `missing_verified_metrics`; routes to unverified preview path
+    const legacyVerifiedFlagSelfReported = {
+      id: 'legacy-flag-self-1',
+      name: 'Legacy Flag Self Reported',
+      primaryPos: 'ATH',
+      grade: 10,
+      isVerified: true,
+      dnaScore: 6.5, // stale non-zero score previously caused calculateSelfReportedDNAScore to skip!
+      metrics: { mph: '18.6 mph' }, // display-only previously tripped hasVerifiedCombineMetrics!
+      combineHistory: [{ date: '2026-10-17', dnaScore: 6.5, metrics: {} }],
+      selfReportedMetrics: {
+        sprint: 5.24,    // +0.20 -> 5.44 (8.0)
+        shuttle: 4.64,   // +0.20 -> 4.84 (8.0)
+        lDrill: 7.54,    // +0.20 -> 7.74 (8.0)
+        vertical: 23.5,  // -1.5  -> 22.0 (8.0)
+        broad: 88,       // -3.0  -> 85.0 (8.0)
+      },
+    };
+    const resLegacyFlag = evaluatePlayerRecalculation(legacyVerifiedFlagSelfReported);
+    expect(resLegacyFlag.category).toBe('self_reported');
+    expect(resLegacyFlag.action).toBe('update');
+    expect(resLegacyFlag.nextScore).toBe(8.0);
+    expect(resLegacyFlag.patch.unverifiedPreviewScore).toBe(8.0);
+    expect(resLegacyFlag.patch.unverifiedPreviewVersion).toBe('2.2');
+    expect('dnaScore' in resLegacyFlag.patch).toBe(false);
+    expect('isVerified' in resLegacyFlag.patch).toBe(false);
+
+    // 4. Legacy root-level metrics & alias keys (`dash40`, `broadFeet`/`broadInches`, `eventHistory`)
+    const rootAliasVerified = {
+      id: 'root-alias-1',
+      name: 'Root Alias Athlete',
+      primaryPos: 'WR',
+      grade: 10,
+      isVerified: true,
+      dash40: '5.44s',
+      broadFeet: 7,
+      broadInches: 1, // 85 in -> 8.0
+      verticalInches: 22, // 22 in -> 8.0
+    };
+    const resRootAlias = evaluatePlayerRecalculation(rootAliasVerified);
+    expect(resRootAlias.category).toBe('verified');
+    expect(resRootAlias.action).toBe('update');
+    expect(resRootAlias.nextScore).toBe(8.0);
+    expect(resRootAlias.patch.dnaScore).toBe(8.0);
+    expect(resRootAlias.patch.dnaScoreVersion).toBe('2.2');
+  });
+
+  it('recalculates all 79 mixed athlete profiles (verified, verifiedMetrics-only, self-reported across metrics/combineHistory/selfReportedMetrics, unchanged, 12 no_metrics, missing_verified_metrics, error) so updated + unchanged + skipped === 79', async () => {
     const cohort = [];
 
-    // 1. 30 verified athletes upgrading from v2.1 -> v2.2 (including combineHistory & legacy PII cleanup)
-    for (let i = 0; i < 30; i += 1) {
+    // 1. 28 verified athletes upgrading from v2.1 -> v2.2 (including combineHistory & legacy PII cleanup)
+    for (let i = 0; i < 28; i += 1) {
       cohort.push({
         id: `ver-upgrade-${i}`,
         name: `Verified Athlete ${i}`,
@@ -83,7 +196,7 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
       });
     }
 
-    // 3. 6 verified athletes ALREADY recalculated on v2.2 with identical metadata (must count as unchanged, 0 writes)
+    // 3. 6 verified athletes ALREADY recalculated on v2.2 with identical metadata (unchanged, 0 writes)
     for (let i = 0; i < 6; i += 1) {
       cohort.push({
         id: `ver-unchanged-${i}`,
@@ -99,22 +212,49 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
       });
     }
 
-    // 4. 20 unverified / self-reported athletes (including jump-only, partial-metric, and accidental isVerified: true w/ dnaScore: 0)
+    // 4. 20 unverified / self-reported athletes spanning:
+    //    - selfReportedMetrics (i = 0..7, including legacy isVerified: true + stale dnaScore: 6.8 + metrics.mph)
+    //    - metrics-only with isVerified: false (i = 8..13)
+    //    - combineHistory-only with isVerified: false (i = 14..19)
     for (let i = 0; i < 20; i += 1) {
-      cohort.push({
-        id: `self-reported-${i}`,
-        name: `Self Reported ${i}`,
-        primaryPos: i % 2 === 0 ? 'WR' : 'DB',
-        grade: 10,
-        isVerified: i === 0 ? true : false, // i === 0 simulates legacy accidental isVerified: true + empty metrics
-        dnaScore: 0,
-        metrics: {},
-        combineHistory: [],
-        selfReportedMetrics:
-          i < 5
-            ? { vertical: 23.5, broad: 88, mph: 18.2 } // jump-only self-reported
-            : { sprint: 5.44, shuttle: 4.84, lDrill: 7.74, mph: 19.0 },
-      });
+      if (i < 8) {
+        cohort.push({
+          id: `self-reported-${i}`,
+          name: `Self Reported ${i}`,
+          primaryPos: i % 2 === 0 ? 'WR' : 'DB',
+          grade: 10,
+          isVerified: i < 2 ? true : false, // i = 0,1 simulate legacy accidental isVerified: true w/ stale score + mph-only metrics
+          dnaScore: i === 0 ? 6.8 : 0,
+          metrics: i === 1 ? { mph: '18.2 mph' } : {},
+          combineHistory: [],
+          selfReportedMetrics:
+            i < 4
+              ? { vertical: 23.5, broad: 88, mph: 18.2 }
+              : { sprint: 5.44, shuttle: 4.84, lDrill: 7.74, mph: 19.0 },
+        });
+      } else if (i < 14) {
+        cohort.push({
+          id: `self-reported-${i}`,
+          name: `Unverified Metrics ${i}`,
+          primaryPos: 'ATH',
+          grade: 10,
+          isVerified: false,
+          speedVerifications: { sprint: 'laser' }, // must be overridden by forced unverified penalties
+          metrics: { sprint: '5.44s', shuttle: '4.84s', vertical: '22"', broad: '85"' },
+          selfReportedMetrics: {},
+        });
+      } else {
+        cohort.push({
+          id: `self-reported-${i}`,
+          name: `Unverified History ${i}`,
+          primaryPos: 'LB',
+          grade: 10,
+          isVerified: false,
+          metrics: {},
+          selfReportedMetrics: {},
+          combineHistory: [{ date: '2026-11-05', metrics: { shuttle: '4.84s', lDrill: '7.74s', broad: '85"' } }],
+        });
+      }
     }
 
     // 5. 4 self-reported athletes ALREADY up to date on v2.2 (unchanged)
@@ -130,25 +270,25 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
         unverifiedPreviewTier: getTierLabel(8.0, 10),
         unverifiedPreviewVersion: '2.2',
         divisionScale: 'HS',
-        selfReportedMetrics: { vertical: 23.5, broad: 88 }, // -1.5 -> 22.0 (8.0), -3.0 -> 85.0 (8.0)
+        selfReportedMetrics: { vertical: 23.5, broad: 88 },
       });
     }
 
-    // 6. 8 athletes with zero metrics or display-only Max Speed / splits only -> skipped (no_metrics)
-    for (let i = 0; i < 8; i += 1) {
+    // 6. 12 unverified athletes with zero metrics or display-only Max Speed / splits only -> skipped (no_metrics)
+    for (let i = 0; i < 12; i += 1) {
       cohort.push({
         id: `no-metrics-${i}`,
         name: `No Metrics ${i}`,
         primaryPos: 'ATH',
         grade: 10,
         isVerified: false,
-        metrics: i % 2 === 0 ? {} : { mph: '19.4 mph' },
+        metrics: i % 2 === 0 ? {} : { mph: '19.4 mph', tenYd: '1.72s', twentyYd: '2.95s' },
         selfReportedMetrics: i % 2 === 0 ? {} : { mph: 19.4, tenYd: 1.72, twentyYd: 2.95 },
       });
     }
 
-    // 7. 4 verified-flagged athletes with zero verified combine metrics and no self-reported fallback -> skipped (missing_verified_metrics)
-    for (let i = 0; i < 4; i += 1) {
+    // 7. 2 verified-flagged athletes with zero scoreable verified metrics AND zero self-reported metrics -> skipped (missing_verified_metrics)
+    for (let i = 0; i < 2; i += 1) {
       cohort.push({
         id: `missing-verified-${i}`,
         name: `Missing Verified ${i}`,
@@ -194,19 +334,19 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
     expect(summary.updatedCount + summary.unchangedCount + summary.skippedCount).toBe(79);
 
     // Exact category breakdown
-    expect(summary.verifiedUpdated).toBe(36);      // 30 upgraded + 6 verifiedMetrics-only
-    expect(summary.selfReportedUpdated).toBe(20);  // 20 self-reported previews updated
-    expect(summary.updatedCount).toBe(56);
+    expect(summary.verifiedUpdated).toBe(34);      // 28 upgraded + 6 verifiedMetrics-only
+    expect(summary.selfReportedUpdated).toBe(20);  // 20 unverified / self-reported previews updated
+    expect(summary.updatedCount).toBe(54);
     expect(summary.verifiedUnchanged).toBe(6);
     expect(summary.selfReportedUnchanged).toBe(4);
     expect(summary.unchangedCount).toBe(10);
     expect(summary.skippedReasons).toEqual({
-      no_metrics: 8,
-      missing_verified_metrics: 4,
+      no_metrics: 12,
+      missing_verified_metrics: 2,
       missing_position: 0,
       error: 1,
     });
-    expect(summary.skippedCount).toBe(13);
+    expect(summary.skippedCount).toBe(15);
     expect(summary.defaultedPositionCount).toBe(2);
     expect(summary.errors).toHaveLength(1);
     expect(summary.errors[0].id).toBe('write-error-athlete');
@@ -223,7 +363,7 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
     expect(hsVerifiedPatch.dnaScore).toBe(8.0);
     expect(hsVerifiedPatch.combineHistory[0].dnaScore).toBe(8.0);
 
-    // Verify self-reported athletes NEVER get official `dnaScore` or `isVerified: true` written
+    // Verify ALL 20 unverified / self-reported athletes NEVER get official `dnaScore` or `isVerified: true` written
     for (let i = 0; i < 20; i += 1) {
       const patch = writtenPatches.get(`self-reported-${i}`);
       expect(patch).toBeDefined();
@@ -269,6 +409,19 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
     const evalSlow = evaluatePlayerRecalculation(baseVerified);
     const evalFast = evaluatePlayerRecalculation(fastVerified);
     expect(evalSlow.nextScore).toBe(evalFast.nextScore);
+
+    // Also verify Max Speed display-only on unverified path
+    const unverifiedSlow = evaluatePlayerRecalculation({
+      ...baseVerified,
+      isVerified: false,
+      metrics: { sprint: '5.44s', shuttle: '4.84s', vertical: '22"', broad: '85"', mph: '12.0 mph' },
+    });
+    const unverifiedFast = evaluatePlayerRecalculation({
+      ...baseVerified,
+      isVerified: false,
+      metrics: { sprint: '5.44s', shuttle: '4.84s', vertical: '22"', broad: '85"', mph: '23.0 mph' },
+    });
+    expect(unverifiedSlow.nextScore).toBe(unverifiedFast.nextScore);
 
     const drySummary = await recalculateAllPlayerScores({
       players: [baseVerified],
