@@ -10,7 +10,8 @@ import {
   Loader2, Sparkles, Trash2, Calendar, RefreshCw, Eye, EyeOff, Edit3, Star,
   ShieldCheck, AlertTriangle
 } from 'lucide-react';
-import { calculateDNAScore } from '../utils/dnaScore';
+import { calculateDNAScore, DNA_SCORE_VERSION } from '../utils/dnaScore';
+import { recalculateAllPlayerScores } from '../utils/recalculateScores';
 import { getPlayerProfileUrl } from '../config/site';
 import { AdminScoutApproval } from '../components/admin/AdminScoutApproval';
 import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
@@ -307,6 +308,7 @@ export const AdminPanel = ({ onBack }) => {
   const [deleteError, setDeleteError] = useState('');
   const [exportingCsv, setExportingCsv] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
+  const [recalcSummary, setRecalcSummary] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [selectedExistingId, setSelectedExistingId] = useState("");
   const [athleteSearchTerm, setAthleteSearchTerm] = useState("");
@@ -511,29 +513,27 @@ export const AdminPanel = ({ onBack }) => {
     setPastedText('');
   };
 
-  // --- ONE-CLICK RECALCULATE ALL RUSHLINE SCORES (POSITION + GRADE ADJUSTED) ---
+  // --- ONE-CLICK RECALCULATE ALL RUSHLINE SCORES (v2.2 POSITION + GRADE ADJUSTED) ---
   const handleRecalculateAllScores = async () => {
-    if (!dbConfigured || !db || !players?.length) return;
-    if (!window.confirm(`Recalculate RushLine Scores for all ${players.length} athletes using the position-weighted & grade-adjusted algorithm?`)) {
+    if (!dbConfigured || !db) return;
+    if (!window.confirm(`Recalculate RushLine Scores (v${DNA_SCORE_VERSION}) across the full players collection (currently ${players.length} loaded)?`)) {
       return;
     }
     setRecalculating(true);
-    let updatedCount = 0;
+    setRecalcSummary(null);
     try {
-      for (const p of players) {
-        const result = calculateDNAScore({ player: p });
-        if (result.score > 0) {
-          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', p.id), {
-            dnaScore: result.score,
-            dnaTier: result.tier,
-            divisionScale: result.isMS ? 'MS' : 'HS',
-          });
-          updatedCount++;
-        }
-      }
-      alert(`Recalculated RushLine Scores for ${updatedCount} athletes!`);
+      const summary = await recalculateAllPlayerScores({
+        db,
+        appId,
+        buildCleanupPatch: buildLegacyPiiCleanupPatch,
+      });
+      setRecalcSummary({ type: 'success', ...summary });
     } catch (err) {
-      alert('Recalculation error: ' + err.message);
+      console.error(`[RecalculateScores v${DNA_SCORE_VERSION}] Fatal error:`, err);
+      setRecalcSummary({
+        type: 'error',
+        errorMessage: err?.message || 'Recalculation failed.',
+      });
     } finally {
       setRecalculating(false);
     }
@@ -939,6 +939,8 @@ export const AdminPanel = ({ onBack }) => {
           sprint: metrics.sprint,
           shuttle: metrics.shuttle,
           lDrill: metrics.lDrill,
+          broad: (metrics.broadFeet || metrics.broadInches) ? `${metrics.broadFeet || 0}'${metrics.broadInches || 0}"` : '',
+          vertical: metrics.verticalInches ? `${metrics.verticalInches}"` : '',
           catching: metrics.catchingPct,
           throwing: metrics.throwingPct,
           flag: metrics.flagPullingPct,
@@ -996,6 +998,9 @@ export const AdminPanel = ({ onBack }) => {
       // Strictly verified combine payload (never touches profile bio/metadata, selfReportedMetrics, or playerPii)
       const verifiedMetricsPayload = {
         dnaScore: computedScore,
+        dnaScoreVersion: DNA_SCORE_VERSION,
+        dnaTier: result.tier,
+        divisionScale: result.isMS ? 'MS' : 'HS',
         isVerified: true,
         combineEvent: { location: newCombineRecord.location, date: newCombineRecord.date },
         combineLocation: newCombineRecord.location,
@@ -1118,6 +1123,91 @@ export const AdminPanel = ({ onBack }) => {
                     </button>
                   </div>
                 </div>
+
+                {recalcSummary && (
+                  <div
+                    data-testid="recalc-scores-summary"
+                    className={`mb-4 rounded-xl border p-4 text-xs ${
+                      recalcSummary.type === 'error'
+                        ? 'bg-red-50 border-red-200 text-red-800'
+                        : 'bg-white border-[#00E5FF]/50 text-[#0A192F] shadow-2xs'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-2 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#0A192F] text-[#00E5FF] font-extrabold uppercase tracking-wider text-[10px]">
+                            RushLine Score v{recalcSummary.scoreVersion || DNA_SCORE_VERSION}
+                          </span>
+                          <span className="font-extrabold text-[#0A192F]">
+                            {recalcSummary.type === 'error'
+                              ? 'Recalculation Failed'
+                              : `Processed ${recalcSummary.totalFetched} Athlete Profiles (${recalcSummary.updatedCount} updated + ${recalcSummary.unchangedCount} unchanged + ${recalcSummary.skippedCount} skipped = ${recalcSummary.totalFetched})`}
+                          </span>
+                        </div>
+
+                        {recalcSummary.type === 'error' ? (
+                          <p className="font-medium text-red-700">{recalcSummary.errorMessage}</p>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 tabular-nums">
+                              <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Fetched</div>
+                                <div className="text-base font-black text-[#0A192F]">{recalcSummary.totalFetched}</div>
+                              </div>
+                              <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg px-3 py-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Updated</div>
+                                <div className="text-base font-black text-emerald-900">{recalcSummary.updatedCount}</div>
+                                <div className="text-[10px] font-semibold text-emerald-800">
+                                  {recalcSummary.verifiedUpdated} verified · {recalcSummary.selfReportedUpdated} self-reported
+                                </div>
+                              </div>
+                              <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Unchanged</div>
+                                <div className="text-base font-black text-[#0A192F]">{recalcSummary.unchangedCount}</div>
+                                <div className="text-[10px] font-semibold text-slate-600">
+                                  {recalcSummary.verifiedUnchanged} verified · {recalcSummary.selfReportedUnchanged} self-reported
+                                </div>
+                              </div>
+                              <div className="bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Skipped</div>
+                                <div className="text-base font-black text-amber-950">{recalcSummary.skippedCount}</div>
+                                <div className="text-[10px] font-semibold text-amber-900">
+                                  {recalcSummary.skippedReasons.no_metrics} no metrics · {recalcSummary.skippedReasons.missing_verified_metrics} missing verified
+                                  {recalcSummary.skippedReasons.missing_position > 0 ? ` · ${recalcSummary.skippedReasons.missing_position} missing pos` : ''}
+                                  {recalcSummary.skippedReasons.error > 0 ? ` · ${recalcSummary.skippedReasons.error} errors` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-[11px] font-medium text-slate-600 tabular-nums">
+                              Score value changed: <strong className="text-[#0A192F]">{recalcSummary.scoreValueChangedCount}</strong> · v{recalcSummary.scoreVersion} metadata sync only: <strong className="text-[#0A192F]">{recalcSummary.metadataOnlyUpdatedCount}</strong>
+                              {recalcSummary.defaultedPositionCount > 0 ? (
+                                <> · Defaulted missing position to ATH: <strong className="text-[#0A192F]">{recalcSummary.defaultedPositionCount}</strong></>
+                              ) : null}
+                            </div>
+                            {Array.isArray(recalcSummary.errors) && recalcSummary.errors.length > 0 && (
+                              <div className="mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[11px] space-y-1">
+                                <div className="font-bold">Per-document errors ({recalcSummary.errors.length}):</div>
+                                {recalcSummary.errors.slice(0, 5).map((e, idx) => (
+                                  <div key={`${e.id}-${idx}`} className="font-mono text-[10px]">
+                                    {e.name} ({e.id}): {e.code} — {e.message}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRecalcSummary(null)}
+                        className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-[#0A192F] px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-col sm:flex-row gap-3 mb-3">
                   <div className="relative flex-1 min-w-0">
@@ -1862,7 +1952,7 @@ export const AdminPanel = ({ onBack }) => {
                         Combine Measurements &amp; Official RushLine Score
                       </h3>
                       <p className="text-xs font-medium text-slate-600 mt-0.5">
-                        Saving this section recalculates RushLine Score (v2.1) and marks the athlete RushLine Verified. Profile bio and self-reported metrics stay untouched.
+                        Saving this section recalculates RushLine Score (v2.2) and marks the athlete RushLine Verified. Profile bio and self-reported metrics stay untouched.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
