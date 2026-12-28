@@ -66,6 +66,10 @@ const {
   buildMergeConfirmationEmailPayload,
 } = require("./clinicVerificationHelpers");
 const {
+  executeDispatchClinicAccessCodesRequest,
+  redactSensitiveText,
+} = require("./clinicDispatchHelpers");
+const {
   DEFAULT_APP_ID: SCANNER_DEFAULT_APP_ID,
   runNewsScan,
 } = require("./newsScanner");
@@ -75,6 +79,7 @@ const {
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const mailerliteApiKey = defineSecret("MAILERLITE_API_KEY");
 const mailerliteBriefingGroupId = defineSecret("MAILERLITE_BRIEFING_GROUP_ID");
+const mailerliteClinicGroupId = defineSecret("MAILERLITE_CLINIC_GROUP_ID");
 const resendApiKey = defineSecret("RESEND_API_KEY");
 const clinicCodePepper = defineSecret("CLINIC_CODE_PEPPER");
 
@@ -2814,6 +2819,61 @@ exports.adminImportClinicCodes = onCall(
       });
       if (err instanceof HttpsError) throw err;
       throw new HttpsError("internal", "Unable to import clinic codes right now.");
+    }
+  }
+);
+
+// --- 20B. ADMIN DISPATCH CLINIC ACCESS CODES (RESEND PRIMARY + NON-BLOCKING MAILERLITE SYNC) ---
+exports.dispatchClinicAccessCodes = onCall(
+  {
+    enforceAppCheck: true,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    timeoutSeconds: 180,
+    secrets: [resendApiKey, mailerliteApiKey, mailerliteClinicGroupId],
+  },
+  async (request) => {
+    try {
+      let resolvedResendKey = "";
+      try {
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        resolvedResendKey = String(process.env.RESEND_API_KEY || "").trim();
+      }
+
+      let resolvedMailerLiteKey = "";
+      try {
+        resolvedMailerLiteKey = String(mailerliteApiKey.value() || "").trim();
+      } catch {
+        resolvedMailerLiteKey = String(process.env.MAILERLITE_API_KEY || "").trim();
+      }
+
+      let resolvedMailerLiteClinicGroupId = "";
+      try {
+        resolvedMailerLiteClinicGroupId = String(mailerliteClinicGroupId.value() || "").trim();
+      } catch {
+        resolvedMailerLiteClinicGroupId = String(
+          process.env.MAILERLITE_CLINIC_GROUP_ID || ""
+        ).trim();
+      }
+
+      return await executeDispatchClinicAccessCodesRequest({
+        request,
+        db,
+        resendApiKey: resolvedResendKey,
+        mailerliteApiKey: resolvedMailerLiteKey,
+        mailerliteClinicGroupId: resolvedMailerLiteClinicGroupId,
+        logger,
+      });
+    } catch (err) {
+      logger.error("dispatchClinicAccessCodes error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) {
+        throw new HttpsError(err.code, redactSensitiveText(err.message));
+      }
+      throw new HttpsError("internal", "Unable to dispatch clinic access codes right now.");
     }
   }
 );

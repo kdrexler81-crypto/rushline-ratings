@@ -12,6 +12,8 @@ import {
   Check,
   ShieldCheck,
   FileSpreadsheet,
+  Send,
+  RefreshCw,
 } from 'lucide-react';
 import {
   MAX_CLINIC_CSV_BATCH_ROWS,
@@ -34,6 +36,7 @@ export {
 };
 
 const FIRESTORE_BATCH_ROW_CHUNK = 180; // <= 360 write ops per batch (well below Firestore's 500-op limit)
+const MAX_DISPATCH_CHUNK_ROWS = 200; // matches dispatchClinicAccessCodes server cap
 
 function buildLegacyPiiCleanupPatch(rawPublicPlayer) {
   const patch = {};
@@ -65,6 +68,11 @@ export const AdminClinicCsvUploadCard = ({
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
+  const [sendToAthletes, setSendToAthletes] = useState(true);
+  const [confirmingSend, setConfirmingSend] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
+  const [dispatchError, setDispatchError] = useState('');
+  const [dispatchStatusByIndex, setDispatchStatusByIndex] = useState({});
   const fileInputRef = useRef(null);
 
   const rowPlans = useMemo(() => {
@@ -122,6 +130,9 @@ export const AdminClinicCsvUploadCard = ({
     setError('');
     setResult(null);
     setCopiedCodes(false);
+    setConfirmingSend(false);
+    setDispatchError('');
+    setDispatchStatusByIndex({});
 
     if (!file) {
       setFileName('');
@@ -164,6 +175,9 @@ export const AdminClinicCsvUploadCard = ({
     e.preventDefault();
     setError('');
     setCopiedCodes(false);
+    setConfirmingSend(false);
+    setDispatchError('');
+    setDispatchStatusByIndex({});
 
     const trimmedCohort = cohortId.trim();
     if (!trimmedCohort) {
@@ -295,12 +309,42 @@ export const AdminClinicCsvUploadCard = ({
         .map((p) => ({ rowNumber: p.rowNumber, reason: p.errors.join('; ') }));
       const combinedSkipped = [...clientSkipped, ...(fnData.skippedRows || [])];
 
+      // Pair generated RL-XXXX-XXXX codes with athleteEmail & clinicDate for one-click Resend dispatch
+      const planQueueByKey = new Map();
+      for (const plan of validPlans) {
+        const key = `${(plan.parsedFields.athleteName || '').trim().toLowerCase()}|${(
+          plan.parsedFields.parentEmail || ''
+        )
+          .trim()
+          .toLowerCase()}`;
+        if (!planQueueByKey.has(key)) planQueueByKey.set(key, []);
+        planQueueByKey.get(key).push(plan);
+      }
+
+      const dispatchRows = (fnData.mailerliteRows || []).map((mlRow, idx) => {
+        const key = `${String(mlRow.athlete_name || '').trim().toLowerCase()}|${String(
+          mlRow.email || ''
+        )
+          .trim()
+          .toLowerCase()}`;
+        const matchedPlan = planQueueByKey.get(key)?.shift() || null;
+        return {
+          rowIndex: idx,
+          athleteName: mlRow.athlete_name || '',
+          parentEmail: mlRow.email || '',
+          athleteEmail: matchedPlan?.parsedFields?.athleteEmail || '',
+          accessCode: mlRow.clinic_access_code || '',
+          clinicDate: matchedPlan?.backendCodeRow?.clinicDate || clinicDate || today,
+        };
+      });
+
       setResult({
         ...fnData,
         clinicCohortId: fnData.clinicCohortId || trimmedCohort,
         createdProfiles,
         updatedProfiles,
         skippedRows: combinedSkipped,
+        dispatchRows,
       });
       setParsedDoc(null);
       setFileName('');
@@ -344,6 +388,120 @@ export const AdminClinicCsvUploadCard = ({
     } catch {
       setError('Unable to copy codes to clipboard. Use Download MailerLite CSV instead.');
     }
+  };
+
+  const dispatchRows = result?.dispatchRows || [];
+
+  const dispatchMetrics = useMemo(() => {
+    let parentTargetCount = 0;
+    let athleteTargetCount = 0;
+    let attemptedCount = 0;
+    let sentCount = 0;
+    let failedCount = 0;
+    let mailerLiteSyncedCount = 0;
+    const failedRows = [];
+    const unsentRows = [];
+
+    for (const row of dispatchRows) {
+      const status = dispatchStatusByIndex[row.rowIndex];
+      const hasDistinctAthleteEmail =
+        Boolean(row.athleteEmail) &&
+        row.athleteEmail.toLowerCase() !== row.parentEmail.toLowerCase();
+
+      if (!status) {
+        unsentRows.push(row);
+        parentTargetCount += 1;
+        if (sendToAthletes && hasDistinctAthleteEmail) {
+          athleteTargetCount += 1;
+        }
+      } else {
+        attemptedCount += 1;
+        if (status.mailerLiteSynced) mailerLiteSyncedCount += 1;
+        if (status.parentSent && !status.error) {
+          sentCount += 1;
+        } else {
+          failedCount += 1;
+          failedRows.push(row);
+        }
+      }
+    }
+
+    return {
+      parentTargetCount,
+      athleteTargetCount,
+      attemptedCount,
+      sentCount,
+      failedCount,
+      mailerLiteSyncedCount,
+      failedRows,
+      unsentRows,
+      allSent: dispatchRows.length > 0 && unsentRows.length === 0 && failedRows.length === 0,
+    };
+  }, [dispatchRows, dispatchStatusByIndex, sendToAthletes]);
+
+  const runDispatchForRows = async (targetRows) => {
+    if (!targetRows.length || dispatching) return;
+    if (!dbConfigured || !app) {
+      setDispatchError('Firebase is not connected right now.');
+      return;
+    }
+
+    setDispatching(true);
+    setConfirmingSend(false);
+    setDispatchError('');
+
+    try {
+      const fnInstance = functions || getFunctions(app);
+      const callDispatch = httpsCallable(fnInstance, 'dispatchClinicAccessCodes');
+
+      for (let start = 0; start < targetRows.length; start += MAX_DISPATCH_CHUNK_ROWS) {
+        const chunk = targetRows.slice(start, start + MAX_DISPATCH_CHUNK_ROWS);
+        const response = await callDispatch({
+          appId,
+          clinicCohortId: result?.clinicCohortId || '',
+          sendToAthletes,
+          rows: chunk.map((r) => ({
+            rowIndex: r.rowIndex,
+            athleteName: r.athleteName,
+            parentEmail: r.parentEmail,
+            athleteEmail: r.athleteEmail,
+            accessCode: r.accessCode,
+            clinicDate: r.clinicDate,
+          })),
+        });
+
+        const payload = response.data || {};
+        const returnedResults = Array.isArray(payload.results) ? payload.results : [];
+        setDispatchStatusByIndex((prev) => {
+          const next = { ...prev };
+          for (const item of returnedResults) {
+            if (typeof item.rowIndex === 'number') {
+              next[item.rowIndex] = {
+                parentSent: Boolean(item.parentSent),
+                athleteSent: Boolean(item.athleteSent),
+                mailerLiteSynced: Boolean(item.mailerLiteSynced),
+                error: item.error || null,
+              };
+            }
+          }
+          return next;
+        });
+      }
+    } catch (err) {
+      setDispatchError(
+        err?.message || 'Unable to send access codes right now. You can retry or download the CSV.'
+      );
+    } finally {
+      setDispatching(false);
+    }
+  };
+
+  const handleConfirmSend = async () => {
+    await runDispatchForRows(dispatchMetrics.unsentRows);
+  };
+
+  const handleRetryFailedRows = async () => {
+    await runDispatchForRows(dispatchMetrics.failedRows);
   };
 
   const canSubmit =
@@ -681,8 +839,8 @@ export const AdminClinicCsvUploadCard = ({
       )}
 
       {result && (
-        <div className="mt-4 bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="mt-4 bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
             <div className="flex items-start gap-2 text-xs font-semibold text-emerald-950">
               <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-emerald-600" />
               <div>
@@ -696,13 +854,57 @@ export const AdminClinicCsvUploadCard = ({
                   {result.skippedRows?.length || 0} skipped.
                 </p>
                 <p className="text-slate-600 font-medium mt-1">
-                  Reminder: Delete the downloaded MailerLite CSV from your computer after importing.
+                  Send codes directly via Resend below, or use the manual Copy Codes / MailerLite CSV fallbacks.
                 </p>
               </div>
             </div>
 
             {result.mailerliteRows?.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {dispatchRows.length > 0 && !dispatchMetrics.allSent && dispatchMetrics.unsentRows.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="clinic-csv-send-codes-btn"
+                    disabled={dispatching || confirmingSend}
+                    onClick={() => {
+                      setDispatchError('');
+                      setConfirmingSend(true);
+                    }}
+                    className="bg-[#00E5FF] hover:bg-[#33ECFF] disabled:bg-slate-200 disabled:text-slate-500 text-[#0A192F] font-sans text-xs font-extrabold uppercase tracking-wider px-4 py-2.5 rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F]"
+                  >
+                    {dispatching ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin text-[#0A192F]" /> Sending Codes...
+                      </>
+                    ) : (
+                      <>
+                        <Send size={14} className="text-[#0A192F]" aria-hidden="true" /> Send Access Codes
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {dispatchMetrics.failedRows.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="clinic-csv-retry-failed-btn"
+                    disabled={dispatching}
+                    onClick={handleRetryFailedRows}
+                    className="bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-3.5 py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed tabular-nums"
+                  >
+                    {dispatching ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin text-[#00E5FF]" /> Retrying...
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw size={14} className="text-[#00E5FF]" aria-hidden="true" /> Retry Failed Rows (
+                        {dispatchMetrics.failedRows.length})
+                      </>
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleCopyCodes}
@@ -728,6 +930,167 @@ export const AdminClinicCsvUploadCard = ({
               </div>
             )}
           </div>
+
+          {/* Athlete Email Copy Checkbox & Inline Confirmation */}
+          {dispatchRows.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0A192F] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    data-testid="clinic-csv-send-athletes-checkbox"
+                    checked={sendToAthletes}
+                    onChange={(e) => setSendToAthletes(e.target.checked)}
+                    disabled={dispatching || dispatchMetrics.allSent}
+                    className="h-4 w-4 rounded border-slate-300 text-[#0A192F] focus:ring-[#00E5FF]"
+                  />
+                  <span>Also email Athlete Email when provided</span>
+                </label>
+
+                {dispatchMetrics.attemptedCount > 0 && (
+                  <div
+                    data-testid="clinic-csv-dispatch-summary"
+                    className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums"
+                  >
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {dispatchMetrics.sentCount} / {dispatchRows.length} Sent
+                    </span>
+                    {dispatchMetrics.failedCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                        {dispatchMetrics.failedCount} Failed
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#007A99] border border-[#00E5FF]/50">
+                      {dispatchMetrics.mailerLiteSyncedCount} MailerLite Synced
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {confirmingSend && dispatchMetrics.unsentRows.length > 0 && (
+                <div
+                  role="region"
+                  aria-label="Confirm sending access codes"
+                  data-testid="clinic-csv-send-confirm"
+                  className="rounded-xl bg-[#0A192F] text-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#00E5FF]"
+                >
+                  <p className="text-xs font-semibold leading-relaxed tabular-nums">
+                    {dispatchMetrics.athleteTargetCount > 0
+                      ? `Send access codes to ${dispatchMetrics.parentTargetCount} ${
+                          dispatchMetrics.parentTargetCount === 1 ? 'parent' : 'parents'
+                        } and ${dispatchMetrics.athleteTargetCount} ${
+                          dispatchMetrics.athleteTargetCount === 1 ? 'athlete' : 'athletes'
+                        }?`
+                      : `Send access codes to ${dispatchMetrics.parentTargetCount} ${
+                          dispatchMetrics.parentTargetCount === 1 ? 'parent' : 'parents'
+                        }?`}
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="clinic-csv-send-cancel-btn"
+                      onClick={() => setConfirmingSend(false)}
+                      disabled={dispatching}
+                      className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-lg transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="clinic-csv-send-confirm-btn"
+                      onClick={handleConfirmSend}
+                      disabled={dispatching}
+                      className="bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider px-3.5 py-2 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Send size={13} aria-hidden="true" /> Confirm &amp; Send
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {dispatchError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-xs font-semibold flex items-start gap-2"
+                >
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-red-600" />
+                  <span>{dispatchError}</span>
+                </div>
+              )}
+
+              {/* Per-Row Delivery Status Table */}
+              {dispatchMetrics.attemptedCount > 0 && (
+                <div className="overflow-x-auto max-h-64 border border-slate-200 rounded-lg">
+                  <table
+                    data-testid="clinic-csv-dispatch-status-table"
+                    className="w-full text-left border-collapse text-xs"
+                  >
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-[#0A192F] sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2 whitespace-nowrap">#</th>
+                        <th className="px-3 py-2 whitespace-nowrap">Athlete</th>
+                        <th className="px-3 py-2 whitespace-nowrap">Delivery Status</th>
+                        <th className="px-3 py-2 whitespace-nowrap">MailerLite</th>
+                        <th className="px-3 py-2 whitespace-nowrap">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {dispatchRows.map((row) => {
+                        const status = dispatchStatusByIndex[row.rowIndex];
+                        return (
+                          <tr key={`dispatch-row-${row.rowIndex}`} className="bg-white">
+                            <td className="px-3 py-2 font-semibold text-slate-500 tabular-nums whitespace-nowrap">
+                              {row.rowIndex + 1}
+                            </td>
+                            <td className="px-3 py-2 font-bold text-[#0A192F] whitespace-nowrap">
+                              {row.athleteName}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {!status ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600 border border-slate-200 tabular-nums">
+                                  Pending
+                                </span>
+                              ) : status.parentSent && !status.error ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                                  Sent{status.athleteSent ? ' (Parent + Athlete)' : ''}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
+                                  Failed
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {status ? (
+                                status.mailerLiteSynced ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-[#00E5FF]/15 text-[#007A99] border border-[#00E5FF]/50 tabular-nums">
+                                    MailerLite Synced
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600 border border-slate-200 tabular-nums">
+                                    Not Synced
+                                  </span>
+                                )
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-rose-700 font-medium">
+                              {status?.error || '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500">
+                Reminder: If you use the manual Download MailerLite CSV fallback, delete the CSV from your computer after importing.
+              </p>
+            </div>
+          )}
 
           {result.skippedRows?.length > 0 && (
             <div className="bg-white border border-amber-200 rounded-lg p-3 text-xs text-amber-900">

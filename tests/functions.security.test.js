@@ -36,6 +36,14 @@ const {
   buildMergeConfirmationEmailPayload,
 } = require('../functions/clinicVerificationHelpers.js');
 const {
+  CLINIC_DISPATCH_MAX_ROWS,
+  redactSensitiveText,
+  validateDispatchRow,
+  buildClinicAccessCodeEmailPayload,
+  dispatchClinicAccessCodesBatch,
+  executeDispatchClinicAccessCodesRequest,
+} = require('../functions/clinicDispatchHelpers.js');
+const {
   PROD_ALLOWED_ORIGINS,
   EMULATOR_ALLOWED_ORIGINS,
   ALLOWED_ORIGINS,
@@ -2073,5 +2081,417 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
 
     // Conflict player MUST retain original athleteUid untouched
     expect(applyEnv.store.get(`${base}/players/player-conflict`).athleteUid).toBe('uid-original-owner');
+  });
+});
+
+describe('Admin Clinic Access Code Dispatch (dispatchClinicAccessCodes) -- Security, Validation & Resilience', () => {
+  it('exports dispatchClinicAccessCodes with enforceAppCheck: true, cors: ALLOWED_ORIGINS, maxInstances: 10, Resend + MailerLite secrets, and no schedule trigger', () => {
+    expect(typeof functionsExports.dispatchClinicAccessCodes).toBe('function');
+
+    const endpoint = functionsExports.dispatchClinicAccessCodes?.__endpoint;
+    expect(endpoint?.callableTrigger).toBeDefined();
+    expect(endpoint?.scheduleTrigger).toBeUndefined();
+    expect(endpoint?.maxInstances).toBe(10);
+    expect(endpoint?.cors).not.toBe(true);
+
+    const indexSrc = readFileSync(path.resolve(__dirname, '../functions/index.js'), 'utf8');
+    expect(indexSrc).toMatch(
+      /exports\.dispatchClinicAccessCodes\s*=\s*onCall\s*\(\s*\{[\s\S]*?enforceAppCheck:\s*true[\s\S]*?cors:\s*ALLOWED_ORIGINS[\s\S]*?maxInstances:\s*10[\s\S]*?secrets:\s*\[resendApiKey,\s*mailerliteApiKey,\s*mailerliteClinicGroupId\]/
+    );
+  });
+
+  it('rejects unauthenticated callers, non-admins, and email-domain shortcuts while authorizing admin claim or admins/{uid} allowlist', async () => {
+    const fetchSpy = vi.fn();
+    const emptyDb = {
+      doc: () => ({ get: async () => ({ exists: false }) }),
+      collection: () => ({ add: vi.fn() }),
+    };
+
+    const sampleRow = {
+      athleteName: 'Maya Prospect',
+      parentEmail: 'parent@example.com',
+      athleteEmail: 'maya@example.com',
+      accessCode: 'RL-ABCD-2345',
+      clinicDate: '2027-04-10',
+    };
+
+    // Unauthenticated caller rejected
+    await expect(
+      executeDispatchClinicAccessCodesRequest({
+        request: { auth: null, data: { appId: 'demo-dna-app', rows: [sampleRow] } },
+        db: emptyDb,
+        resendApiKey: 're_test_key',
+        fetchFn: fetchSpy,
+      })
+    ).rejects.toMatchObject({ code: 'unauthenticated' });
+
+    // Non-admin callers (including email-domain shortcut attempts) rejected
+    for (const email of [
+      'parent@example.com',
+      'fakeadmin@dnaflagfootball.com',
+      'spoof@rushlineratings.com',
+    ]) {
+      await expect(
+        executeDispatchClinicAccessCodesRequest({
+          request: {
+            auth: { uid: 'uid-regular', token: { email, email_verified: true } },
+            data: { appId: 'demo-dna-app', rows: [sampleRow] },
+          },
+          db: emptyDb,
+          resendApiKey: 're_test_key',
+          fetchFn: fetchSpy,
+        })
+      ).rejects.toMatchObject({ code: 'permission-denied' });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Admin via Firestore admins/{uid} allowlist succeeds and writes PII-free auditLog
+    const auditLogs = [];
+    const allowlistDb = {
+      doc: (p) => ({
+        get: async () => ({
+          exists: p === 'artifacts/demo-dna-app/public/data/admins/uid-admin-doc',
+        }),
+      }),
+      collection: () => ({
+        add: async (entry) => {
+          auditLogs.push(entry);
+          return { id: 'audit-1' };
+        },
+      }),
+    };
+    const okFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ data: { status: 'active' } }),
+    });
+
+    const result = await executeDispatchClinicAccessCodesRequest({
+      request: {
+        auth: { uid: 'uid-admin-doc', token: { email: 'coach@example.com' } },
+        data: { appId: 'demo-dna-app', clinicCohortId: 'spring-2027', rows: [sampleRow] },
+      },
+      db: allowlistDb,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-clinic-1',
+      fetchFn: okFetch,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.totals).toMatchObject({
+      totalRows: 1,
+      sentCount: 1,
+      failedCount: 0,
+      parentSentCount: 1,
+      athleteSentCount: 1,
+      mailerLiteSyncedCount: 1,
+    });
+    expect(auditLogs).toHaveLength(1);
+    const serializedAudit = JSON.stringify(auditLogs[0]);
+    expect(serializedAudit).not.toContain('RL-ABCD-2345');
+    expect(serializedAudit).not.toContain('parent@example.com');
+    expect(serializedAudit).not.toContain('maya@example.com');
+    expect(serializedAudit).not.toContain('Maya Prospect');
+  });
+
+  it('enforces the 200-row batch cap (rejecting empty and >200 batches)', async () => {
+    expect(CLINIC_DISPATCH_MAX_ROWS).toBe(200);
+
+    await expect(
+      dispatchClinicAccessCodesBatch({
+        rows: [],
+        resendApiKey: 're_test_key',
+        fetchFn: vi.fn(),
+      })
+    ).rejects.toMatchObject({ code: 'invalid-argument' });
+
+    const oversized = Array.from({ length: 201 }, (_, i) => ({
+      athleteName: `Athlete ${i}`,
+      parentEmail: `parent${i}@example.com`,
+      accessCode: 'RL-ABCD-2345',
+    }));
+
+    await expect(
+      dispatchClinicAccessCodesBatch({
+        rows: oversized,
+        resendApiKey: 're_test_key',
+        fetchFn: vi.fn(),
+      })
+    ).rejects.toMatchObject({ code: 'invalid-argument' });
+  });
+
+  it('validates email formats and RL-XXXX-XXXX code format, handles sendToAthletes toggle, and builds clean RushLine Resend payloads', async () => {
+    expect(
+      validateDispatchRow({
+        athleteName: 'Bad Parent Email',
+        parentEmail: 'not-an-email',
+        accessCode: 'RL-ABCD-2345',
+      }).valid
+    ).toBe(false);
+
+    expect(
+      validateDispatchRow({
+        athleteName: 'Bad Athlete Email',
+        parentEmail: 'parent@example.com',
+        athleteEmail: 'bad-athlete-email',
+        accessCode: 'RL-ABCD-2345',
+      }).valid
+    ).toBe(false);
+
+    for (const badCode of ['', 'BADCODE', 'RL-123-4567', 'RL-1234-56789', 'DNA-1234-5678']) {
+      const check = validateDispatchRow({
+        athleteName: 'Bad Code Kid',
+        parentEmail: 'parent@example.com',
+        accessCode: badCode,
+      });
+      expect(check.valid).toBe(false);
+      if (badCode) {
+        expect(check.error).not.toContain(badCode);
+      }
+    }
+
+    // Verify coach-to-parent email template styling, escaping, code, and 3-step instructions
+    const emailPayload = buildClinicAccessCodeEmailPayload({
+      to: 'Parent@Example.COM',
+      athleteName: '<script>x</script> Jordan Rivera',
+      accessCode: 'rl-9x4k-2m8p',
+      clinicDate: '2027-04-10',
+      recipientRole: 'parent',
+    });
+    expect(emailPayload.from).toBe('RushLine Ratings <noreply@rushlineratings.com>');
+    expect(emailPayload.to).toEqual(['parent@example.com']);
+    expect(emailPayload.reply_to).toBe('support@rushlineratings.com');
+    expect(emailPayload.html).toContain('#0A192F');
+    expect(emailPayload.html).toContain('#FFFFFF');
+    expect(emailPayload.html).toContain('#00E5FF');
+    expect(emailPayload.html).toContain('Inter');
+    expect(emailPayload.html).toContain('RL-9X4K-2M8P');
+    expect(emailPayload.html).toContain('rushlineratings.com');
+    expect(emailPayload.html).toContain('Family Dashboard');
+    expect(emailPayload.html).not.toContain('<script>');
+    expect(emailPayload.html).toContain('&lt;script&gt;x&lt;/script&gt; Jordan Rivera');
+    expect(emailPayload.text).toContain('RL-9X4K-2M8P');
+    expect(emailPayload.text).toContain('Family Dashboard');
+
+    // Batch with mixed invalid rows, identical athleteEmail, and sendToAthletes: false
+    const sentRecipients = [];
+    const mockFetch = vi.fn().mockImplementation(async (url, opts) => {
+      if (String(url).includes('api.resend.com')) {
+        const body = JSON.parse(opts.body);
+        sentRecipients.push(...body.to);
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ data: { status: 'active' } }),
+      };
+    });
+
+    const batchRes = await dispatchClinicAccessCodesBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          athleteName: 'Invalid Email Row',
+          parentEmail: 'invalid-email',
+          accessCode: 'RL-ABCD-2345',
+        },
+        {
+          rowIndex: 1,
+          athleteName: 'Invalid Code Row',
+          parentEmail: 'parent1@example.com',
+          accessCode: 'NOT-A-VALID-CODE',
+        },
+        {
+          rowIndex: 2,
+          athleteName: 'Same Email Row',
+          parentEmail: 'same@example.com',
+          athleteEmail: 'SAME@example.com',
+          accessCode: 'RL-ABCD-2345',
+        },
+        {
+          rowIndex: 3,
+          athleteName: 'Distinct Athlete Row',
+          parentEmail: 'parent3@example.com',
+          athleteEmail: 'athlete3@example.com',
+          accessCode: 'RL-WXYZ-6789',
+        },
+      ],
+      sendToAthletes: false,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-1',
+      fetchFn: mockFetch,
+    });
+
+    expect(batchRes.results[0]).toMatchObject({
+      rowIndex: 0,
+      parentSent: false,
+      athleteSent: false,
+      mailerLiteSynced: false,
+    });
+    expect(batchRes.results[1]).toMatchObject({
+      rowIndex: 1,
+      parentSent: false,
+      athleteSent: false,
+      mailerLiteSynced: false,
+    });
+    expect(batchRes.results[2]).toMatchObject({
+      rowIndex: 2,
+      parentSent: true,
+      athleteSent: false,
+      mailerLiteSynced: true,
+      error: null,
+    });
+    expect(batchRes.results[3]).toMatchObject({
+      rowIndex: 3,
+      parentSent: true,
+      athleteSent: false,
+      mailerLiteSynced: true,
+      error: null,
+    });
+    expect(sentRecipients).toEqual(['same@example.com', 'parent3@example.com']);
+  });
+
+  it('preserves Resend delivery success when MailerLite fails or subscriber previously unsubscribed', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url, opts) => {
+      if (String(url).includes('api.resend.com')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'email_123' }) };
+      }
+      if (String(url).includes('connect.mailerlite.com')) {
+        const body = JSON.parse(opts.body);
+        if (body.email === 'unsub.parent@example.com') {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ data: { status: 'unsubscribed' } }),
+          };
+        }
+        if (body.email === 'unsub422.parent@example.com') {
+          return {
+            ok: false,
+            status: 422,
+            text: async () => JSON.stringify({ message: 'Subscriber is unsubscribed' }),
+          };
+        }
+        // Network/500 failure
+        throw new Error('MailerLite upstream timeout');
+      }
+      return { ok: false, status: 500, text: async () => '' };
+    });
+
+    const res = await dispatchClinicAccessCodesBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          athleteName: 'Unsubscribed Status Kid',
+          parentEmail: 'unsub.parent@example.com',
+          accessCode: 'RL-AAAA-2222',
+        },
+        {
+          rowIndex: 1,
+          athleteName: 'Unsubscribed 422 Kid',
+          parentEmail: 'unsub422.parent@example.com',
+          accessCode: 'RL-BBBB-3333',
+        },
+        {
+          rowIndex: 2,
+          athleteName: 'Network Outage Kid',
+          parentEmail: 'outage.parent@example.com',
+          accessCode: 'RL-CCCC-4444',
+        },
+      ],
+      sendToAthletes: true,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-clinic-1',
+      fetchFn: fetchMock,
+    });
+
+    expect(res.totals).toEqual({
+      totalRows: 3,
+      sentCount: 3,
+      failedCount: 0,
+      parentSentCount: 3,
+      athleteSentCount: 0,
+      mailerLiteSyncedCount: 0,
+    });
+    for (const rowResult of res.results) {
+      expect(rowResult.parentSent).toBe(true);
+      expect(rowResult.mailerLiteSynced).toBe(false);
+      expect(rowResult.error).toBeNull();
+    }
+  });
+
+  it('never leaks plaintext RL-XXXX-XXXX access codes or minor emails in returned errors or logs', async () => {
+    const secretCode = 'RL-9X4K-2M8P';
+    const parentEmail = 'parent.secret@example.com';
+    const minorEmail = 'minor.secret@example.com';
+
+    // Simulate Resend failing with an upstream response/error echoing the code and emails
+    const leakingFetch = vi.fn().mockImplementation(async (url) => {
+      if (String(url).includes('api.resend.com')) {
+        return {
+          ok: false,
+          status: 422,
+          text: async () =>
+            `Upstream rejected code ${secretCode} for ${parentEmail} and ${minorEmail}`,
+        };
+      }
+      return { ok: false, status: 500, text: async () => 'fail' };
+    });
+
+    const loggedPayloads = [];
+    const mockLogger = {
+      info: (...args) => loggedPayloads.push(args),
+      warn: (...args) => loggedPayloads.push(args),
+      error: (...args) => loggedPayloads.push(args),
+    };
+    const mockDb = {
+      doc: () => ({ get: async () => ({ exists: true }) }),
+      collection: () => ({ add: async () => ({ id: 'a1' }) }),
+    };
+
+    const result = await executeDispatchClinicAccessCodesRequest({
+      request: {
+        auth: { uid: 'uid-admin', token: { admin: true } },
+        data: {
+          appId: 'demo-dna-app',
+          rows: [
+            {
+              rowIndex: 0,
+              athleteName: 'Secret Athlete',
+              parentEmail,
+              athleteEmail: minorEmail,
+              accessCode: secretCode,
+              clinicDate: '2027-04-10',
+            },
+          ],
+        },
+      },
+      db: mockDb,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-1',
+      fetchFn: leakingFetch,
+      logger: mockLogger,
+    });
+
+    expect(result.results[0].parentSent).toBe(false);
+    expect(result.results[0].error).toBeTruthy();
+
+    const serializedResult = JSON.stringify(result);
+    const serializedLogs = JSON.stringify(loggedPayloads);
+    expect(serializedResult).not.toContain(secretCode);
+    expect(serializedResult).not.toContain(parentEmail);
+    expect(serializedResult).not.toContain(minorEmail);
+    expect(serializedLogs).not.toContain(secretCode);
+    expect(serializedLogs).not.toContain(parentEmail);
+    expect(serializedLogs).not.toContain(minorEmail);
+
+    // Direct redaction helper check
+    expect(
+      redactSensitiveText(`Failed sending ${secretCode} to ${minorEmail}`)
+    ).toBe('Failed sending [REDACTED_CODE] to [REDACTED_EMAIL]');
   });
 });
