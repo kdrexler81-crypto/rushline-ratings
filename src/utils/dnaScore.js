@@ -67,12 +67,10 @@ export const GRADE_OFFSETS = {
 };
 
 export const HAND_TIME_PENALTY = { forty: 0.20, shuttle: 0.20, threeCone: 0.20 };
-export const UNVERIFIED_JUMP_PENALTY = { vertical: -1.5, broad: -3.0 };
+export const UNVERIFIED_JUMP_PENALTY = { vertical: 0, broad: 0 };
 
 const LOWER_IS_BETTER = new Set(['shuttle', 'threeCone', 'forty']);
 const POSITIVE_ONLY_METRICS = new Set(['shuttle', 'threeCone', 'forty', 'vertical', 'broad']);
-const UNVERIFIED_FLAGS = new Set(['unverified', 'self', 'self_reported', 'hand', 'stopwatch']);
-const VERIFIED_FLAGS = new Set(['verified', 'laser', 'official', 'clinic']);
 
 export function getGradeFromGradYear(gradYear) {
   const yr = Number(gradYear);
@@ -287,19 +285,6 @@ export function calculateDNAScore(arg1 = {}, positionArg = 'ATH', timingMethodAr
     return globalTiming === 'hand' || globalTiming === 'unverified';
   };
 
-  const isJumpUnverified = (metric) => {
-    const flag = verifications[metric];
-    if (flag) {
-      const normalized = String(flag).toLowerCase();
-      if (VERIFIED_FLAGS.has(normalized)) return false;
-      if (UNVERIFIED_FLAGS.has(normalized)) return true;
-    }
-    if (isOptionsObj && arg1.isUnverified !== undefined) {
-      return Boolean(arg1.isUnverified);
-    }
-    return globalTiming === 'hand' || globalTiming === 'unverified';
-  };
-
   const resolveRawMetric = (metric) => {
     if (resolvedMetrics[metric] !== undefined) return resolvedMetrics[metric];
     if (metric === 'broad') return resolvedMetrics.broadJump ?? resolvedMetrics.broadInches;
@@ -322,11 +307,9 @@ export function calculateDNAScore(arg1 = {}, positionArg = 'ATH', timingMethodAr
 
     let adjustedVal = numericVal;
 
-    // 1. Apply hand-timing / unverified penalty before scoring
+    // 1. Apply hand-timing penalty to timed runs before scoring (jumps carry zero unverified penalty)
     if (HAND_TIME_PENALTY[metric] && isMetricHandTimed(metric)) {
       adjustedVal += HAND_TIME_PENALTY[metric];
-    } else if (UNVERIFIED_JUMP_PENALTY[metric] && isJumpUnverified(metric)) {
-      adjustedVal += UNVERIFIED_JUMP_PENALTY[metric];
     }
 
     // 2. Apply Middle School developmental offset (grades 6–8)

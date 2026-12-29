@@ -206,7 +206,7 @@ export const AthleteSubmittedMetricsSection = ({
           <p className="text-xs font-medium text-[#475569] leading-relaxed">
             {isVerifiedProfile
               ? 'Self-reported baseline numbers entered by the athlete or parent. Your official RushLine Verified score and staff-locked laser combine results remain unchanged.'
-              : `Self-reported baseline numbers entered by the athlete or parent. Unverified RushLine Scores apply hand-timed adjustments (+${HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill) and keep Max Speed display-only.`}
+              : `Self-reported baseline numbers entered by the athlete or parent. Unverified RushLine Scores apply hand-timed adjustments (+${HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill only; jumps carry no unverified penalty) and keep Max Speed display-only.`}
           </p>
         </div>
 
@@ -263,7 +263,7 @@ export const AthleteSubmittedMetricsSection = ({
               data-testid="self-reported-hand-timed-note"
               className="text-xs text-[#475569] leading-relaxed"
             >
-              Hand-timed penalties applied (+{HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill). Max Speed is display-only.{' '}
+              Hand-timed penalties applied (+{HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill only; no jump penalty). Max Speed is display-only.{' '}
               <span className="font-semibold text-[#0A192F] font-metric tabular-nums">
                 {Math.round(savedScoreResult.weightCoverage * 100)}% station weight coverage.
               </span>
@@ -409,7 +409,7 @@ export const AthleteSubmittedMetricsSection = ({
                       Live Preview &bull; Unverified / Athlete Submitted (Hand-Timed Adj.)
                     </span>
                     <span className="block text-[11px] text-[#475569] mt-0.5">
-                      Hand-timed penalties (+{HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill) apply automatically. Max Speed is display-only.
+                      Hand-timed penalties (+{HAND_TIME_PENALTY.forty.toFixed(2)}s each on 40-yd, 5-10-5, and L-drill only; no jump penalty) apply automatically. Max Speed is display-only.
                     </span>
                   </div>
                   <div className="shrink-0 text-left sm:text-right">
@@ -419,7 +419,7 @@ export const AthleteSubmittedMetricsSection = ({
                         : '—'}
                     </span>
                     <span className="block text-[10px] font-bold text-[#007A99]">
-                      {liveModalPositiveTier || 'Enter timed sprint or agility marks'}
+                      {liveModalPositiveTier || 'Enter timed sprint, agility, or jump marks'}
                     </span>
                   </div>
                 </div>

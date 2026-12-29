@@ -3,7 +3,7 @@
 // Invariants:
 //  - 85% objective measurables (40-Yard, 5-10-5, L-Drill, Vertical Jump, Broad Jump)
 //  - 15% clinic drills (flag pull, catching, throwing)
-//  - Unverified penalties: +0.20s timed runs, -1.5 in Vertical, -3.0 in Broad
+//  - Unverified penalties: +0.20s timed runs only (Vertical Jump = 0, Broad Jump = 0)
 //  - Max Speed (10m fly / mph) is strictly display-only and NEVER factored into calculateDNAScore
 //  - 6th-8th grade middle school developmental scaling + missing-station re-normalization (no NaN)
 
@@ -64,12 +64,10 @@ const GRADE_OFFSETS = {
 };
 
 const HAND_TIME_PENALTY = { forty: 0.20, shuttle: 0.20, threeCone: 0.20 };
-const UNVERIFIED_JUMP_PENALTY = { vertical: -1.5, broad: -3.0 };
+const UNVERIFIED_JUMP_PENALTY = { vertical: 0, broad: 0 };
 
 const LOWER_IS_BETTER = new Set(["shuttle", "threeCone", "forty"]);
 const POSITIVE_ONLY_METRICS = new Set(["shuttle", "threeCone", "forty", "vertical", "broad"]);
-const UNVERIFIED_FLAGS = new Set(["unverified", "self", "self_reported", "hand", "stopwatch"]);
-const VERIFIED_FLAGS = new Set(["verified", "laser", "official", "clinic"]);
 
 function getGradeFromGradYear(gradYear) {
   const yr = Number(gradYear);
@@ -297,19 +295,6 @@ function calculateDNAScore(arg1 = {}, positionArg = "ATH", timingMethodArg = "la
     return globalTiming === "hand" || globalTiming === "unverified";
   };
 
-  const isJumpUnverified = (metric) => {
-    const flag = verifications[metric];
-    if (flag) {
-      const normalized = String(flag).toLowerCase();
-      if (VERIFIED_FLAGS.has(normalized)) return false;
-      if (UNVERIFIED_FLAGS.has(normalized)) return true;
-    }
-    if (isOptionsObj && arg1.isUnverified !== undefined) {
-      return Boolean(arg1.isUnverified);
-    }
-    return globalTiming === "hand" || globalTiming === "unverified";
-  };
-
   const resolveRawMetric = (metric) => {
     if (resolvedMetrics[metric] !== undefined) return resolvedMetrics[metric];
     if (metric === "broad") return resolvedMetrics.broadJump ?? resolvedMetrics.broadInches;
@@ -334,8 +319,6 @@ function calculateDNAScore(arg1 = {}, positionArg = "ATH", timingMethodArg = "la
 
     if (HAND_TIME_PENALTY[metric] && isMetricHandTimed(metric)) {
       adjustedVal += HAND_TIME_PENALTY[metric];
-    } else if (UNVERIFIED_JUMP_PENALTY[metric] && isJumpUnverified(metric)) {
-      adjustedVal += UNVERIFIED_JUMP_PENALTY[metric];
     }
 
     if (offsets[metric]) {

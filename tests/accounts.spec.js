@@ -3258,38 +3258,38 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(unverifiedModal.getByTestId('self-metric-input-throwing')).toHaveCount(0);
     await expect(unverifiedModal.getByTestId('self-metric-input-flag')).toHaveCount(0);
 
-    // 8.0 laser timed anchors -> +0.20s hand-timed adjustment (Max Speed display-only) yields 6.6 (strictly lower than laser 8.0)
+    // 8.0 laser timed anchors -> +0.20s hand-timed adjustment (Max Speed display-only) yields 6.7 (strictly lower than laser 8.0)
     await unverifiedModal.getByTestId('self-metric-input-sprint').fill('5.44');
     await unverifiedModal.getByTestId('self-metric-input-shuttle').fill('4.84');
     await unverifiedModal.getByTestId('self-metric-input-lDrill').fill('7.74');
     await unverifiedModal.getByTestId('self-metric-input-mph').fill('19.2');
-    await expect(unverifiedModal.getByTestId('self-reported-modal-score-preview')).toContainText('6.6');
+    await expect(unverifiedModal.getByTestId('self-reported-modal-score-preview')).toContainText('6.7');
     await unverifiedModal.getByTestId('self-reported-metrics-save-btn').click();
     await expect(unverifiedModal).toBeHidden({ timeout: 10000 });
 
     await expect(unverifiedSection.getByTestId('self-reported-score-card')).toBeVisible();
-    await expect(unverifiedSection.getByTestId('self-reported-score-value')).toHaveText('6.6');
+    await expect(unverifiedSection.getByTestId('self-reported-score-value')).toHaveText('6.7');
     await expect(unverifiedSection.getByTestId('self-reported-hand-timed-note')).toContainText(/Hand-timed/i);
-    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.6');
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.7');
     await expect(page.getByTestId('profile-header-unverified-score-badge')).toContainText(/Unverified/i);
 
-    // Tier Progress & Standing renders hand-timed score (6.6 -> Index 66.0 / Good) with Athlete Submitted badge
+    // Tier Progress & Standing renders hand-timed score (6.7 -> Index 67.0 / Good) with Athlete Submitted badge
     const tierSection = page.getByTestId('tier-progress-section');
     await tierSection.scrollIntoViewIfNeeded();
     await expect(tierSection).toBeVisible();
     await expect(tierSection).toHaveAttribute('data-rating-source', 'self_reported');
     await expect(tierSection.getByTestId('tier-progress-current-tier')).toHaveText('Good');
     await expect(tierSection.getByTestId('tier-progress-source-badge')).toContainText(/Athlete Submitted/i);
-    await expect(tierSection.getByTestId('tier-progress-score-value')).toHaveText('6.6');
-    await expect(tierSection.getByTestId('tier-progress-index-value')).toContainText('Index 66.0 / 100');
+    await expect(tierSection.getByTestId('tier-progress-score-value')).toHaveText('6.7');
+    await expect(tierSection.getByTestId('tier-progress-index-value')).toContainText('Index 67.0 / 100');
 
-    // Share Rating Card thumbnail renders hand-timed score (6.6 / Good) with Athlete Submitted badge and non-blank canvas
+    // Share Rating Card thumbnail renders hand-timed score (6.7 / Good) with Athlete Submitted badge and non-blank canvas
     const ratingCardThumb = page.getByTestId('rating-card-thumbnail');
     await ratingCardThumb.scrollIntoViewIfNeeded();
     await expect(ratingCardThumb).toBeVisible();
     await expect(ratingCardThumb).toHaveAttribute('data-rating-source', 'self_reported');
     await expect(ratingCardThumb.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
-    await expect(ratingCardThumb.getByTestId('thumbnail-rating-score')).toHaveText('6.6');
+    await expect(ratingCardThumb.getByTestId('thumbnail-rating-score')).toHaveText('6.7');
     await expect(ratingCardThumb.getByTestId('thumbnail-rating-tier')).toHaveText('Good');
     const thumbHasPixels = await ratingCardThumb
       .getByTestId('rating-card-thumbnail-canvas')
@@ -3308,10 +3308,10 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     // Reload and confirm computed unverified score persists across Profile, Tier Progress, and Share Rating Card
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByTestId('athlete-tab-profile').click();
-    await expect(page.getByTestId('self-reported-score-value')).toHaveText('6.6', { timeout: 15000 });
-    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.6');
-    await expect(page.getByTestId('tier-progress-score-value')).toHaveText('6.6');
-    await expect(page.getByTestId('thumbnail-rating-score')).toHaveText('6.6');
+    await expect(page.getByTestId('self-reported-score-value')).toHaveText('6.7', { timeout: 15000 });
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('6.7');
+    await expect(page.getByTestId('tier-progress-score-value')).toHaveText('6.7');
+    await expect(page.getByTestId('thumbnail-rating-score')).toHaveText('6.7');
     await expect(page.getByTestId('thumbnail-verification-badge')).toHaveText('Athlete Submitted');
     const unverifiedDoc = await getFirestoreDoc('players', 'player-disposable');
     expect(unverifiedDoc.data?.isVerified).toBe(false);

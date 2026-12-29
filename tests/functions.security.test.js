@@ -1578,6 +1578,41 @@ describe('Clinic Access Code Linking & Admin Merge Callables -- Security & Scori
       }
     }
 
+    // Strict client/server parity with jumps included and unverified flags set (zero jump penalty; +0.20s timed runs only)
+    const unverifiedJumpOpts = {
+      metrics: { forty: 5.44, shuttle: 4.84, threeCone: 7.74, vertical: 22.0, broad: 85.0 },
+      position: 'WR',
+      grade: 10,
+      timingMethod: 'hand',
+      isHandTimed: true,
+      isUnverified: true,
+      speedVerifications: {
+        sprint: 'stopwatch',
+        shuttle: 'stopwatch',
+        lDrill: 'stopwatch',
+        vertical: 'unverified',
+        broad: 'unverified',
+      },
+    };
+    const clientUnverifiedJumps = calculateClientDNAScore(unverifiedJumpOpts);
+    const serverUnverifiedJumps = calculateServerDNAScore(unverifiedJumpOpts);
+    expect(serverUnverifiedJumps).toEqual(clientUnverifiedJumps);
+    expect(serverUnverifiedJumps.subScores.vertical).toBe(8.0);
+    expect(serverUnverifiedJumps.subScores.broad).toBe(8.0);
+    expect(serverUnverifiedJumps.score).toBe(7.1);
+
+    const jumpsOnlyVerifiedClient = calculateClientDNAScore({ vertical: 22.0, broad: 85.0 }, 'ATH', 'laser', 10);
+    const jumpsOnlyUnverifiedServer = calculateServerDNAScore({
+      metrics: { vertical: 22.0, broad: 85.0 },
+      position: 'ATH',
+      grade: 10,
+      timingMethod: 'unverified',
+      isUnverified: true,
+      speedVerifications: { vertical: 'unverified', broad: 'unverified' },
+    });
+    expect(jumpsOnlyUnverifiedServer.score).toBe(jumpsOnlyVerifiedClient.score);
+    expect(jumpsOnlyUnverifiedServer.subScores).toEqual(jumpsOnlyVerifiedClient.subScores);
+
     // Max Speed (10m fly) remains strictly display-only on server
     const base = { shuttle: 4.97, threeCone: 7.92, forty: 5.62, flagPull: 69, catching: 87 };
     const slow = calculateServerDNAScore({ ...base, mph: 12.0, fly10m: 1.9 }, 'WR', 'laser', 10);

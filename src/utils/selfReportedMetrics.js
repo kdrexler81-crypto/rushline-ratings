@@ -392,9 +392,9 @@ export function mapSelfReportedToScoringMetrics(rawMetrics = {}) {
 
 /**
  * Calculate an unverified RushLine Score preview from athlete-submitted metrics
- * using v2.2 `calculateDNAScore` with unverified adjustment penalties explicitly applied
- * (+0.20s each on 40-yd, 5-10-5 shuttle, and L-drill / 3-cone; -1.5 in on Vertical Jump;
- * -3.0 in on Broad Jump).
+ * using v2.2 `calculateDNAScore` with hand-timed adjustment penalties explicitly applied
+ * to timed runs only (+0.20s each on 40-yd, 5-10-5 shuttle, and L-drill / 3-cone;
+ * Vertical Jump and Standing Broad Jump carry zero unverified penalty).
  *
  * Never overrides or computes a replacement score for a RushLine Verified athlete
  * (`isVerified: true` or verified clinic history).
@@ -468,8 +468,6 @@ export function calculateSelfReportedDNAScore(playerOrOptions = {}) {
       sprint: 'stopwatch',
       shuttle: 'stopwatch',
       lDrill: 'stopwatch',
-      vertical: 'unverified',
-      broad: 'unverified',
     },
   });
 

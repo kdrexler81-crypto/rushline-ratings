@@ -14,15 +14,13 @@ export const RECALC_SKIP_REASONS = Object.freeze([
   'error',
 ]);
 
-// Explicitly forces v2.2 unverified penalties (+0.20s across 40yd/5-10-5/L-drill,
-// -1.5 in Vertical Jump, -3.0 in Broad Jump), overriding any stale `speedVerifications`
-// (e.g. default `sprint: 'laser'`) stored on an unverified athlete document.
+// Explicitly forces v2.2 hand-time penalties on timed runs only (+0.20s across
+// 40yd/5-10-5/L-drill; Vertical Jump and Broad Jump carry 0 penalty), overriding any
+// stale `speedVerifications` (e.g. default `sprint: 'laser'`) stored on an unverified doc.
 const FORCED_UNVERIFIED_SPEED_VERIFICATIONS = Object.freeze({
   sprint: 'stopwatch',
   shuttle: 'stopwatch',
   lDrill: 'stopwatch',
-  vertical: 'unverified',
-  broad: 'unverified',
 });
 
 const parsePositiveScore = (raw) => {
@@ -189,8 +187,8 @@ function recalculateCombineHistoryEntries(player) {
  * - Unverified athletes (`isVerified === false`) with scoreable numbers in
  *   `selfReportedMetrics`, `metrics`, or `combineHistory`, OR any athlete with no
  *   scoreable verified combine metrics who has scoreable `selfReportedMetrics`:
- *   recalculates strictly via the v2.2 unverified penalty path (+0.20s runs, -1.5 in
- *   Vertical, -3.0 in Broad) and writes ONLY isolated preview fields
+ *   recalculates strictly via the v2.2 hand-timed penalty path (+0.20s timed runs only;
+ *   0 penalty on Vertical & Broad Jump) and writes ONLY isolated preview fields
  *   (`unverifiedPreviewScore`, `unverifiedPreviewTier`, `unverifiedPreviewVersion`,
  *   `divisionScale`), never touching official `dnaScore` or flipping `isVerified`.
  * - Zero-metric or display-only (`mph` / `tenYd` / `twentyYd` only) athletes: skipped
@@ -294,7 +292,7 @@ export function evaluatePlayerRecalculation(player, { cleanupPatch = {} } = {}) 
   //  - Any athlete with no scoreable verified combine metrics (`!hasValidVerifiedScore`)
   //    who has scoreable metrics in `selfReportedMetrics` (including legacy docs that had
   //    `isVerified: true` + stale `dnaScore` or display-only `metrics.mph`).
-  // Always enforces v2.2 unverified penalties (+0.20s runs, -1.5 in Vertical, -3.0 in Broad),
+  // Always enforces v2.2 hand-timed penalties (+0.20s timed runs only; 0 jump penalty),
   // never modifies official `dnaScore`, and never flips `isVerified` to `true`.
   const unverifiedRecords = [];
   if (player.selfReportedMetrics && typeof player.selfReportedMetrics === 'object') {

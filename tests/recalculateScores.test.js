@@ -21,7 +21,7 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
 
   it('routes unverified athletes with metrics in metrics, combineHistory, or selfReportedMetrics through v2.2 unverified penalties without flipping isVerified or overwriting dnaScore', () => {
     // 1. Explicitly unverified (`isVerified: false`) with metrics in `metrics` AND stale `speedVerifications: { sprint: 'laser' }`
-    //    Raw marks offset by exact v2.2 unverified penalties (-0.20s runs, +1.5 in vertical, +3.0 in broad) -> exact 8.0
+    //    Timed runs offset by -0.20s -> exact 8.0 after +0.20s hand-time penalty; jumps carry 0 penalty (23.5" -> 8.75, 88" -> 8.86) -> 8.2
     const unverifiedMetricsDoc = {
       id: 'unver-metrics-1',
       name: 'Unverified Metrics Athlete',
@@ -34,8 +34,8 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
         sprint: '5.24s',    // +0.20 -> 5.44 (8.0)
         shuttle: '4.64s',   // +0.20 -> 4.84 (8.0)
         lDrill: '7.54s',    // +0.20 -> 7.74 (8.0)
-        vertical: '23.5"',  // -1.5  -> 22.0 (8.0)
-        broad: '88"',       // -3.0  -> 85.0 (8.0)
+        vertical: '23.5"',  // 0 penalty -> 23.5 (8.75)
+        broad: '88"',       // 0 penalty -> 88.0 (8.86)
         mph: '19.5 mph',    // display-only
       },
       selfReportedMetrics: {},
@@ -45,22 +45,23 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
     });
     expect(resMetrics.category).toBe('self_reported');
     expect(resMetrics.action).toBe('update');
-    expect(resMetrics.nextScore).toBe(8.0);
+    expect(resMetrics.nextScore).toBe(8.2);
     expect(resMetrics.patch).toEqual({
       guardianEmail: '__DELETE_FIELD__',
-      unverifiedPreviewScore: 8.0,
-      unverifiedPreviewTier: getTierLabel(8.0, 10),
+      unverifiedPreviewScore: 8.2,
+      unverifiedPreviewTier: getTierLabel(8.2, 10),
       unverifiedPreviewVersion: '2.2',
       divisionScale: 'HS',
     });
     expect('dnaScore' in resMetrics.patch).toBe(false);
     expect('isVerified' in resMetrics.patch).toBe(false);
 
-    // Confirm same raw marks WITHOUT penalty offset score strictly lower (confirming forced unverified penalties override laser speedVerifications)
+    // Confirm raw 8.0 laser marks on unverified athlete score 7.1 (< 8.0 due to +0.20s timed run penalties, while jumps stay at 8.0)
     const raw8LaserMarksUnverified = evaluatePlayerRecalculation({
       ...unverifiedMetricsDoc,
       metrics: { sprint: '5.44s', shuttle: '4.84s', lDrill: '7.74s', vertical: '22"', broad: '85"' },
     });
+    expect(raw8LaserMarksUnverified.nextScore).toBe(7.1);
     expect(raw8LaserMarksUnverified.nextScore).toBeLessThan(8.0);
 
     // 2. Explicitly unverified (`isVerified: false`) with metrics ONLY in `combineHistory` (respecting 10/17/26 L-Drill exclusion)
@@ -74,13 +75,13 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
       selfReportedMetrics: {},
       combineHistory: [
         { date: '2026-10-17', metrics: { lDrill: '7.00s', sprint: '5.24s' } }, // 10/17 lDrill excluded; sprint +0.20 -> 5.44 (8.0)
-        { date: '2026-11-01', metrics: { vertical: '23.5"', broad: `7'4"` } }, // vertical -1.5 -> 22.0 (8.0); broad 88 - 3 -> 85.0 (8.0)
+        { date: '2026-11-01', metrics: { vertical: '23.5"', broad: `7'4"` } }, // 0 jump penalty: vertical 8.75, broad 8.86 -> 8.4
       ],
     };
     const resHistory = evaluatePlayerRecalculation(unverifiedHistoryDoc);
     expect(resHistory.category).toBe('self_reported');
     expect(resHistory.action).toBe('update');
-    expect(resHistory.nextScore).toBe(8.0);
+    expect(resHistory.nextScore).toBe(8.4);
     expect('dnaScore' in resHistory.patch).toBe(false);
     expect('isVerified' in resHistory.patch).toBe(false);
 
@@ -99,15 +100,15 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
         sprint: 5.24,    // +0.20 -> 5.44 (8.0)
         shuttle: 4.64,   // +0.20 -> 4.84 (8.0)
         lDrill: 7.54,    // +0.20 -> 7.74 (8.0)
-        vertical: 23.5,  // -1.5  -> 22.0 (8.0)
-        broad: 88,       // -3.0  -> 85.0 (8.0)
+        vertical: 23.5,  // 0 penalty -> 8.75
+        broad: 88,       // 0 penalty -> 8.86
       },
     };
     const resLegacyFlag = evaluatePlayerRecalculation(legacyVerifiedFlagSelfReported);
     expect(resLegacyFlag.category).toBe('self_reported');
     expect(resLegacyFlag.action).toBe('update');
-    expect(resLegacyFlag.nextScore).toBe(8.0);
-    expect(resLegacyFlag.patch.unverifiedPreviewScore).toBe(8.0);
+    expect(resLegacyFlag.nextScore).toBe(8.2);
+    expect(resLegacyFlag.patch.unverifiedPreviewScore).toBe(8.2);
     expect(resLegacyFlag.patch.unverifiedPreviewVersion).toBe('2.2');
     expect('dnaScore' in resLegacyFlag.patch).toBe(false);
     expect('isVerified' in resLegacyFlag.patch).toBe(false);
@@ -257,7 +258,7 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
       }
     }
 
-    // 5. 4 self-reported athletes ALREADY up to date on v2.2 (unchanged)
+    // 5. 4 self-reported athletes ALREADY up to date on v2.2 (unchanged; 0 jump penalty: vertical 23.5 / broad 88 -> 8.8)
     for (let i = 0; i < 4; i += 1) {
       cohort.push({
         id: `self-unchanged-${i}`,
@@ -266,8 +267,8 @@ describe('RushLine / DNA Score v2.2 — Admin Batch Recalculation (Full Collecti
         grade: 10,
         isVerified: false,
         metrics: {},
-        unverifiedPreviewScore: 8.0,
-        unverifiedPreviewTier: getTierLabel(8.0, 10),
+        unverifiedPreviewScore: 8.8,
+        unverifiedPreviewTier: getTierLabel(8.8, 10),
         unverifiedPreviewVersion: '2.2',
         divisionScale: 'HS',
         selfReportedMetrics: { vertical: 23.5, broad: 88 },

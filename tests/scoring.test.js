@@ -197,18 +197,18 @@ describe('RushLine / DNA Score v2.2 — Jump Anchor Scales & Unverified Penaltie
     }
   });
 
-  it('applies +0.20s to unverified timed runs AND -1.5 in to unverified Vertical and -3.0 in to unverified Broad Jump', () => {
+  it('applies +0.20s to unverified timed runs ONLY while Vertical and Broad Jump carry zero unverified penalty', () => {
     expect(HAND_TIME_PENALTY).toEqual({ forty: 0.2, shuttle: 0.2, threeCone: 0.2 });
-    expect(UNVERIFIED_JUMP_PENALTY).toEqual({ vertical: -1.5, broad: -3.0 });
+    expect(UNVERIFIED_JUMP_PENALTY).toEqual({ vertical: 0, broad: 0 });
 
-    // Raw unverified values offset by exact penalties (-0.20s runs, +1.5 in vertical, +3.0 in broad) -> exact 8.0 subScores
+    // Timed runs still take +0.20s (-0.20s faster raw runs -> 8.0), while unverified jumps at exact 8.0 anchors score 8.0 with zero penalty
     const offsetAligned = calculateDNAScore(
       {
         forty: 5.24,      // +0.20 -> 5.44 (8.0)
         shuttle: 4.64,    // +0.20 -> 4.84 (8.0)
         threeCone: 7.54,  // +0.20 -> 7.74 (8.0)
-        vertical: 23.5,   // -1.5  -> 22.0 (8.0)
-        broad: 88.0,      // -3.0  -> 85.0 (8.0)
+        vertical: 22.0,   // 0 penalty -> 22.0 (8.0)
+        broad: 85.0,      // 0 penalty -> 85.0 (8.0)
         flagPull: 76,
         catching: 91,
       },
@@ -223,14 +223,47 @@ describe('RushLine / DNA Score v2.2 — Jump Anchor Scales & Unverified Penaltie
     expect(offsetAligned.subScores.broad).toBe(8.0);
     expect(offsetAligned.score).toBe(8.0);
 
-    // Identical raw jumps score strictly lower when unverified than when verified
+    // Unverified profile with Vertical + Broad scores identically to verified profile with the same jump values
     const verifiedJump = calculateDNAScore({ vertical: 22.0, broad: 85.0 }, 'WR', 'laser', 10);
     const unverifiedJump = calculateDNAScore({ vertical: 22.0, broad: 85.0 }, 'WR', 'hand', 10);
+    const explicitlyUnverifiedJump = calculateDNAScore({
+      metrics: { vertical: 22.0, broad: 85.0 },
+      position: 'WR',
+      grade: 10,
+      timingMethod: 'hand',
+      isHandTimed: true,
+      isUnverified: true,
+      speedVerifications: { vertical: 'unverified', broad: 'unverified' },
+    });
     expect(verifiedJump.subScores.vertical).toBe(8.0);
     expect(verifiedJump.subScores.broad).toBe(8.0);
-    expect(unverifiedJump.subScores.vertical).toBe(7.25); // 20.5 in
-    expect(unverifiedJump.subScores.broad).toBe(7.0);     // 82.0 in
-    expect(unverifiedJump.score).toBeLessThan(verifiedJump.score);
+    expect(unverifiedJump.subScores.vertical).toBe(8.0);
+    expect(unverifiedJump.subScores.broad).toBe(8.0);
+    expect(unverifiedJump.score).toBe(verifiedJump.score);
+    expect(explicitlyUnverifiedJump.score).toBe(verifiedJump.score);
+    expect(explicitlyUnverifiedJump.subScores).toEqual(verifiedJump.subScores);
+
+    // When timed runs are present alongside jumps, ONLY timed runs take +0.20s penalties (jumps remain unchanged)
+    const verifiedRunsAndJumps = calculateDNAScore(
+      { forty: 5.44, shuttle: 4.84, threeCone: 7.74, vertical: 22.0, broad: 85.0 },
+      'WR',
+      'laser',
+      10
+    );
+    const unverifiedRunsAndJumps = calculateDNAScore(
+      { forty: 5.44, shuttle: 4.84, threeCone: 7.74, vertical: 22.0, broad: 85.0 },
+      'WR',
+      'hand',
+      10
+    );
+    expect(verifiedRunsAndJumps.score).toBe(8.0);
+    expect(unverifiedRunsAndJumps.subScores.forty).toBe(6.88);
+    expect(unverifiedRunsAndJumps.subScores.shuttle).toBe(6.42);
+    expect(unverifiedRunsAndJumps.subScores.threeCone).toBe(6.88);
+    expect(unverifiedRunsAndJumps.subScores.vertical).toBe(8.0);
+    expect(unverifiedRunsAndJumps.subScores.broad).toBe(8.0);
+    expect(unverifiedRunsAndJumps.score).toBe(7.1);
+    expect(unverifiedRunsAndJumps.score).toBeLessThan(verifiedRunsAndJumps.score);
   });
 });
 
@@ -540,7 +573,7 @@ describe('RushLine / DNA Score v2.2 — Missing-Station Re-Normalization & Safeg
 });
 
 describe('RushLine / DNA Score v2.2 — Athlete-Submitted (Unverified Penalized) Scoring', () => {
-  it('applies unverified penalties to timed runs (+0.20s) and jumps (-1.5 in vertical, -3.0 in broad) for athlete-submitted metrics', () => {
+  it('applies +0.20s hand-time penalties to timed runs only (zero jump penalty) for athlete-submitted metrics', () => {
     const rawMetrics = {
       sprint: 5.44,
       shuttle: 4.84,
@@ -576,8 +609,9 @@ describe('RushLine / DNA Score v2.2 — Athlete-Submitted (Unverified Penalized)
     expect(athleteSubmitted.isUnverifiedPreview).toBe(true);
     expect(athleteSubmitted.isHandTimedAdjusted).toBe(true);
     expect(athleteSubmitted.timingMethod).toBe('hand');
-    expect(athleteSubmitted.subScores.vertical).toBe(7.25); // 22.0 - 1.5 = 20.5 in
-    expect(athleteSubmitted.subScores.broad).toBe(7.0);     // 85.0 - 3.0 = 82.0 in
+    expect(athleteSubmitted.subScores.vertical).toBe(8.0); // 0 unverified jump penalty
+    expect(athleteSubmitted.subScores.broad).toBe(8.0);    // 0 unverified jump penalty
+    expect(athleteSubmitted.score).toBe(7.2);
     expect(athleteSubmitted.score).toBeLessThan(laserVerified.score);
     expect(athleteSubmitted.score).toBe(unverifiedExpected.score);
   });
@@ -628,18 +662,20 @@ describe('RushLine / DNA Score v2.2 — Athlete-Submitted (Unverified Penalized)
     expect(partial.weightCoverage).toBe(0.42);
     expect(partial.score).toBe(7.0);
 
-    // Jump-only self-reported metrics now score cleanly under v2.2 with unverified jump penalties applied
+    // Jump-only self-reported metrics score identically to verified jumps (zero jump penalty)
     const jumpsOnly = calculateSelfReportedDNAScore({
       isVerified: false,
       primaryPos: 'ATH',
       grade: 10,
       selfReportedMetrics: { sprint: null, shuttle: null, mph: 18.5, broad: 88, vertical: 23.5 },
     });
+    const verifiedJumpsOnly = calculateDNAScore({ broad: 88, vertical: 23.5 }, 'ATH', 'laser', 10);
     expect(jumpsOnly.isUnverifiedPreview).toBe(true);
-    expect(jumpsOnly.subScores.vertical).toBe(8.0); // 23.5 - 1.5 = 22.0
-    expect(jumpsOnly.subScores.broad).toBe(8.0);    // 88.0 - 3.0 = 85.0
-    expect(jumpsOnly.weightCoverage).toBe(0.25);    // 0.12 + 0.13
-    expect(jumpsOnly.score).toBe(8.0);
+    expect(jumpsOnly.subScores.vertical).toBe(8.75); // 23.5 in, 0 penalty
+    expect(jumpsOnly.subScores.broad).toBe(8.86);    // 88.0 in, 0 penalty
+    expect(jumpsOnly.weightCoverage).toBe(0.25);     // 0.12 + 0.13
+    expect(jumpsOnly.score).toBe(8.8);
+    expect(jumpsOnly.score).toBe(verifiedJumpsOnly.score);
 
     // Only strictly non-weighted fields (mph, tenYd, twentyYd) or all-null -> safe 0 / null, never NaN
     for (const emptyCase of [
