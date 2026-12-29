@@ -37,9 +37,15 @@ const {
 } = require('../functions/clinicVerificationHelpers.js');
 const {
   CLINIC_DISPATCH_MAX_ROWS,
+  CLINIC_DISPATCH_CONCURRENCY,
+  RESEND_RATE_LIMIT_DELAY_MS,
+  RESEND_MAX_429_ATTEMPTS,
+  RESEND_RETRY_BASE_DELAY_MS,
+  buildDispatchTrackingDocId,
   redactSensitiveText,
   validateDispatchRow,
   buildClinicAccessCodeEmailPayload,
+  sendClinicAccessCodeViaResend,
   dispatchClinicAccessCodesBatch,
   executeDispatchClinicAccessCodesRequest,
 } = require('../functions/clinicDispatchHelpers.js');
@@ -2443,9 +2449,15 @@ describe('Admin Clinic Access Code Dispatch (dispatchClinicAccessCodes) -- Secur
       fetchFn: fetchMock,
     });
 
+    expect(res.summary).toEqual({
+      sent: 3,
+      skipped: 0,
+      failed: 0,
+    });
     expect(res.totals).toEqual({
       totalRows: 3,
       sentCount: 3,
+      skippedCount: 0,
       failedCount: 0,
       parentSentCount: 3,
       athleteSentCount: 0,
@@ -2528,5 +2540,553 @@ describe('Admin Clinic Access Code Dispatch (dispatchClinicAccessCodes) -- Secur
     expect(
       redactSensitiveText(`Failed sending ${secretCode} to ${minorEmail}`)
     ).toBe('Failed sending [REDACTED_CODE] to [REDACTED_EMAIL]');
+  });
+
+  it('supports optional Parent Email across prepareClinicImportBatch and dispatchClinicAccessCodesBatch (athlete-only, parent-only, missing both, mixed-case/whitespace)', async () => {
+    const now = 1770000000000;
+
+    // 1. prepareClinicImportBatch: generates unique codes for athlete-only & parent-only rows, normalizes mixed-case/whitespace, rejects missing both
+    const importPlan = prepareClinicImportBatch({
+      rows: [
+        {
+          athlete_name: 'Athlete Only Kid',
+          guardian_email: '   ',
+          athlete_email: '  Athlete.Only@Example.COM  ',
+          primary_pos: 'WR',
+          grad_year: '2028',
+          forty: '5.44s',
+        },
+        {
+          athlete_name: 'Parent Only Kid',
+          guardian_email: '  Parent.Only@Example.COM  ',
+          athlete_email: '',
+          primary_pos: 'QB',
+          grad_year: '2029',
+          forty: '5.20s',
+        },
+        {
+          athlete_name: 'Missing Both Kid',
+          guardian_email: '   ',
+          athlete_email: '   ',
+          primary_pos: 'ATH',
+        },
+        {
+          athlete_name: 'Bad Parent Email Kid',
+          guardian_email: 'not-an-email',
+          athlete_email: 'valid.athlete@example.com',
+          primary_pos: 'WR',
+        },
+      ],
+      clinicCohortId: 'spring-2027-combine',
+      pepper: 'test-pepper-secret',
+      actorUid: 'uid-admin-1',
+      now,
+    });
+
+    expect(importPlan.codeWrites).toHaveLength(2);
+    expect(importPlan.skippedRows).toHaveLength(2);
+    expect(importPlan.skippedRows[0]).toMatchObject({
+      rowNumber: 3,
+      reason: 'Missing both athlete_email and guardian_email.',
+    });
+    expect(importPlan.skippedRows[1]).toMatchObject({
+      rowNumber: 4,
+      reason: 'Invalid guardian_email.',
+    });
+
+    // Non-empty invalid parentEmail is also rejected by validateDispatchRow even when athleteEmail is valid
+    expect(
+      validateDispatchRow({
+        athleteName: 'Bad Parent Email Kid',
+        parentEmail: 'not-an-email',
+        athleteEmail: 'valid.athlete@example.com',
+        accessCode: 'RL-AAAA-2222',
+      })
+    ).toMatchObject({
+      valid: false,
+      error: 'Invalid parent email format.',
+    });
+
+    // Athlete-only row gets unique code + expectedGuardianEmailHash: null + parentLinkPending: true
+    const athleteOnlyCode = importPlan.mailerliteRows[0].clinic_access_code;
+    const parentOnlyCode = importPlan.mailerliteRows[1].clinic_access_code;
+    expect(athleteOnlyCode).toMatch(/^RL-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(parentOnlyCode).toMatch(/^RL-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(athleteOnlyCode).not.toBe(parentOnlyCode);
+
+    expect(importPlan.codeWrites[0].docData.expectedGuardianEmailHash).toBeNull();
+    expect(importPlan.codeWrites[0].docData.expectedAthleteEmailHash).toBe(
+      sha256Hex('athlete.only@example.com')
+    );
+    expect(importPlan.codeWrites[0].docData.parentLinkPending).toBe(true);
+    expect(importPlan.mailerliteRows[0].email).toBe('athlete.only@example.com');
+    expect(importPlan.mailerliteRows[0].parent_email).toBe('');
+    expect(importPlan.mailerliteRows[0].athlete_email).toBe('athlete.only@example.com');
+
+    expect(importPlan.codeWrites[1].docData.expectedGuardianEmailHash).toBe(
+      sha256Hex('parent.only@example.com')
+    );
+    expect(importPlan.codeWrites[1].docData.parentLinkPending).toBe(false);
+    expect(importPlan.mailerliteRows[1].email).toBe('parent.only@example.com');
+
+    // 2. dispatchClinicAccessCodesBatch: sends Resend & syncs MailerLite to athleteEmail only when parentEmail is blank (even if sendToAthletes: false), sends parentEmail only when athleteEmail is blank, rejects missing both
+    const resendRecipients = [];
+    const mailerLiteEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (String(url).includes('api.resend.com')) {
+        resendRecipients.push(...body.to);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_ok' }) };
+      }
+      if (String(url).includes('connect.mailerlite.com')) {
+        mailerLiteEmails.push(body.email);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ data: { status: 'active' } }) };
+      }
+      return { ok: false, status: 500, text: async () => '' };
+    });
+
+    const dispatchRes = await dispatchClinicAccessCodesBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          athleteName: 'Athlete Only Kid',
+          parentEmail: '   ',
+          athleteEmail: '  Athlete.Only@Example.COM  ',
+          accessCode: athleteOnlyCode,
+          clinicDate: '2027-04-10',
+        },
+        {
+          rowIndex: 1,
+          athleteName: 'Parent Only Kid',
+          parentEmail: '  Parent.Only@Example.COM  ',
+          athleteEmail: '',
+          accessCode: parentOnlyCode,
+          clinicDate: '2027-04-10',
+        },
+        {
+          rowIndex: 2,
+          athleteName: 'Missing Both Kid',
+          parentEmail: '',
+          athleteEmail: '   ',
+          accessCode: 'RL-AAAA-2222',
+          clinicDate: '2027-04-10',
+        },
+      ],
+      sendToAthletes: false,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-clinic-1',
+      fetchFn: mockFetch,
+    });
+
+    expect(dispatchRes.results[0]).toMatchObject({
+      rowIndex: 0,
+      parentSent: false,
+      athleteSent: true,
+      skipped: false,
+      mailerLiteSynced: true,
+      error: null,
+    });
+    expect(dispatchRes.results[1]).toMatchObject({
+      rowIndex: 1,
+      parentSent: true,
+      athleteSent: false,
+      skipped: false,
+      mailerLiteSynced: true,
+      error: null,
+    });
+    expect(dispatchRes.results[2]).toMatchObject({
+      rowIndex: 2,
+      parentSent: false,
+      athleteSent: false,
+      skipped: false,
+      mailerLiteSynced: false,
+      error: 'Missing both parent email and athlete email.',
+    });
+    expect(dispatchRes.summary).toEqual({
+      sent: 2,
+      skipped: 0,
+      failed: 1,
+    });
+    expect(dispatchRes.totals).toEqual({
+      totalRows: 3,
+      sentCount: 2,
+      skippedCount: 0,
+      failedCount: 1,
+      parentSentCount: 1,
+      athleteSentCount: 1,
+      mailerLiteSyncedCount: 2,
+    });
+    expect(resendRecipients.sort()).toEqual([
+      'athlete.only@example.com',
+      'parent.only@example.com',
+    ]);
+    expect(mailerLiteEmails.sort()).toEqual([
+      'athlete.only@example.com',
+      'parent.only@example.com',
+    ]);
+
+    // 3. Non-blocking MailerLite failure on athlete-only row must NOT throw or fail Resend delivery
+    const mlFailFetch = vi.fn().mockImplementation(async (url) => {
+      if (String(url).includes('api.resend.com')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_ok' }) };
+      }
+      throw new Error('MailerLite timeout');
+    });
+
+    const mlFailRes = await dispatchClinicAccessCodesBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          athleteName: 'Athlete Only ML Fail',
+          parentEmail: '',
+          athleteEmail: '  Athlete.MlFail@Example.COM  ',
+          accessCode: athleteOnlyCode,
+        },
+      ],
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-clinic-1',
+      fetchFn: mlFailFetch,
+    });
+
+    expect(mlFailRes.results[0]).toMatchObject({
+      rowIndex: 0,
+      parentSent: false,
+      athleteSent: true,
+      skipped: false,
+      mailerLiteSynced: false,
+      error: null,
+    });
+    expect(mlFailRes.summary).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(mlFailRes.totals.sentCount).toBe(1);
+    expect(mlFailRes.totals.failedCount).toBe(0);
+  });
+
+  it('sends Resend emails strictly sequentially with ~600ms pacing (< 2 req/s) and retries HTTP 429 with exponential backoff up to 3 attempts', async () => {
+    expect(CLINIC_DISPATCH_CONCURRENCY).toBe(1);
+    expect(RESEND_RATE_LIMIT_DELAY_MS).toBe(600);
+    expect(RESEND_MAX_429_ATTEMPTS).toBe(3);
+    expect(RESEND_RETRY_BASE_DELAY_MS).toBe(1000);
+
+    // 1. Sequential pacing check: zero concurrent Resend calls and 600ms delay between consecutive sends
+    let inFlightResend = 0;
+    let maxInFlightResend = 0;
+    const pacingSleeps = [];
+    const sendOrder = [];
+
+    const sequentialFetch = vi.fn().mockImplementation(async (url, opts) => {
+      if (String(url).includes('api.resend.com')) {
+        inFlightResend += 1;
+        maxInFlightResend = Math.max(maxInFlightResend, inFlightResend);
+        const body = JSON.parse(opts.body);
+        sendOrder.push(body.to[0]);
+        await Promise.resolve();
+        inFlightResend -= 1;
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_ok' }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ data: { status: 'active' } }) };
+    });
+
+    const seqRes = await dispatchClinicAccessCodesBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          athleteName: 'Seq One',
+          parentEmail: 'p1@example.com',
+          athleteEmail: 'a1@example.com',
+          accessCode: 'RL-AAAA-2222',
+        },
+        {
+          rowIndex: 1,
+          athleteName: 'Seq Two',
+          parentEmail: 'p2@example.com',
+          accessCode: 'RL-BBBB-3333',
+        },
+      ],
+      sendToAthletes: true,
+      resendApiKey: 're_test_key',
+      fetchFn: sequentialFetch,
+      sleepFn: async (ms) => {
+        pacingSleeps.push(ms);
+      },
+    });
+
+    expect(maxInFlightResend).toBe(1);
+    expect(sendOrder).toEqual(['p1@example.com', 'a1@example.com', 'p2@example.com']);
+    expect(pacingSleeps).toEqual([600, 600]);
+    expect(seqRes.summary).toEqual({ sent: 2, skipped: 0, failed: 0 });
+
+    // 2. Exponential backoff on HTTP 429: succeeds on 3rd attempt with [1000, 2000] delays
+    const backoffSleeps = [];
+    let attemptCount = 0;
+    const retry429SuccessFetch = vi.fn().mockImplementation(async () => {
+      attemptCount += 1;
+      if (attemptCount < 3) {
+        return { ok: false, status: 429, headers: { get: () => null }, text: async () => 'rate limited' };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_retry_ok' }) };
+    });
+
+    const payload = buildClinicAccessCodeEmailPayload({
+      to: 'retry@example.com',
+      athleteName: 'Retry Athlete',
+      accessCode: 'RL-CCCC-4444',
+    });
+
+    const retryOk = await sendClinicAccessCodeViaResend({
+      payload,
+      resendApiKey: 're_test_key',
+      fetchFn: retry429SuccessFetch,
+      sleepFn: async (ms) => {
+        backoffSleeps.push(ms);
+      },
+    });
+    expect(retryOk).toEqual({ ok: true, status: 200, attempts: 3, error: null });
+    expect(backoffSleeps).toEqual([1000, 2000]);
+
+    // 3. Exhausts 3 attempts on persistent HTTP 429 and returns clean error
+    const exhaustedSleeps = [];
+    const always429Fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: () => null },
+      text: async () => 'rate limited',
+    });
+    const retryFail = await sendClinicAccessCodeViaResend({
+      payload,
+      resendApiKey: 're_test_key',
+      fetchFn: always429Fetch,
+      sleepFn: async (ms) => {
+        exhaustedSleeps.push(ms);
+      },
+    });
+    expect(retryFail).toEqual({
+      ok: false,
+      status: 429,
+      attempts: 3,
+      error: 'Email delivery failed (provider HTTP 429).',
+    });
+    expect(always429Fetch).toHaveBeenCalledTimes(3);
+    expect(exhaustedSleeps).toEqual([1000, 2000]);
+
+    // 4. Non-429 HTTP errors (e.g. 422) fail immediately with zero retries
+    const non429Sleeps = [];
+    const err422Fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      headers: { get: () => null },
+      text: async () => 'bad recipient',
+    });
+    const fail422 = await sendClinicAccessCodeViaResend({
+      payload,
+      resendApiKey: 're_test_key',
+      fetchFn: err422Fetch,
+      sleepFn: async (ms) => {
+        non429Sleeps.push(ms);
+      },
+    });
+    expect(fail422).toEqual({
+      ok: false,
+      status: 422,
+      attempts: 1,
+      error: 'Email delivery failed (provider HTTP 422).',
+    });
+    expect(err422Fetch).toHaveBeenCalledTimes(1);
+    expect(non429Sleeps).toEqual([]);
+  });
+
+  it('tracks accessCodeSentAt and sentEmails in Firestore so re-running a CSV skips already-delivered addresses and returns { sent, skipped, failed } summary', async () => {
+    const store = new Map();
+    const auditWrites = [];
+
+    const mockDb = {
+      doc: (docPath) => ({
+        get: async () => {
+          if (docPath.includes('/admins/')) {
+            return { exists: true, data: () => ({ role: 'admin' }) };
+          }
+          const val = store.get(docPath);
+          return { exists: val !== undefined, data: () => val };
+        },
+        set: async (data, opts) => {
+          const prev = opts?.merge ? store.get(docPath) || {} : {};
+          store.set(docPath, { ...prev, ...data });
+        },
+      }),
+      collection: () => ({
+        add: async (entry) => {
+          auditWrites.push(entry);
+          return { id: `audit-${auditWrites.length}` };
+        },
+      }),
+    };
+
+    const cohortRows = [
+      {
+        rowIndex: 0,
+        playerId: 'player-alpha',
+        athleteName: 'Alpha Athlete',
+        parentEmail: 'parent.alpha@example.com',
+        accessCode: 'RL-AAAA-2222',
+        clinicDate: '2027-04-10',
+      },
+      {
+        rowIndex: 1,
+        playerId: 'player-beta',
+        athleteName: 'Beta Athlete',
+        parentEmail: 'parent.beta@example.com',
+        accessCode: 'RL-BBBB-3333',
+        clinicDate: '2027-04-10',
+      },
+      {
+        rowIndex: 2,
+        playerId: 'player-sibling',
+        athleteName: 'Alpha Sibling',
+        parentEmail: 'parent.alpha@example.com', // Same parent email as Row 0, distinct athlete!
+        accessCode: 'RL-CCCC-4444',
+        clinicDate: '2027-04-10',
+      },
+      {
+        rowIndex: 3,
+        playerId: 'player-athlete-only',
+        athleteName: 'Solo Athlete',
+        parentEmail: '',
+        athleteEmail: '  Solo.Athlete@Example.COM  ',
+        accessCode: 'RL-DDDD-5555',
+        clinicDate: '2027-04-10',
+      },
+    ];
+
+    // Run 1: Row 0, Row 2, and Row 3 (athlete-only) succeed; Row 1 fails with HTTP 422
+    const run1Sent = [];
+    const run1MailerLite = [];
+    const run1Fetch = vi.fn().mockImplementation(async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (String(url).includes('api.resend.com')) {
+        if (body.to[0] === 'parent.beta@example.com') {
+          return { ok: false, status: 422, headers: { get: () => null }, text: async () => 'fail' };
+        }
+        run1Sent.push({ to: body.to[0], subject: body.subject });
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_ok' }) };
+      }
+      if (String(url).includes('connect.mailerlite.com')) {
+        run1MailerLite.push(body.email);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ data: { status: 'active' } }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ data: { status: 'active' } }) };
+    });
+
+    const run1 = await executeDispatchClinicAccessCodesRequest({
+      request: {
+        auth: { uid: 'uid-admin', token: { admin: true } },
+        data: {
+          appId: 'demo-dna-app',
+          clinicCohortId: 'spring-2027-combine',
+          rows: cohortRows,
+        },
+      },
+      db: mockDb,
+      resendApiKey: 're_test_key',
+      mailerliteApiKey: 'ml_test_key',
+      mailerliteClinicGroupId: 'group-clinic-1',
+      fetchFn: run1Fetch,
+      sleepFn: async () => {},
+      nowFn: () => 1770000001000,
+    });
+
+    // Both siblings sharing parent.alpha@example.com + athlete-only row received their respective codes
+    expect(run1Sent).toHaveLength(3);
+    expect(run1Sent[2].to).toBe('solo.athlete@example.com');
+    expect(run1MailerLite).toContain('solo.athlete@example.com');
+    expect(run1.summary).toEqual({ sent: 3, skipped: 0, failed: 1 });
+    expect(run1.results[0]).toMatchObject({ parentSent: true, skipped: false, accessCodeSentAt: 1770000001000, error: null });
+    expect(run1.results[1]).toMatchObject({ parentSent: false, skipped: false, error: 'Email delivery failed (provider HTTP 422).' });
+    expect(run1.results[2]).toMatchObject({ parentSent: true, skipped: false, accessCodeSentAt: 1770000001000, error: null });
+    expect(run1.results[3]).toMatchObject({
+      parentSent: false,
+      athleteSent: true,
+      skipped: false,
+      mailerLiteSynced: true,
+      accessCodeSentAt: 1770000001000,
+      error: null,
+    });
+
+    // Verify private tracking doc stores sentEmails & accessCodeSentAt, and public player doc stores ONLY accessCodeSentAt (zero PII)
+    const alphaTrackingId = buildDispatchTrackingDocId({
+      clinicCohortId: 'spring-2027-combine',
+      playerId: 'player-alpha',
+      athleteName: 'Alpha Athlete',
+    });
+    const alphaTracking = store.get(`artifacts/demo-dna-app/private/data/clinicDispatchTracking/${alphaTrackingId}`);
+    expect(alphaTracking).toMatchObject({
+      clinicCohortId: 'spring-2027-combine',
+      playerId: 'player-alpha',
+      accessCodeSentAt: 1770000001000,
+      sentEmails: ['parent.alpha@example.com'],
+    });
+    const alphaPublicPlayer = store.get('artifacts/demo-dna-app/public/data/players/player-alpha');
+    expect(alphaPublicPlayer.accessCodeSentAt).toBe(1770000001000);
+    expect(JSON.stringify(alphaPublicPlayer)).not.toContain('parent.alpha@example.com');
+
+    const soloTrackingId = buildDispatchTrackingDocId({
+      clinicCohortId: 'spring-2027-combine',
+      playerId: 'player-athlete-only',
+      athleteName: 'Solo Athlete',
+    });
+    const soloTracking = store.get(`artifacts/demo-dna-app/private/data/clinicDispatchTracking/${soloTrackingId}`);
+    expect(soloTracking).toMatchObject({
+      clinicCohortId: 'spring-2027-combine',
+      playerId: 'player-athlete-only',
+      accessCodeSentAt: 1770000001000,
+      sentEmails: ['solo.athlete@example.com'],
+    });
+    const soloPublicPlayer = store.get('artifacts/demo-dna-app/public/data/players/player-athlete-only');
+    expect(soloPublicPlayer.accessCodeSentAt).toBe(1770000001000);
+    expect(JSON.stringify(soloPublicPlayer)).not.toContain('solo.athlete@example.com');
+
+    // Run 2 (re-running the SAME CSV): Row 0, Row 2, and Row 3 (athlete-only) are skipped; ONLY Row 1 is sent
+    const run2Sent = [];
+    const run2Sleeps = [];
+    const run2Fetch = vi.fn().mockImplementation(async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (String(url).includes('api.resend.com')) {
+        run2Sent.push(body.to[0]);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_ok_2' }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ data: { status: 'active' } }) };
+    });
+
+    const run2 = await executeDispatchClinicAccessCodesRequest({
+      request: {
+        auth: { uid: 'uid-admin', token: { admin: true } },
+        data: {
+          appId: 'demo-dna-app',
+          clinicCohortId: 'spring-2027-combine',
+          rows: cohortRows,
+        },
+      },
+      db: mockDb,
+      resendApiKey: 're_test_key',
+      fetchFn: run2Fetch,
+      sleepFn: async (ms) => {
+        run2Sleeps.push(ms);
+      },
+      nowFn: () => 1770000005000,
+    });
+
+    expect(run2Sent).toEqual(['parent.beta@example.com']);
+    expect(run2Sleeps).toEqual([]); // Only 1 Resend request made -> zero unnecessary pacing delays
+    expect(run2.summary).toEqual({ sent: 1, skipped: 3, failed: 0 });
+    expect(run2.results[0]).toMatchObject({ parentSent: false, skipped: true, parentSkipped: true, accessCodeSentAt: 1770000001000, error: null });
+    expect(run2.results[1]).toMatchObject({ parentSent: true, skipped: false, accessCodeSentAt: 1770000005000, error: null });
+    expect(run2.results[2]).toMatchObject({ parentSent: false, skipped: true, parentSkipped: true, accessCodeSentAt: 1770000001000, error: null });
+    expect(run2.results[3]).toMatchObject({ parentSent: false, athleteSent: false, skipped: true, athleteSkipped: true, accessCodeSentAt: 1770000001000, error: null });
+    expect(auditWrites[1]).toMatchObject({
+      action: 'dispatchClinicAccessCodes',
+      sentCount: 1,
+      skippedCount: 3,
+      failedCount: 0,
+    });
   });
 });

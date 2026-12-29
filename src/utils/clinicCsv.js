@@ -169,7 +169,7 @@ export function normalizeClinicHeaderKey(rawHeader) {
     .replace(/^\uFEFF/, '')
     .trim()
     .toLowerCase()
-    .replace(/[\s/\\-]+/g, '_')
+    .replace(/[\s\u00A0/\\–—-]+/g, '_')
     .replace(/[^a-z0-9_]/g, '')
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '');
@@ -247,7 +247,7 @@ export function parseClinicCsvDocument(rawText) {
     return {
       rawHeaders: [],
       mappedHeaders: [],
-      missingRequiredHeaders: ['Athlete Name', 'Parent Email'],
+      missingRequiredHeaders: ['Athlete Name', 'Parent Email or Athlete Email'],
       ignoredDrillHeaders: [],
       rows: [],
     };
@@ -270,7 +270,9 @@ export function parseClinicCsvDocument(rawText) {
 
   const missingRequiredHeaders = [];
   if (!presentKeys.has('athleteName')) missingRequiredHeaders.push('Athlete Name');
-  if (!presentKeys.has('parentEmail')) missingRequiredHeaders.push('Parent Email');
+  if (!presentKeys.has('parentEmail') && !presentKeys.has('athleteEmail')) {
+    missingRequiredHeaders.push('Parent Email or Athlete Email');
+  }
 
   const rows = [];
   for (let r = 1; r < nonEmptyRows.length; r++) {
@@ -486,13 +488,19 @@ export function buildClinicImportRowPlan(
   }
 
   const parentEmailRes = normalizeEmailValue(rawRow.parentEmail);
-  if (!parentEmailRes.provided || !parentEmailRes.valid) {
-    errors.push('Missing or invalid Parent Email');
+  if (parentEmailRes.provided && !parentEmailRes.valid) {
+    errors.push(`Invalid Parent Email ("${parentEmailRes.raw}")`);
   }
 
   const athleteEmailRes = normalizeEmailValue(rawRow.athleteEmail);
   if (athleteEmailRes.provided && !athleteEmailRes.valid) {
     errors.push(`Invalid Athlete Email ("${athleteEmailRes.raw}")`);
+  }
+
+  if (!parentEmailRes.email && !athleteEmailRes.email) {
+    if (!parentEmailRes.provided && !athleteEmailRes.provided) {
+      errors.push('Missing both Athlete Email and Parent Email — at least one valid email is required');
+    }
   }
 
   if (
@@ -501,6 +509,10 @@ export function buildClinicImportRowPlan(
     athleteEmailRes.email === parentEmailRes.email
   ) {
     warnings.push('Parent Email matches Athlete Email — parent email should differ from athlete email.');
+  }
+
+  if (!parentEmailRes.email && athleteEmailRes.email) {
+    warnings.push('Parent Email is blank — profile will be marked parentLinkPending and code will send to Athlete Email only.');
   }
 
   const city = String(rawRow.city || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 100);
@@ -659,6 +671,11 @@ export function buildClinicImportRowPlan(
       ]
     : existingHistory;
 
+  const hasEffectiveParentEmail = isUpdate
+    ? Boolean(parentEmailRes.email || existingPii?.guardianEmail || existingPlayer?.hasGuardianEmail)
+    : Boolean(parentEmailRes.email);
+  const parentLinkPending = !hasEffectiveParentEmail;
+
   // Strictly public players/{playerId} payload (ZERO PII keys; never overwrites non-CSV fields with blanks)
   let publicPlayerPayload;
   if (isUpdate) {
@@ -669,7 +686,8 @@ export function buildClinicImportRowPlan(
       ...(gradYearRes.value !== null ? { gradYear: gradYearRes.value } : {}),
       ...(primaryPos ? { primaryPos } : {}),
       ...(secondaryPos ? { secondaryPos } : {}),
-      hasGuardianEmail: Boolean(parentEmailRes.email || existingPii?.guardianEmail || existingPlayer?.hasGuardianEmail),
+      hasGuardianEmail: hasEffectiveParentEmail,
+      parentLinkPending,
       isVerified: true,
       speedVerifications,
       metrics: mergedMetrics,
@@ -699,7 +717,8 @@ export function buildClinicImportRowPlan(
       gradYear: gradYearRes.value,
       city: city || '',
       externalClub: externalClub || '',
-      hasGuardianEmail: Boolean(parentEmailRes.email),
+      hasGuardianEmail: hasEffectiveParentEmail,
+      parentLinkPending,
       isVerified: true,
       speedVerifications,
       metrics: mergedMetrics,
@@ -727,8 +746,14 @@ export function buildClinicImportRowPlan(
   }
 
   // Strictly private private/data/playerPii/{playerId} payload
+  // When Parent Email is blank on a new athlete (or existing athlete without a parent email),
+  // explicitly store parentEmail: null / guardianEmail: null; never wipe an existing guardianEmail.
   const playerPiiPayload = {
-    guardianEmail: parentEmailRes.email,
+    ...(parentEmailRes.email
+      ? { guardianEmail: parentEmailRes.email }
+      : !hasEffectiveParentEmail
+      ? { guardianEmail: null, parentEmail: null }
+      : {}),
     ...(athleteEmailRes.email ? { athleteEmail: athleteEmailRes.email } : {}),
     updatedAt: now,
   };
@@ -736,7 +761,9 @@ export function buildClinicImportRowPlan(
   // Clean row payload for adminImportClinicCodes callable (no blank/NaN metrics, no drill % keys)
   const backendCodeRow = {
     athlete_name: athleteName,
-    guardian_email: parentEmailRes.email,
+    guardian_email: parentEmailRes.email || '',
+    ...(athleteEmailRes.email ? { athlete_email: athleteEmailRes.email } : {}),
+    parentLinkPending,
     primaryPos: resolvedPos,
     ...(secondaryPos ? { secondaryPos } : {}),
     ...(resolvedGradYear !== null ? { gradYear: resolvedGradYear } : {}),

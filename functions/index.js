@@ -2829,7 +2829,7 @@ exports.dispatchClinicAccessCodes = onCall(
     enforceAppCheck: true,
     cors: ALLOWED_ORIGINS,
     maxInstances: 10,
-    timeoutSeconds: 180,
+    timeoutSeconds: 540,
     secrets: [resendApiKey, mailerliteApiKey, mailerliteClinicGroupId],
   },
   async (request) => {

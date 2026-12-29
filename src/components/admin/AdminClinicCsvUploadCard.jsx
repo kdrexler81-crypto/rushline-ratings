@@ -208,7 +208,7 @@ export const AdminClinicCsvUploadCard = ({
       const callImport = httpsCallable(fnInstance, 'adminImportClinicCodes');
       const clampedDays = Math.max(1, Math.min(180, Math.round(Number(expiresDays) || 60)));
 
-      // 1. Generate server-side RL-XXXX-XXXX clinic access codes tied to Parent Email
+      // 1. Generate server-side RL-XXXX-XXXX clinic access codes tied to Parent Email (or Athlete Email when Parent Email is blank)
       const response = await callImport({
         appId,
         clinicCohortId: trimmedCohort,
@@ -223,6 +223,7 @@ export const AdminClinicCsvUploadCard = ({
       // 2. Upsert public non-PII player profiles + private playerPii docs in chunked Firestore batches
       let createdProfiles = 0;
       let updatedProfiles = 0;
+      const resolvedPlayerIdByPlan = new Map();
 
       if (db) {
         const now = Date.now();
@@ -232,6 +233,7 @@ export const AdminClinicCsvUploadCard = ({
 
           for (const plan of chunk) {
             if (plan.action === 'update' && plan.existingPlayerId) {
+              resolvedPlayerIdByPlan.set(plan, plan.existingPlayerId);
               const playerRef = doc(
                 db,
                 'artifacts',
@@ -273,6 +275,7 @@ export const AdminClinicCsvUploadCard = ({
               updatedProfiles += 1;
             } else {
               const newPlayerRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'players'));
+              resolvedPlayerIdByPlan.set(plan, newPlayerRef.id);
               const newPiiRef = doc(
                 db,
                 'artifacts',
@@ -309,30 +312,35 @@ export const AdminClinicCsvUploadCard = ({
         .map((p) => ({ rowNumber: p.rowNumber, reason: p.errors.join('; ') }));
       const combinedSkipped = [...clientSkipped, ...(fnData.skippedRows || [])];
 
-      // Pair generated RL-XXXX-XXXX codes with athleteEmail & clinicDate for one-click Resend dispatch
+      // Pair generated RL-XXXX-XXXX codes with parentEmail/athleteEmail & clinicDate for one-click Resend dispatch
       const planQueueByKey = new Map();
       for (const plan of validPlans) {
-        const key = `${(plan.parsedFields.athleteName || '').trim().toLowerCase()}|${(
-          plan.parsedFields.parentEmail || ''
-        )
+        const primaryEmail = (plan.parsedFields.parentEmail || plan.parsedFields.athleteEmail || '')
           .trim()
-          .toLowerCase()}`;
+          .toLowerCase();
+        const key = `${(plan.parsedFields.athleteName || '').trim().toLowerCase()}|${primaryEmail}`;
         if (!planQueueByKey.has(key)) planQueueByKey.set(key, []);
         planQueueByKey.get(key).push(plan);
       }
 
       const dispatchRows = (fnData.mailerliteRows || []).map((mlRow, idx) => {
-        const key = `${String(mlRow.athlete_name || '').trim().toLowerCase()}|${String(
-          mlRow.email || ''
-        )
+        const primaryEmail = String(mlRow.parent_email || mlRow.email || '')
           .trim()
-          .toLowerCase()}`;
+          .toLowerCase();
+        const key = `${String(mlRow.athlete_name || '').trim().toLowerCase()}|${primaryEmail}`;
         const matchedPlan = planQueueByKey.get(key)?.shift() || null;
         return {
           rowIndex: idx,
+          playerId: matchedPlan ? resolvedPlayerIdByPlan.get(matchedPlan) || '' : '',
           athleteName: mlRow.athlete_name || '',
-          parentEmail: mlRow.email || '',
-          athleteEmail: matchedPlan?.parsedFields?.athleteEmail || '',
+          parentEmail: matchedPlan
+            ? matchedPlan.parsedFields.parentEmail || ''
+            : mlRow.parent_email !== undefined
+            ? mlRow.parent_email || ''
+            : mlRow.email || '',
+          athleteEmail: matchedPlan
+            ? matchedPlan.parsedFields.athleteEmail || ''
+            : mlRow.athlete_email || '',
           accessCode: mlRow.clinic_access_code || '',
           clinicDate: matchedPlan?.backendCodeRow?.clinicDate || clinicDate || today,
         };
@@ -397,6 +405,7 @@ export const AdminClinicCsvUploadCard = ({
     let athleteTargetCount = 0;
     let attemptedCount = 0;
     let sentCount = 0;
+    let skippedCount = 0;
     let failedCount = 0;
     let mailerLiteSyncedCount = 0;
     const failedRows = [];
@@ -404,20 +413,30 @@ export const AdminClinicCsvUploadCard = ({
 
     for (const row of dispatchRows) {
       const status = dispatchStatusByIndex[row.rowIndex];
+      const hasParentEmail = Boolean(row.parentEmail);
       const hasDistinctAthleteEmail =
         Boolean(row.athleteEmail) &&
-        row.athleteEmail.toLowerCase() !== row.parentEmail.toLowerCase();
+        row.athleteEmail.toLowerCase() !== (row.parentEmail || '').toLowerCase();
 
       if (!status) {
         unsentRows.push(row);
-        parentTargetCount += 1;
-        if (sendToAthletes && hasDistinctAthleteEmail) {
+        if (hasParentEmail) {
+          parentTargetCount += 1;
+          if (sendToAthletes && hasDistinctAthleteEmail) {
+            athleteTargetCount += 1;
+          }
+        } else if (row.athleteEmail) {
           athleteTargetCount += 1;
         }
       } else {
         attemptedCount += 1;
         if (status.mailerLiteSynced) mailerLiteSyncedCount += 1;
-        if (status.parentSent && !status.error) {
+        if (status.error) {
+          failedCount += 1;
+          failedRows.push(row);
+        } else if (status.skipped) {
+          skippedCount += 1;
+        } else if (status.parentSent || status.athleteSent) {
           sentCount += 1;
         } else {
           failedCount += 1;
@@ -431,10 +450,16 @@ export const AdminClinicCsvUploadCard = ({
       athleteTargetCount,
       attemptedCount,
       sentCount,
+      skippedCount,
       failedCount,
       mailerLiteSyncedCount,
       failedRows,
       unsentRows,
+      summary: {
+        sent: sentCount,
+        skipped: skippedCount,
+        failed: failedCount,
+      },
       allSent: dispatchRows.length > 0 && unsentRows.length === 0 && failedRows.length === 0,
     };
   }, [dispatchRows, dispatchStatusByIndex, sendToAthletes]);
@@ -462,6 +487,7 @@ export const AdminClinicCsvUploadCard = ({
           sendToAthletes,
           rows: chunk.map((r) => ({
             rowIndex: r.rowIndex,
+            ...(r.playerId ? { playerId: r.playerId } : {}),
             athleteName: r.athleteName,
             parentEmail: r.parentEmail,
             athleteEmail: r.athleteEmail,
@@ -479,7 +505,11 @@ export const AdminClinicCsvUploadCard = ({
               next[item.rowIndex] = {
                 parentSent: Boolean(item.parentSent),
                 athleteSent: Boolean(item.athleteSent),
+                skipped: Boolean(item.skipped),
+                parentSkipped: Boolean(item.parentSkipped),
+                athleteSkipped: Boolean(item.athleteSkipped),
                 mailerLiteSynced: Boolean(item.mailerLiteSynced),
+                accessCodeSentAt: item.accessCodeSentAt || null,
                 error: item.error || null,
               };
             }
@@ -953,13 +983,14 @@ export const AdminClinicCsvUploadCard = ({
                     className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums"
                   >
                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {dispatchMetrics.sentCount} / {dispatchRows.length} Sent
+                      {dispatchMetrics.summary.sent} Sent
                     </span>
-                    {dispatchMetrics.failedCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                        {dispatchMetrics.failedCount} Failed
-                      </span>
-                    )}
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                      {dispatchMetrics.summary.skipped} Skipped
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                      {dispatchMetrics.summary.failed} Failed
+                    </span>
                     <span className="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#007A99] border border-[#00E5FF]/50">
                       {dispatchMetrics.mailerLiteSyncedCount} MailerLite Synced
                     </span>
@@ -975,14 +1006,18 @@ export const AdminClinicCsvUploadCard = ({
                   className="rounded-xl bg-[#0A192F] text-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#00E5FF]"
                 >
                   <p className="text-xs font-semibold leading-relaxed tabular-nums">
-                    {dispatchMetrics.athleteTargetCount > 0
+                    {dispatchMetrics.parentTargetCount > 0 && dispatchMetrics.athleteTargetCount > 0
                       ? `Send access codes to ${dispatchMetrics.parentTargetCount} ${
                           dispatchMetrics.parentTargetCount === 1 ? 'parent' : 'parents'
                         } and ${dispatchMetrics.athleteTargetCount} ${
                           dispatchMetrics.athleteTargetCount === 1 ? 'athlete' : 'athletes'
                         }?`
-                      : `Send access codes to ${dispatchMetrics.parentTargetCount} ${
+                      : dispatchMetrics.parentTargetCount > 0
+                      ? `Send access codes to ${dispatchMetrics.parentTargetCount} ${
                           dispatchMetrics.parentTargetCount === 1 ? 'parent' : 'parents'
+                        }?`
+                      : `Send access codes to ${dispatchMetrics.athleteTargetCount} ${
+                          dispatchMetrics.athleteTargetCount === 1 ? 'athlete' : 'athletes'
                         }?`}
                   </p>
                   <div className="flex items-center gap-2 shrink-0">
@@ -1050,9 +1085,17 @@ export const AdminClinicCsvUploadCard = ({
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600 border border-slate-200 tabular-nums">
                                   Pending
                                 </span>
-                              ) : status.parentSent && !status.error ? (
+                              ) : status.skipped && !status.error ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                                  Skipped (Already Sent)
+                                </span>
+                              ) : (status.parentSent || status.athleteSent) && !status.error ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
-                                  Sent{status.athleteSent ? ' (Parent + Athlete)' : ''}
+                                  {status.parentSent && status.athleteSent
+                                    ? 'Sent (Parent + Athlete)'
+                                    : !status.parentSent && status.athleteSent
+                                    ? 'Athlete Sent'
+                                    : 'Sent'}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
@@ -1075,8 +1118,20 @@ export const AdminClinicCsvUploadCard = ({
                                 <span className="text-slate-400">—</span>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-[11px] text-rose-700 font-medium">
-                              {status?.error || '—'}
+                            <td
+                              className={`px-3 py-2 text-[11px] font-medium ${
+                                status?.error ? 'text-rose-700' : 'text-slate-600'
+                              }`}
+                            >
+                              {status?.error
+                                ? status.error
+                                : status?.skipped
+                                ? !row.parentEmail
+                                  ? 'Already delivered previously · No Parent Email'
+                                  : 'Already delivered previously'
+                                : !row.parentEmail && status?.athleteSent
+                                ? 'No Parent Email'
+                                : '—'}
                             </td>
                           </tr>
                         );

@@ -19,7 +19,7 @@ const PLATFORM_GUIDES = [
         <code className="font-mono text-[11px] bg-white border border-slate-200 rounded px-1 py-0.5 text-[#0A192F]">
           youtu.be/...
         </code>
-        ) or YouTube&apos;s embed code. Make sure the video is set to{' '}
+        ). Make sure the video is set to{' '}
         <strong className="text-[#0A192F]">Public</strong> or{' '}
         <strong className="text-[#0A192F]">Unlisted</strong> (private videos won&apos;t play).
       </>
@@ -38,6 +38,25 @@ const PLATFORM_GUIDES = [
         </code>{' '}
         (or paste the reel&apos;s video page URL). Video must be set to{' '}
         <strong className="text-[#0A192F]">Public</strong>—full games cannot be embedded.
+      </>
+    ),
+  },
+  {
+    id: 'google_drive',
+    label: 'Google Drive',
+    body: (
+      <>
+        Paste your file share link (
+        <code className="font-mono text-[11px] bg-white border border-slate-200 rounded px-1 py-0.5 text-[#0A192F]">
+          drive.google.com/file/d/.../view
+        </code>{' '}
+        or{' '}
+        <code className="font-mono text-[11px] bg-white border border-slate-200 rounded px-1 py-0.5 text-[#0A192F]">
+          /preview
+        </code>
+        ). Set sharing to{' '}
+        <strong className="text-[#0A192F]">Anyone with the link &rarr; Viewer</strong> so coaches
+        don&apos;t see an access request screen.
       </>
     ),
   },
@@ -115,8 +134,9 @@ export const HighlightLinkHelp = ({ className = '' }) => {
           </p>
 
           <p className="text-[11px] font-semibold text-slate-500 border-t border-slate-200/80 pt-2">
-            Tip: You can paste either a regular link or Hudl/YouTube&apos;s raw{' '}
-            <code className="font-mono text-[#0A192F]">&lt;iframe ...&gt;</code> embed code.
+            Tip: You can paste either a regular link or a raw{' '}
+            <code className="font-mono text-[#0A192F]">&lt;iframe ...&gt;</code> embed code from
+            YouTube, Hudl, or Google Drive.
           </p>
         </div>
       )}

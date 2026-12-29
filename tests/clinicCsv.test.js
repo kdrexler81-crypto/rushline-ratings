@@ -235,4 +235,120 @@ describe('Admin Upload Clinic CSV — 14-Column Template, Parser, Privacy & Scor
     });
     expect(planLowMph.computedScore).toBe(directMsScore.score);
   });
+
+  it('allows valid Athlete Email with blank Parent Email, sets parentLinkPending: true and parentEmail: null, and scores athlete for leaderboard', () => {
+    const csv = [
+      'Athlete Name,Athlete Email,Parent Email,City,Club/High School,Graduation Year,Primary Position,Secondary Position,40-Yd,5-10- 5,L-Drill,Max Speed,Broad Jump,Vertical',
+      '  Riley Solo  ,  Riley.Solo@Example.COM  ,   ,Morristown,NJ Elite,2028,WR,DB,5.44,4.84,7.74,18.2,85,22',
+    ].join('\r\n');
+
+    const doc = parseClinicCsvDocument(csv);
+    expect(doc.missingRequiredHeaders).toEqual([]);
+    expect(doc.rows).toHaveLength(1);
+    expect(doc.rows[0].shuttle).toBe('4.84');
+    expect(doc.rows[0].lDrill).toBe('7.74');
+
+    const plan = buildClinicImportRowPlan(doc.rows[0], 1, {
+      clinicCohortId: 'spring-2027-combine',
+      clinicDate: '2027-04-10',
+    });
+
+    expect(plan.valid).toBe(true);
+    expect(plan.errors).toEqual([]);
+    expect(plan.parsedFields.athleteEmail).toBe('riley.solo@example.com');
+    expect(plan.parsedFields.parentEmail).toBe('');
+
+    // Public players payload: scored on leaderboard, parentLinkPending: true, zero PII keys
+    for (const key of FORBIDDEN_PUBLIC_PII_KEYS) {
+      expect(key in plan.publicPlayerPayload).toBe(false);
+    }
+    expect(plan.publicPlayerPayload.hasGuardianEmail).toBe(false);
+    expect(plan.publicPlayerPayload.parentLinkPending).toBe(true);
+    expect(plan.publicPlayerPayload.isVerified).toBe(true);
+    expect(plan.publicPlayerPayload.isHidden).toBe(false);
+    expect(plan.computedScore).toBe(8.0);
+    expect(plan.publicPlayerPayload.dnaScore).toBe(8.0);
+
+    // Private playerPii payload stores parentEmail: null & normalized athleteEmail
+    expect(plan.playerPiiPayload.parentEmail).toBeNull();
+    expect(plan.playerPiiPayload.guardianEmail).toBeNull();
+    expect(plan.playerPiiPayload.athleteEmail).toBe('riley.solo@example.com');
+
+    // Backend code payload carries athlete_email and parentLinkPending: true
+    expect(plan.backendCodeRow.guardian_email).toBe('');
+    expect(plan.backendCodeRow.athlete_email).toBe('riley.solo@example.com');
+    expect(plan.backendCodeRow.parentLinkPending).toBe(true);
+  });
+
+  it('allows valid Parent Email with blank Athlete Email and normalizes mixed-case/whitespace-padded emails & header variations', () => {
+    const csv = [
+      'Athlete Name,Athlete Email,Parent Email,City,Club/High School,Graduation Year,Primary Position,Secondary Position,40-Yd,5-10- 5,L Drill,Max Speed,Broad Jump,Vertical',
+      'Sam ParentOnly,   ,  Parent.Sam@Example.COM  ,Dover,Roxbury HS,2029,QB,,5.20,4.65,7.45,19.0,88.5,24',
+    ].join('\r\n');
+
+    const doc = parseClinicCsvDocument(csv);
+    expect(doc.missingRequiredHeaders).toEqual([]);
+    expect(doc.rows[0].shuttle).toBe('4.65');
+    expect(doc.rows[0].lDrill).toBe('7.45');
+
+    const plan = buildClinicImportRowPlan(doc.rows[0], 1, {
+      clinicCohortId: 'spring-2027-combine',
+      clinicDate: '2027-04-10',
+    });
+
+    expect(plan.valid).toBe(true);
+    expect(plan.parsedFields.parentEmail).toBe('parent.sam@example.com');
+    expect(plan.parsedFields.athleteEmail).toBe('');
+    expect(plan.publicPlayerPayload.hasGuardianEmail).toBe(true);
+    expect(plan.publicPlayerPayload.parentLinkPending).toBe(false);
+    expect(plan.playerPiiPayload.guardianEmail).toBe('parent.sam@example.com');
+    expect('athleteEmail' in plan.playerPiiPayload).toBe(false);
+    expect(plan.computedScore).toBe(9.0);
+  });
+
+  it('flags and rejects rows missing BOTH Athlete Email and Parent Email', () => {
+    const plan = buildClinicImportRowPlan(
+      {
+        athleteName: 'No Email Prospect',
+        athleteEmail: '   ',
+        parentEmail: '',
+        gradYear: '2028',
+        primaryPos: 'WR',
+        forty: '5.44',
+      },
+      1,
+      {
+        clinicCohortId: 'spring-2027-combine',
+        clinicDate: '2027-04-10',
+      }
+    );
+
+    expect(plan.valid).toBe(false);
+    expect(plan.errors).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Missing both Athlete Email and Parent Email/i)])
+    );
+  });
+
+  it('flags and skips rows with a non-empty invalid Parent Email even when Athlete Email is valid', () => {
+    const plan = buildClinicImportRowPlan(
+      {
+        athleteName: 'Bad Parent Format',
+        athleteEmail: '  Valid.Athlete@Example.COM  ',
+        parentEmail: '  not-a-valid-email  ',
+        gradYear: '2028',
+        primaryPos: 'WR',
+        forty: '5.44',
+      },
+      1,
+      {
+        clinicCohortId: 'spring-2027-combine',
+        clinicDate: '2027-04-10',
+      }
+    );
+
+    expect(plan.valid).toBe(false);
+    expect(plan.errors).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Invalid Parent Email/i)])
+    );
+  });
 });

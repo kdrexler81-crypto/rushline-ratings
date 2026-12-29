@@ -1675,11 +1675,11 @@ export const AdminPanel = ({ onBack }) => {
                   {/* Highlight Video Input + Live Embedded Preview */}
                   <div className="mb-6 space-y-3">
                     <div className="space-y-1.5">
-                      <InputLabel>Highlight Tape (YouTube / Hudl / FieldLevel URL or Embed Code)</InputLabel>
+                      <InputLabel>Highlight Tape (YouTube / Hudl / Google Drive / FieldLevel URL or Embed Code)</InputLabel>
                       <HighlightLinkHelp />
                       <FormInput
                         type="text"
-                        placeholder="Paste YouTube/Hudl/FieldLevel URL or <iframe src=&quot;...&quot;> embed code"
+                        placeholder="Paste YouTube, Hudl, Google Drive, or FieldLevel URL — or <iframe src=&quot;...&quot;> embed code"
                         value={metrics.hudlLink}
                         onChange={e => setMetrics({...metrics, hudlLink: e.target.value})}
                       />

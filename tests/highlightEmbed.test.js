@@ -180,7 +180,7 @@ describe('getHighlightEmbed — YouTube, Hudl, Google Drive, FieldLevel & strict
     expect(getHighlightEmbed('https://www.fieldlevel.com/')).toBeNull();
   });
 
-  it('safely extracts raw <iframe> embed snippets from Hudl and YouTube while rejecting unsafe/non-allowlisted iframes', () => {
+  it('safely extracts raw <iframe> embed snippets from Hudl, YouTube, and Google Drive while rejecting unsafe/non-allowlisted iframes', () => {
     const hudlIframe =
       `<iframe src='https://www.hudl.com/embed/video/3/12345678/abcdef123456' width='640' height='360' frameborder='0' allowfullscreen></iframe>`;
     expect(getHighlightEmbed(hudlIframe)).toMatchObject({
@@ -207,11 +207,26 @@ describe('getHighlightEmbed — YouTube, Hudl, Google Drive, FieldLevel & strict
       'https://www.youtube.com/embed/dQw4w9WgXcQ'
     );
 
+    const driveIframe =
+      `<iframe src="https://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/preview" width="640" height="480" allow="autoplay"></iframe>`;
+    expect(getHighlightEmbed(driveIframe)).toMatchObject({
+      type: 'iframe',
+      platform: 'google_drive',
+      platformName: 'Google Drive',
+      embedUrl: 'https://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/preview',
+      externalUrl: 'https://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/view',
+      ctaLabel: 'Watch on Google Drive',
+    });
+    expect(normalizeHighlightUrlForSave(driveIframe)).toBe(
+      'https://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/preview'
+    );
+
     // Unsafe / non-allowlisted <iframe> snippets must strictly return null
     const badIframes = [
       `<iframe src="https://evil.com/embed/video/123"></iframe>`,
       `<iframe src="http://www.hudl.com/embed/video/3/12345678/abcdef123456"></iframe>`,
       `<iframe src="http://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>`,
+      `<iframe src="http://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/preview"></iframe>`,
       `<iframe src="javascript:alert(1)"></iframe>`,
       `<iframe src="data:text/html,<script>alert(1)</script>"></iframe>`,
       `<iframe width="640" height="360"></iframe>`,

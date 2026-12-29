@@ -348,16 +348,45 @@ function prepareClinicImportBatch({
       continue;
     }
 
-    const rawGuardianEmail =
+    const rawGuardianVal =
       row.guardian_email ??
       row.guardianEmail ??
       row.parent_email ??
       row.parentEmail ??
-      row.email ??
       "";
-    const normalizedGuardianEmail = validateEmailInput(rawGuardianEmail);
-    if (!normalizedGuardianEmail) {
-      skippedRows.push({ rowNumber, reason: "Invalid or missing guardian_email." });
+    const rawAthleteVal =
+      row.athlete_email ??
+      row.athleteEmail ??
+      "";
+    const hasExplicitEmailKey =
+      String(rawGuardianVal ?? "").trim() !== "" || String(rawAthleteVal ?? "").trim() !== "";
+    const effectiveRawGuardian = hasExplicitEmailKey
+      ? String(rawGuardianVal ?? "").trim()
+      : String(row.email ?? "").trim();
+    const effectiveRawAthlete = String(rawAthleteVal ?? "").trim();
+
+    let normalizedGuardianEmail = "";
+    if (effectiveRawGuardian !== "") {
+      const validGuardian = validateEmailInput(effectiveRawGuardian);
+      if (!validGuardian) {
+        skippedRows.push({ rowNumber, reason: "Invalid guardian_email." });
+        continue;
+      }
+      normalizedGuardianEmail = validGuardian;
+    }
+
+    let normalizedAthleteEmail = "";
+    if (effectiveRawAthlete !== "") {
+      const validAthlete = validateEmailInput(effectiveRawAthlete);
+      if (!validAthlete) {
+        skippedRows.push({ rowNumber, reason: "Invalid athlete_email." });
+        continue;
+      }
+      normalizedAthleteEmail = validAthlete;
+    }
+
+    if (!normalizedGuardianEmail && !normalizedAthleteEmail) {
+      skippedRows.push({ rowNumber, reason: "Missing both athlete_email and guardian_email." });
       continue;
     }
 
@@ -460,7 +489,13 @@ function prepareClinicImportBatch({
         ...(cleanCity ? { city: cleanCity } : {}),
         ...(cleanClub ? { externalClub: cleanClub } : {}),
         gradYear,
-        expectedGuardianEmailHash: sha256Hex(normalizedGuardianEmail),
+        expectedGuardianEmailHash: normalizedGuardianEmail
+          ? sha256Hex(normalizedGuardianEmail)
+          : null,
+        ...(normalizedAthleteEmail
+          ? { expectedAthleteEmailHash: sha256Hex(normalizedAthleteEmail) }
+          : {}),
+        parentLinkPending: !normalizedGuardianEmail,
         verifiedMetrics,
         speedVerifications: { sprint: "laser", shuttle: "laser", lDrill: "laser" },
         expiresAt,
@@ -469,7 +504,10 @@ function prepareClinicImportBatch({
     });
 
     mailerliteRows.push({
-      email: normalizedGuardianEmail,
+      email: normalizedGuardianEmail || normalizedAthleteEmail,
+      parent_email: normalizedGuardianEmail || "",
+      athlete_email: normalizedAthleteEmail || "",
+      parent_link_pending: !normalizedGuardianEmail,
       athlete_name: cleanAthleteName,
       clinic_access_code: plainCode,
       clinic_cohort_id: cleanCohortId,

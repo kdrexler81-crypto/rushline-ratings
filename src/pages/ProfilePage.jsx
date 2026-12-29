@@ -2078,9 +2078,9 @@ export const ProfilePage = ({
 
                 <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Highlight Tape URL or Embed Code (YouTube / Hudl / FieldLevel)</label>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Highlight Tape URL or Embed Code (YouTube / Hudl / Google Drive / FieldLevel)</label>
                     <HighlightLinkHelp />
-                    <input type="text" placeholder="Paste YouTube/Hudl/FieldLevel URL or <iframe src=&quot;...&quot;> embed code" value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="Paste YouTube, Hudl, Google Drive, or FieldLevel URL — or <iframe src=&quot;...&quot;> embed code" value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
