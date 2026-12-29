@@ -1013,7 +1013,9 @@ export const FamilyDashboard = ({ viewMode }) => {
           <div className="flex items-start gap-3 min-w-0">
             <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
             <p className="text-xs sm:text-sm font-semibold leading-relaxed">
-              Parent account linked! You now have full access to your athlete&apos;s profile and Family Compliance Inbox.
+              {viewMode === 'athlete'
+                ? 'Profile claimed! Your verified RushLine combine profile is now linked to your Athlete Locker Room.'
+                : "Parent account linked! You now have full access to your athlete's profile and Family Compliance Inbox."}
             </p>
           </div>
           <button

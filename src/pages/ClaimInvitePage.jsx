@@ -8,11 +8,12 @@ import { sendEmailVerification } from 'firebase/auth';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { RequestProfileClaimModal } from '../components/RequestProfileClaimModal';
 
 const PENDING_CLAIM_TOKEN_KEY = 'rushline_pending_claim_token';
 
 export const ClaimInvitePage = ({ onOpenLogin }) => {
-  const { app, appId, authUser, authLoading, syncLinkedFamilyProfile } = useApp();
+  const { app, appId, authUser, authLoading, players, leaderboardPreview, syncLinkedFamilyProfile } = useApp();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -30,6 +31,7 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
   const [submittingCode, setSubmittingCode] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [claimedSuccess, setClaimedSuccess] = useState('');
+  const [isRequestClaimOpen, setIsRequestClaimOpen] = useState(false);
 
   const autoSubmittedRef = useRef(false);
 
@@ -59,16 +61,21 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
 
   const completeClaimAndRoute = (data) => {
     clearPendingToken();
+    const resolvedRole = data?.role === 'athlete' ? 'athlete' : 'parent';
     if (typeof syncLinkedFamilyProfile === 'function') {
       syncLinkedFamilyProfile({
         playerId: data?.playerId || null,
-        role: 'parent',
+        role: resolvedRole,
       });
     }
     setClaimedSuccess(
-      `Connected! ${data?.athleteName || 'Your athlete'}'s profile is now linked to your Family Dashboard.`
+      resolvedRole === 'athlete'
+        ? `Connected! ${data?.athleteName || 'Your athlete'}'s profile is now linked to your Athlete Locker Room.`
+        : `Connected! ${data?.athleteName || 'Your athlete'}'s profile is now linked to your Family Dashboard.`
     );
-    navigate('/parent?claimed=1', { replace: true });
+    navigate(resolvedRole === 'athlete' ? '/athlete?claimed=1' : '/parent?claimed=1', {
+      replace: true,
+    });
   };
 
   // Auto-submit magic-link token once logged in and email is verified
@@ -368,8 +375,32 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
               </p>
             )}
           </div>
+
+          <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+            <span>Don&apos;t have an invite link or backup code yet?</span>
+            <button
+              type="button"
+              data-testid="claim-page-request-btn"
+              onClick={() => setIsRequestClaimOpen(true)}
+              className="font-bold text-[#007A99] hover:text-[#0A192F] hover:underline text-left sm:text-right cursor-pointer"
+            >
+              Request to claim a profile
+            </button>
+          </div>
         </div>
       </div>
+
+      <RequestProfileClaimModal
+        isOpen={isRequestClaimOpen}
+        onClose={() => setIsRequestClaimOpen(false)}
+        selectablePlayers={
+          Array.isArray(players) && players.length > 0
+            ? players
+            : Array.isArray(leaderboardPreview?.topFive)
+            ? leaderboardPreview.topFive
+            : []
+        }
+      />
     </div>
   );
 };

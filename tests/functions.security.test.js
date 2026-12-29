@@ -22,11 +22,16 @@ const {
 } = require('../functions/dnaScoreServer.js');
 const {
   PARENT_INVITE_TTL_MS,
+  PROFILE_CLAIM_NEUTRAL_MESSAGE,
   sha256Hex: sha256ClaimHex,
   executeCheckUnclaimedProfileByEmail,
   executeClaimVerifiedProfileByEmail,
   executeCreateParentInvite,
   executeAcceptParentInvite,
+  executeRequestProfileClaim,
+  executeAdminListPendingClaims,
+  executeAdminResolveProfileClaim,
+  purgePendingClaimsForAccount,
   revokePendingParentInvitesForAccount,
   executeRevokePendingParentInvites,
 } = require('../functions/profileClaimHelpers.js');
@@ -3538,7 +3543,13 @@ describe('Pass 1 -- Profile Auto-Claim & Athlete-to-Parent Invite Linking (Flows
       db,
       nowFn: () => baseNow + 6000,
     });
-    expect(accept1).toEqual({ success: true, playerId: 'ath-link-1', athleteName: 'Avery WR' });
+    expect(accept1).toEqual({
+      success: true,
+      playerId: 'ath-link-1',
+      athleteName: 'Avery WR',
+      role: 'parent',
+      upgradedFromFreeProfileId: null,
+    });
 
     const playerAfter1 = db._store.get(`artifacts/${APP_ID}/public/data/players/ath-link-1`);
     expect(playerAfter1).toMatchObject({
@@ -3579,7 +3590,13 @@ describe('Pass 1 -- Profile Auto-Claim & Athlete-to-Parent Invite Linking (Flows
       db,
       nowFn: () => baseNow + 8000,
     });
-    expect(accept2).toEqual({ success: true, playerId: 'ath-link-1', athleteName: 'Avery WR' });
+    expect(accept2).toEqual({
+      success: true,
+      playerId: 'ath-link-1',
+      athleteName: 'Avery WR',
+      role: 'parent',
+      upgradedFromFreeProfileId: null,
+    });
     expect(db._store.get(`artifacts/${APP_ID}/public/data/players/ath-link-1`).guardianUids).toEqual(
       expect.arrayContaining(['uid-mom1', 'uid-dad2'])
     );
@@ -3651,7 +3668,7 @@ describe('Pass 1 -- Profile Auto-Claim & Athlete-to-Parent Invite Linking (Flows
       },
       db,
     });
-    expect(res).toEqual({ success: true, revokedCount: 1 });
+    expect(res).toEqual({ success: true, revokedCount: 1, purgedClaimsCount: 0 });
     expect(db._store.has(`artifacts/${APP_ID}/public/data/profileInvites/inv-pending-1`)).toBe(false);
     expect(db._store.has(`artifacts/${APP_ID}/public/data/profileInvites/inv-claimed-keep`)).toBe(true);
 
@@ -3662,6 +3679,467 @@ describe('Pass 1 -- Profile Auto-Claim & Athlete-to-Parent Invite Linking (Flows
       athleteUid: 'uid-del-ath',
       playerId: 'ath-del-1',
     });
-    expect(second).toEqual({ revokedCount: 0 });
+    expect(second).toEqual({ revokedCount: 0, purgedClaimsCount: 0 });
+  });
+});
+
+// ============================================================================
+// PASS 2 (FLOW 3): PUBLIC PROFILE CLAIM REQUESTS & ADMIN APPROVAL QUEUE
+// ============================================================================
+describe('Pass 2 (Flow 3) -- Public Profile Claim Requests, Admin Review Queue & Upgrade Parity', () => {
+  const APP_ID = 'demo-dna-app';
+
+  it('exports Pass 2 v2 callables with no wildcard cors: true', () => {
+    for (const fnName of [
+      'requestProfileClaim',
+      'adminListPendingClaims',
+      'adminResolveProfileClaim',
+      'acceptProfileInvite',
+    ]) {
+      expect(typeof functionsExports[fnName], `Expected ${fnName} to be exported`).toBe('function');
+      expect(functionsExports[fnName]?.__endpoint?.cors).not.toBe(true);
+    }
+  });
+
+  it('requestProfileClaim returns the exact same neutral response for matched email, unmatched email, and already-claimed profile (zero enumeration), auto-invites on match, deduplicates unmatched pendingClaims, and enforces rate limits', async () => {
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/players/unclaimed-p1`]: {
+        name: 'Sofia Clinic',
+        gradYear: 2028,
+        primaryPos: 'WR',
+        dnaScore: 8.9,
+        isVerified: true,
+        isHidden: false,
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/unclaimed-p1`]: {
+        athleteEmail: 'sofia.clinic@example.com',
+        parentEmail: 'mom.sofia@example.com',
+      },
+      [`artifacts/${APP_ID}/public/data/players/claimed-p2`]: {
+        name: 'Already Claimed',
+        gradYear: 2027,
+        primaryPos: 'QB',
+        dnaScore: 9.0,
+        isVerified: true,
+        isHidden: false,
+        athleteUid: 'uid-existing-owner',
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/claimed-p2`]: {
+        athleteEmail: 'already@example.com',
+      },
+    });
+
+    const sentEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_url, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_p2' }) };
+    });
+
+    const expectedNeutral = { ok: true, message: PROFILE_CLAIM_NEUTRAL_MESSAGE };
+
+    // 1. Branch A (matched clinic email) -> neutral response, creates profileInvites + Resend, ZERO pendingClaims
+    const branchA = await executeRequestProfileClaim({
+      request: {
+        auth: null,
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.10' } },
+        data: {
+          appId: APP_ID,
+          playerId: 'unclaimed-p1',
+          requesterName: 'Sofia Clinic',
+          requesterEmail: '  SOFIA.CLINIC@Example.COM ',
+          requestedRole: 'athlete',
+          note: 'Nov 29 clinic',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776000000000,
+    });
+    expect(branchA).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toEqual(['sofia.clinic@example.com']);
+
+    const invitesAfterA = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/profileInvites/')
+    );
+    const claimsAfterA = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/pendingClaims/')
+    );
+    expect(invitesAfterA).toHaveLength(1);
+    expect(invitesAfterA[0][1]).toMatchObject({
+      playerId: 'unclaimed-p1',
+      targetEmail: 'sofia.clinic@example.com',
+      targetRole: 'athlete',
+      inviteType: 'profile_claim',
+      status: 'pending',
+    });
+    expect(claimsAfterA).toHaveLength(0);
+
+    // 2. Branch B (unmatched email) -> EXACT same neutral response, creates pendingClaims doc
+    const branchB1 = await executeRequestProfileClaim({
+      request: {
+        auth: { uid: 'uid-requester-b' },
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.11' } },
+        data: {
+          appId: APP_ID,
+          playerId: 'unclaimed-p1',
+          requesterName: 'Sofia New Email',
+          requesterEmail: 'sofia.new@example.com',
+          requestedRole: 'athlete',
+          note: 'Attended Turkey Bowl clinic',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776000005000,
+    });
+    expect(branchB1).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1); // No Resend triggered for unmatched email
+
+    // Repeat request for same (playerId, email) MUST deduplicate (still only 1 pendingClaims doc)
+    const branchB2 = await executeRequestProfileClaim({
+      request: {
+        auth: { uid: 'uid-requester-b' },
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.11' } },
+        data: {
+          appId: APP_ID,
+          playerId: 'unclaimed-p1',
+          requesterName: 'Sofia New Email',
+          requesterEmail: 'SOFIA.NEW@example.com',
+          requestedRole: 'athlete',
+          note: 'Updated note',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776000010000,
+    });
+    expect(branchB2).toEqual(expectedNeutral);
+    const claimsAfterB = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/pendingClaims/')
+    );
+    expect(claimsAfterB).toHaveLength(1);
+    expect(claimsAfterB[0][1]).toMatchObject({
+      playerId: 'unclaimed-p1',
+      athleteDisplayName: 'Sofia Clinic',
+      requesterEmail: 'sofia.new@example.com',
+      requestedRole: 'athlete',
+      status: 'pending',
+      createdByUid: 'uid-requester-b',
+      note: 'Updated note',
+    });
+
+    // 3. Already-claimed profile -> EXACT same neutral response, zero new invites or pendingClaims
+    const alreadyClaimedRes = await executeRequestProfileClaim({
+      request: {
+        auth: null,
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.12' } },
+        data: {
+          appId: APP_ID,
+          playerId: 'claimed-p2',
+          requesterName: 'Impersonator',
+          requesterEmail: 'already@example.com',
+          requestedRole: 'athlete',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776000020000,
+    });
+    expect(alreadyClaimedRes).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1);
+    expect(
+      Array.from(db._store.entries()).filter(([k]) => k.includes('/pendingClaims/'))
+    ).toHaveLength(1);
+
+    // 4. Rate limit enforcement (5 requests / hour per IP -> 6th fails with resource-exhausted)
+    for (let i = 0; i < 5; i += 1) {
+      await executeRequestProfileClaim({
+        request: {
+          auth: null,
+          rawRequest: { headers: { 'x-forwarded-for': '198.51.100.77' } },
+          data: {
+            appId: APP_ID,
+            playerId: 'claimed-p2',
+            requesterName: `Spammer ${i}`,
+            requesterEmail: `spam${i}@example.com`,
+            requestedRole: 'athlete',
+          },
+        },
+        db,
+        fetchFn: mockFetch,
+        nowFn: () => 1776000100000 + i * 1000,
+      });
+    }
+    await expect(
+      executeRequestProfileClaim({
+        request: {
+          auth: null,
+          rawRequest: { headers: { 'x-forwarded-for': '198.51.100.77' } },
+          data: {
+            appId: APP_ID,
+            playerId: 'claimed-p2',
+            requesterName: 'Spammer 6',
+            requesterEmail: 'spam6@example.com',
+            requestedRole: 'athlete',
+          },
+        },
+        db,
+        fetchFn: mockFetch,
+        nowFn: () => 1776000110000,
+      })
+    ).rejects.toThrow(/Too many claim requests/i);
+  });
+
+  it('adminListPendingClaims & adminResolveProfileClaim reject non-admins (including fake admin email shortcuts), approve with single-use 72h invite + Resend, reject cleanly, and acceptProfileInvite upgrades free profile without duplicates', async () => {
+    const baseNow = 1776100000000;
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/admins/uid-real-admin`]: { role: 'admin' },
+      [`artifacts/${APP_ID}/public/data/players/clinic-p9`]: {
+        name: 'Elena Verified',
+        gradYear: 2028,
+        primaryPos: 'DB',
+        dnaScore: 8.7,
+        isVerified: true,
+        isHidden: false,
+        metrics: { sprint: '4.99s' },
+        verifiedMetrics: { sprint: '4.99s' },
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/clinic-p9`]: {
+        athleteEmail: 'old.clinic@example.com',
+        parentEmail: null,
+      },
+      // Caller already has an unverified free-signup profile that MUST be merged/deleted on accept
+      [`artifacts/${APP_ID}/public/data/players/free-elena`]: {
+        name: 'Elena Verified',
+        gradYear: 2028,
+        primaryPos: 'DB',
+        isVerified: false,
+        athleteUid: 'uid-elena',
+        ownerUid: 'uid-elena',
+        gpa: '3.98',
+        hudlLink: 'https://www.hudl.com/video/3/888888',
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/free-elena`]: {
+        athleteUid: 'uid-elena',
+        athleteEmail: 'elena.new@example.com',
+      },
+      [`artifacts/${APP_ID}/public/data/athletes/uid-elena`]: {
+        uid: 'uid-elena',
+        role: 'athlete',
+        linkedAthleteId: 'free-elena',
+      },
+      [`artifacts/${APP_ID}/public/data/families/uid-elena`]: {
+        uid: 'uid-elena',
+        role: 'athlete',
+        linkedAthleteId: 'free-elena',
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/claim-approve-1`]: {
+        playerId: 'clinic-p9',
+        athleteDisplayName: 'Elena Verified',
+        requesterEmail: 'elena.new@example.com',
+        requesterName: 'Elena Verified',
+        requestedRole: 'athlete',
+        note: 'Changed email since camp',
+        status: 'pending',
+        createdByUid: 'uid-elena',
+        createdAt: baseNow,
+        updatedAt: baseNow,
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/claim-reject-2`]: {
+        playerId: 'clinic-p9',
+        athleteDisplayName: 'Elena Verified',
+        requesterEmail: 'random@example.com',
+        requesterName: 'Random Person',
+        requestedRole: 'parent',
+        note: 'Not related',
+        status: 'pending',
+        createdByUid: null,
+        createdAt: baseNow + 1000,
+        updatedAt: baseNow + 1000,
+      },
+    });
+
+    // 1. Non-admin callers (unauth, athlete, parent, scout, fake admin email shortcut) MUST be rejected
+    const badCallers = [
+      null,
+      { uid: 'uid-elena', token: { email: 'elena.new@example.com', email_verified: true } },
+      { uid: 'uid-parent', token: { email: 'parent@example.com', email_verified: true } },
+      { uid: 'uid-scout', token: { email: 'coach@college.edu', email_verified: true } },
+      { uid: 'uid-fake-admin', token: { email: 'fakeadmin@dnaflagfootball.com', email_verified: true } },
+    ];
+    for (const auth of badCallers) {
+      await expect(
+        executeAdminListPendingClaims({ request: { auth, data: { appId: APP_ID } }, db })
+      ).rejects.toThrow();
+      await expect(
+        executeAdminResolveProfileClaim({
+          request: {
+            auth,
+            data: { appId: APP_ID, claimId: 'claim-approve-1', action: 'approve' },
+          },
+          db,
+        })
+      ).rejects.toThrow();
+    }
+
+    // 2. Real allowlisted Admin lists pending claims
+    const adminAuth = { uid: 'uid-real-admin', token: { email: 'admin@test.com', email_verified: true } };
+    const listRes = await executeAdminListPendingClaims({
+      request: { auth: adminAuth, data: { appId: APP_ID } },
+      db,
+    });
+    expect(listRes.ok).toBe(true);
+    expect(listRes.pendingCount).toBe(2);
+
+    // 3. Admin approves claim-approve-1 -> creates single-use 72h profile_claim invite + Resend email
+    const sentEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_u, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_app' }) };
+    });
+
+    const approveRes = await executeAdminResolveProfileClaim({
+      request: {
+        auth: adminAuth,
+        data: { appId: APP_ID, claimId: 'claim-approve-1', action: 'approve' },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => baseNow + 5000,
+    });
+    expect(approveRes).toEqual({ ok: true, status: 'approved', inviteSent: true });
+    expect(sentEmails).toHaveLength(1);
+    const magicToken = sentEmails[0].text.match(/\/claim\?token=([A-Za-z0-9_-]+)/)?.[1];
+    expect(magicToken).toBeTruthy();
+
+    expect(
+      db._store.get(`artifacts/${APP_ID}/private/data/pendingClaims/claim-approve-1`)
+    ).toMatchObject({
+      status: 'approved',
+      resolvedByUid: 'uid-real-admin',
+      resolvedAt: baseNow + 5000,
+    });
+
+    // 4. Admin rejects claim-reject-2 cleanly
+    const rejectRes = await executeAdminResolveProfileClaim({
+      request: {
+        auth: adminAuth,
+        data: {
+          appId: APP_ID,
+          claimId: 'claim-reject-2',
+          action: 'reject',
+          rejectionNote: 'Could not verify attendance',
+        },
+      },
+      db,
+      nowFn: () => baseNow + 6000,
+    });
+    expect(rejectRes).toEqual({ ok: true, status: 'rejected', inviteSent: false });
+    expect(
+      db._store.get(`artifacts/${APP_ID}/private/data/pendingClaims/claim-reject-2`)
+    ).toMatchObject({
+      status: 'rejected',
+      resolvedByUid: 'uid-real-admin',
+      rejectionNote: 'Could not verify attendance',
+    });
+
+    // 5. Claiming the profile_claim invite enforces email_verified === true & targetEmail match
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-elena', token: { email: 'elena.new@example.com', email_verified: false } },
+          data: { appId: APP_ID, token: magicToken },
+        },
+        db,
+        nowFn: () => baseNow + 7000,
+      })
+    ).rejects.toThrow(/verify your email/i);
+
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-wrong', token: { email: 'wrong@example.com', email_verified: true } },
+          data: { appId: APP_ID, token: magicToken },
+        },
+        db,
+        nowFn: () => baseNow + 7500,
+      })
+    ).rejects.toThrow(/different email address/i);
+
+    // 6. Verified matching athlete accepts -> atomically upgrades & deletes free-elena (ZERO duplicates!)
+    const acceptRes = await executeAcceptParentInvite({
+      request: {
+        auth: { uid: 'uid-elena', token: { email: 'ELENA.NEW@Example.COM', email_verified: true } },
+        data: { appId: APP_ID, token: magicToken },
+      },
+      db,
+      nowFn: () => baseNow + 8000,
+    });
+    expect(acceptRes).toMatchObject({
+      success: true,
+      playerId: 'clinic-p9',
+      role: 'athlete',
+      upgradedFromFreeProfileId: 'free-elena',
+    });
+    expect(db._store.has(`artifacts/${APP_ID}/public/data/players/free-elena`)).toBe(false);
+    expect(db._store.has(`artifacts/${APP_ID}/private/data/playerPii/free-elena`)).toBe(false);
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/players/clinic-p9`)).toMatchObject({
+      athleteUid: 'uid-elena',
+      ownerUid: 'uid-elena',
+      isVerified: true,
+      dnaScore: 8.7,
+      gpa: '3.98',
+      hudlLink: 'https://www.hudl.com/video/3/888888',
+    });
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/athletes/uid-elena`).linkedAthleteId).toBe(
+      'clinic-p9'
+    );
+  });
+
+  it('Deletion parity: cleans up pending pendingClaims when a player or requesting account is deleted', async () => {
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/private/data/pendingClaims/claim-by-player`]: {
+        playerId: 'player-del-2',
+        createdByUid: 'uid-other',
+        status: 'pending',
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/claim-by-uid`]: {
+        playerId: 'player-keep-9',
+        createdByUid: 'uid-del-2',
+        status: 'pending',
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/claim-already-resolved`]: {
+        playerId: 'player-del-2',
+        createdByUid: 'uid-del-2',
+        status: 'approved',
+      },
+    });
+
+    const cleanupRes = await revokePendingParentInvitesForAccount({
+      db,
+      appId: APP_ID,
+      athleteUid: 'uid-del-2',
+      playerId: 'player-del-2',
+    });
+    expect(cleanupRes).toEqual({ revokedCount: 0, purgedClaimsCount: 2 });
+    expect(db._store.has(`artifacts/${APP_ID}/private/data/pendingClaims/claim-by-player`)).toBe(false);
+    expect(db._store.has(`artifacts/${APP_ID}/private/data/pendingClaims/claim-by-uid`)).toBe(false);
+    expect(
+      db._store.has(`artifacts/${APP_ID}/private/data/pendingClaims/claim-already-resolved`)
+    ).toBe(true);
+
+    const directSecond = await purgePendingClaimsForAccount({
+      db,
+      appId: APP_ID,
+      uid: 'uid-del-2',
+      playerId: 'player-del-2',
+    });
+    expect(directSecond).toEqual({ purgedClaimsCount: 0 });
   });
 });

@@ -2758,7 +2758,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
       email: CREDENTIALS.scout.email,
       password: CREDENTIALS.scout.password,
     });
-    await expect(page).toHaveURL(/\/scout$/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/scout(\?.*)?$/, { timeout: 15000 });
     await dismissTutorialIfOpen(page);
 
     await page.getByRole('button', { name: /^Account$/i }).click();
@@ -3571,6 +3571,209 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(clinicAfterDad.data?.guardianUids).toEqual(
       expect.arrayContaining([momUser.uid, dadUser.uid])
     );
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Pass 2 Flow 3: Claim This Profile modal, AdminPanel 1-click Pending Claims approval, and /claim?token=... zero-duplicate upgrade (desktop 1280x800 & mobile 390x844)', async ({ page }) => {
+    test.setTimeout(90000);
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const sha256 = (val) => createHash('sha256').update(String(val), 'utf8').digest('hex');
+    const assertNoHorizontalOverflow = async (label) => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `Horizontal overflow detected on ${label}: scrollWidth=${overflow.scrollWidth}, innerWidth=${overflow.innerWidth}`
+      ).toBeLessThanOrEqual(overflow.innerWidth);
+    };
+
+    const claimantEmail = 'sofia.flow3@test.com';
+    const claimantPass = 'SofiaFlow3Pass123!';
+    const claimantUser = await createAuthUser({
+      email: claimantEmail,
+      password: claimantPass,
+      name: 'Sofia Flow3',
+      emailVerified: true,
+    });
+
+    // Seed an unclaimed verified clinic profile with a DIFFERENT old clinic email
+    await setFirestoreDoc('players', 'player-claim-flow3', {
+      name: 'Sofia Flow3',
+      primaryPos: 'DB',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Succasunna',
+      state: 'NJ',
+      isVerified: true,
+      isHidden: false,
+      dnaScore: 8.9,
+      metrics: { sprint: '4.95s', shuttle: '4.40s', lDrill: '7.15s' },
+      verifiedMetrics: { sprint: '4.95s', shuttle: '4.40s', lDrill: '7.15s' },
+      createdAt: Date.now() - 86400000,
+    });
+    await setPlayerPiiDoc('player-claim-flow3', {
+      athleteEmail: 'old.clinic.sofia@test.com',
+      parentEmail: null,
+      guardianEmail: null,
+    });
+
+    // Seed claimant's unverified free-signup profile (must be merged/deleted upon accepting approved invite)
+    await setFirestoreDoc('players', 'player-free-flow3', {
+      name: 'Sofia Flow3',
+      primaryPos: 'DB',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Succasunna',
+      state: 'NJ',
+      gpa: '3.96',
+      hudlLink: 'https://www.hudl.com/video/3/555555',
+      isVerified: false,
+      isHidden: false,
+      athleteUid: claimantUser.uid,
+      ownerUid: claimantUser.uid,
+      metrics: {},
+      createdAt: Date.now() - 43200000,
+    });
+    await setPlayerPiiDoc('player-free-flow3', {
+      athleteUid: claimantUser.uid,
+      ownerUid: claimantUser.uid,
+      athleteEmail: claimantEmail,
+    });
+    await setFirestoreDoc('athletes', claimantUser.uid, {
+      uid: claimantUser.uid,
+      email: claimantEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-flow3',
+    });
+    await setFirestoreDoc('families', claimantUser.uid, {
+      uid: claimantUser.uid,
+      email: claimantEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-flow3',
+    });
+
+    // --- 1. MOBILE (390x844): SUBMIT "CLAIM THIS PROFILE" REQUEST FROM UNCLAIMED PROFILE ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/player/player-claim-flow3', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('open-request-claim-btn')).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile unclaimed profile page');
+
+    await page.getByTestId('open-request-claim-btn').click();
+    const claimModal = page.getByTestId('request-profile-claim-modal');
+    await expect(claimModal).toBeVisible();
+    await assertNoHorizontalOverflow('mobile request-profile-claim-modal');
+
+    await claimModal.getByTestId('request-claim-role-athlete').click();
+    await claimModal.getByTestId('request-claim-name-input').fill('Sofia Flow3');
+    await claimModal.getByTestId('request-claim-email-input').fill(claimantEmail);
+    await claimModal
+      .getByTestId('request-claim-note-input')
+      .fill('Attended the Nov 29 Turkey Bowl Clinic at Horseshoe Lake');
+    await claimModal.getByTestId('request-claim-submit-btn').click();
+
+    await expect(claimModal.getByTestId('request-claim-success')).toContainText(
+      "If your email matches our clinic records, you'll receive an invite right away. Otherwise, our team will review your request and follow up.",
+      { timeout: 15000 }
+    );
+    await claimModal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(claimModal).toBeHidden();
+
+    // --- 2. DESKTOP (1280x800): ADMIN REVIEWS & APPROVES IN 1 CLICK ---
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Coach / Admin Login',
+      email: CREDENTIALS.admin.email,
+      password: CREDENTIALS.admin.password,
+    });
+    await expect(page).toHaveURL(/\/admin(\?.*)?$/, { timeout: 15000 });
+
+    const claimsTab = page.getByTestId('admin-tab-claims');
+    await expect(claimsTab).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('admin-tab-claims-badge')).toHaveText('1', { timeout: 15000 });
+    await claimsTab.click();
+
+    const claimsQueue = page.getByTestId('admin-pending-claims-queue');
+    await expect(claimsQueue).toBeVisible();
+    await expect(claimsQueue).toContainText('Sofia Flow3');
+    await expect(claimsQueue).toContainText(claimantEmail);
+    await expect(claimsQueue).toContainText('Nov 29 Turkey Bowl Clinic');
+    await assertNoHorizontalOverflow('desktop /admin pending claims queue');
+
+    // Approve with 1 click
+    await claimsQueue.locator('[data-testid^="approve-claim-btn-"]').first().click();
+    await expect(page.getByTestId('admin-claim-resolve-toast')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('admin-pending-claims-empty')).toBeVisible({ timeout: 15000 });
+
+    // Confirm server created a single-use profile_claim invite in profileInvites
+    const invitesAfterApprove = await listPublicFirestoreDocs('profileInvites');
+    expect(
+      invitesAfterApprove.some(
+        (inv) =>
+          inv.data?.playerId === 'player-claim-flow3' &&
+          inv.data?.inviteType === 'profile_claim' &&
+          inv.data?.targetEmail === claimantEmail &&
+          inv.data?.targetRole === 'athlete' &&
+          inv.data?.status === 'pending'
+      )
+    ).toBe(true);
+
+    // --- 3. MOBILE (390x844) & DESKTOP: COMPLETE /claim?token=... FLOW -> ZERO DUPLICATE UPGRADE ---
+    await logoutViaNavbar(page);
+    const knownClaimToken = 'e2e-flow3-approved-claim-token-987654';
+    const knownClaimHash = sha256(knownClaimToken);
+    await setFirestoreDoc('profileInvites', knownClaimHash, {
+      playerId: 'player-claim-flow3',
+      athleteUid: null,
+      athleteName: 'Sofia Flow3',
+      targetEmail: claimantEmail,
+      targetParentEmail: null,
+      targetRole: 'athlete',
+      inviteType: 'profile_claim',
+      tokenHash: knownClaimHash,
+      fallbackCodeHash: sha256('PR-SOFA-2345'),
+      status: 'pending',
+      expiresAt: Date.now() + 72 * 60 * 60 * 1000,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/claim?token=${encodeURIComponent(knownClaimToken)}`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(page.getByTestId('claim-logged-out-prompt')).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile /claim flow3 logged-out');
+
+    await page.getByTestId('claim-signin-btn').click();
+    await expect(page.locator('input[placeholder="Enter email"]')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Athlete', exact: true }).click();
+    await page.locator('input[placeholder="Enter email"]').fill(claimantEmail);
+    await page.locator('input[placeholder="Enter password"]').fill(claimantPass);
+    await page.getByRole('button', { name: /Authenticate & Enter/i }).click();
+
+    await expect(page).toHaveURL(/\/athlete\?claimed=1/, { timeout: 20000 });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('parent-invite-claimed-toast')).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile /athlete?claimed=1 flow3');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await assertNoHorizontalOverflow('desktop /athlete?claimed=1 flow3');
+
+    // Confirm free duplicate was deleted and clinic profile upgraded cleanly
+    const freeAfter = await getFirestoreDoc('players', 'player-free-flow3');
+    expect(freeAfter.exists).toBe(false);
+    const clinicAfter = await getFirestoreDoc('players', 'player-claim-flow3');
+    expect(clinicAfter.exists).toBe(true);
+    expect(clinicAfter.data?.athleteUid).toBe(claimantUser.uid);
+    expect(clinicAfter.data?.isVerified).toBe(true);
+    expect(clinicAfter.data?.dnaScore).toBe(8.9);
+    expect(clinicAfter.data?.gpa).toBe('3.96');
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });

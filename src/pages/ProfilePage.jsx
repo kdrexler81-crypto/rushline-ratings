@@ -23,6 +23,7 @@ import {
 import { AthleteAvatar } from '../components/AthleteAvatar';
 import { RushLineWordmark } from '../components/BrandMark';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { RequestProfileClaimModal } from '../components/RequestProfileClaimModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { useApp } from '../context/AppContext';
 import { calculateDNAScore, getGradeFromGradYear, isMiddleSchool } from '../utils/dnaScore';
@@ -258,6 +259,7 @@ export const ProfilePage = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
+  const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
   const [forceBlurPreview, setForceBlurPreview] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -564,7 +566,22 @@ export const ProfilePage = ({
           >
             Back to Leaderboard
           </button>
+          {isAuthGate && id && (
+            <button
+              type="button"
+              data-testid="open-request-claim-btn"
+              onClick={() => setIsClaimModalOpen(true)}
+              className="w-full py-2.5 text-xs font-bold text-[#007A99] hover:text-[#0A192F] hover:underline transition-colors cursor-pointer"
+            >
+              Is this your profile? Claim it
+            </button>
+          )}
         </div>
+        <RequestProfileClaimModal
+          isOpen={isClaimModalOpen}
+          onClose={() => setIsClaimModalOpen(false)}
+          playerId={id || ''}
+        />
       </div>
     );
   }
@@ -1258,6 +1275,23 @@ export const ProfilePage = ({
                     </>
                   )}
                 </button>
+
+                {!isEmbedded &&
+                  player?.id &&
+                  !isOwner &&
+                  authRole !== 'admin' &&
+                  authRole !== 'recruiter' &&
+                  authRole !== 'scout' &&
+                  (!player.athleteUid || !player.guardianUid) && (
+                    <button
+                      type="button"
+                      data-testid="open-request-claim-btn"
+                      onClick={() => setIsClaimModalOpen(true)}
+                      className="w-full sm:w-auto min-h-[48px] px-4 py-3 rounded-xl bg-slate-50 hover:bg-[#0A192F] hover:text-[#00E5FF] border border-slate-200 text-[#0A192F] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] whitespace-nowrap"
+                    >
+                      Is this your profile? Claim it
+                    </button>
+                  )}
               </div>
             )}
           </div>
@@ -2334,6 +2368,13 @@ export const ProfilePage = ({
           </div>
         </div>
       )}
+
+      <RequestProfileClaimModal
+        isOpen={isClaimModalOpen}
+        onClose={() => setIsClaimModalOpen(false)}
+        playerId={player?.id || id || ''}
+        athleteName={player?.name || ''}
+      />
 
       <DeleteAccountModal
         isOpen={isDeleteModalOpen}

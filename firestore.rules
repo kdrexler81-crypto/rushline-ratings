@@ -180,6 +180,11 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
+      // --- PRIVATE PENDING PROFILE CLAIMS QUEUE -- SERVER-ONLY (ADMIN SDK ONLY) ---
+      match /private/data/pendingClaims/{claimId} {
+        allow read, write: if false;
+      }
+
       // --- PUBLIC DATA COLLECTIONS ---
       match /public/data {
 

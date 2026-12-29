@@ -19,6 +19,7 @@ import { AdminCampManager } from '../components/admin/AdminCampManager';
 import { AdminNewsManager } from '../components/admin/AdminNewsManager';
 import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
 import { AdminMergeProfilesCard } from '../components/admin/AdminMergeProfilesCard';
+import { AdminPendingClaimsQueue } from '../components/admin/AdminPendingClaimsQueue';
 import { AdminSelfReportedMetricsModal } from '../components/admin/AdminSelfReportedMetricsModal';
 import { hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMetricsSection';
 import { AthleteAvatar } from '../components/AthleteAvatar';
@@ -318,6 +319,27 @@ export const AdminPanel = ({ onBack }) => {
   const [togglingFeaturedId, setTogglingFeaturedId] = useState(null);
   const [selfReportedModalPlayer, setSelfReportedModalPlayer] = useState(null);
   const [selfReportedNotice, setSelfReportedNotice] = useState('');
+  const [pendingClaimsCount, setPendingClaimsCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin || !dbConfigured || !app || !appId) return undefined;
+    let active = true;
+    const fetchPendingCount = async () => {
+      try {
+        const fn = httpsCallable(functions || getFunctions(app), 'adminListPendingClaims');
+        const res = await fn({ appId });
+        if (active && typeof res?.data?.pendingCount === 'number') {
+          setPendingClaimsCount(res.data.pendingCount);
+        }
+      } catch {
+        // Non-blocking badge fetch
+      }
+    };
+    fetchPendingCount();
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, dbConfigured, app, appId, functions]);
   const [codeCopied, setCodeCopied] = useState(false);
   const [activeSeasonIdx, setActiveSeasonIdx] = useState(0);
 
@@ -1084,6 +1106,22 @@ export const AdminPanel = ({ onBack }) => {
          </button>
          <button onClick={() => setActiveTab('camps')} className={`flex-1 py-3 px-3 rounded-xl text-xs font-bold uppercase tracking-widest flex justify-center items-center gap-2 transition-all font-display ${activeTab === 'camps' ? 'bg-[#132F4C] text-white border-b-[3px] border-[#00E5FF] shadow-md' : 'text-[#B8C4D0] hover:text-white hover:bg-[#132F4C]/50 border-b-[3px] border-transparent'}`}>
           <Calendar size={16} className={`hidden sm:block ${activeTab === 'camps' ? 'text-[#00E5FF]' : ''}`}/> Camps &amp; Clinics
+         </button>
+         <button
+           type="button"
+           data-testid="admin-tab-claims"
+           onClick={() => setActiveTab('claims')}
+           className={`flex-1 py-3 px-3 rounded-xl text-xs font-bold uppercase tracking-widest flex justify-center items-center gap-2 transition-all font-display ${activeTab === 'claims' ? 'bg-[#132F4C] text-white border-b-[3px] border-[#00E5FF] shadow-md' : 'text-[#B8C4D0] hover:text-white hover:bg-[#132F4C]/50 border-b-[3px] border-transparent'}`}
+         >
+          <ShieldCheck size={16} className={`hidden sm:block ${activeTab === 'claims' ? 'text-[#00E5FF]' : ''}`}/> Pending Claims
+          {pendingClaimsCount > 0 && (
+            <span
+              data-testid="admin-tab-claims-badge"
+              className="bg-[#00E5FF] text-[#0A192F] font-black rounded-full px-2 py-0.5 text-[10px] tabular-nums"
+            >
+              {pendingClaimsCount}
+            </span>
+          )}
          </button>
       </div>
 
@@ -2119,6 +2157,14 @@ export const AdminPanel = ({ onBack }) => {
         )}
         {activeTab === 'camps' && (
           <AdminCampManager />
+        )}
+        {activeTab === 'claims' && (
+          <AdminPendingClaimsQueue
+            app={app}
+            appId={appId}
+            functionsInstance={functions}
+            onPendingCountChange={setPendingClaimsCount}
+          />
         )}
 
         <AdminSelfReportedMetricsModal

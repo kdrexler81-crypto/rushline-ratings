@@ -2327,4 +2327,52 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       }
     });
   });
+
+  // =========================================================================
+  // PASS 2: pendingClaims SERVER-ONLY LOCKDOWN (DENY ALL CLIENT READ/WRITE)
+  // =========================================================================
+  describe('Pass 2 -- pendingClaims Server-Only Lockdown', () => {
+    it('DENIES all client reads and writes to private/data/pendingClaims for unauthenticated, Athlete, Parent, Scout, fakeAdmin, and Admin clients', async () => {
+      const claimPath = (...segs) => ['artifacts', APP_ID, 'private', 'data', 'pendingClaims', ...segs];
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), ...claimPath('claim-1')), {
+          playerId: 'player-1',
+          athleteDisplayName: 'Taylor Athlete',
+          requesterEmail: 'claimant@test.com',
+          requesterName: 'Claimant User',
+          requestedRole: 'athlete',
+          note: 'Attended camp',
+          status: 'pending',
+          createdAt: Date.now(),
+        });
+      });
+
+      const contexts = [
+        ['unauthenticated', testEnv.unauthenticatedContext().firestore()],
+        ['athlete', testEnv.authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true }).firestore()],
+        ['parent', testEnv.authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true }).firestore()],
+        ['scout', testEnv.authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true }).firestore()],
+        ['fakeAdmin', testEnv.authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: false }).firestore()],
+        ['admin', testEnv.authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true }).firestore()],
+      ];
+
+      for (const [, db] of contexts) {
+        const existingRef = doc(db, ...claimPath('claim-1'));
+        const newRef = doc(db, ...claimPath('claim-client-injected'));
+
+        await assertFails(getDoc(existingRef));
+        await assertFails(getDocs(collection(db, ...claimPath())));
+        await assertFails(
+          setDoc(newRef, {
+            playerId: 'player-1',
+            requesterEmail: 'spam@test.com',
+            status: 'pending',
+          })
+        );
+        await assertFails(updateDoc(existingRef, { status: 'approved' }));
+        await assertFails(deleteDoc(existingRef));
+      }
+    });
+  });
 });

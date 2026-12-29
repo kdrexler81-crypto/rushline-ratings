@@ -77,6 +77,9 @@ const {
   executeClaimVerifiedProfileByEmail,
   executeCreateParentInvite,
   executeAcceptParentInvite,
+  executeRequestProfileClaim,
+  executeAdminListPendingClaims,
+  executeAdminResolveProfileClaim,
   revokePendingParentInvitesForAccount,
   executeRevokePendingParentInvites,
 } = require("./profileClaimHelpers");
@@ -2753,6 +2756,113 @@ exports.revokePendingParentInvites = onCall(
       });
       if (err instanceof HttpsError) throw err;
       throw new HttpsError("internal", "Unable to revoke pending invites right now.");
+    }
+  }
+);
+
+// --- 21B. PASS 2 FLOW 3: PUBLIC PROFILE CLAIM REQUESTS & ADMIN REVIEW QUEUE ---
+exports.requestProfileClaim = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [resendApiKey],
+  },
+  async (request) => {
+    try {
+      let resolvedResendKey = "";
+      try {
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        resolvedResendKey = String(process.env.RESEND_API_KEY || "").trim();
+      }
+
+      return await executeRequestProfileClaim({
+        request,
+        db,
+        resendApiKey: resolvedResendKey,
+        logger,
+      });
+    } catch (err) {
+      logger.error("requestProfileClaim error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to submit your claim request right now.");
+    }
+  }
+);
+
+exports.adminListPendingClaims = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeAdminListPendingClaims({ request, db });
+    } catch (err) {
+      logger.error("adminListPendingClaims error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to load pending profile claims right now.");
+    }
+  }
+);
+
+exports.adminResolveProfileClaim = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [resendApiKey],
+  },
+  async (request) => {
+    try {
+      let resolvedResendKey = "";
+      try {
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        resolvedResendKey = String(process.env.RESEND_API_KEY || "").trim();
+      }
+
+      return await executeAdminResolveProfileClaim({
+        request,
+        db,
+        resendApiKey: resolvedResendKey,
+        logger,
+      });
+    } catch (err) {
+      logger.error("adminResolveProfileClaim error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to resolve this profile claim right now.");
+    }
+  }
+);
+
+exports.acceptProfileInvite = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeAcceptParentInvite({ request, db, logger });
+    } catch (err) {
+      logger.error("acceptProfileInvite error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to accept invite right now.");
     }
   }
 );
