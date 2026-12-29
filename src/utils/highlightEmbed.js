@@ -1,5 +1,5 @@
 // src/utils/highlightEmbed.js
-// Strict HTTPS-only highlight video URL parser & inline embed normalizer for YouTube, Hudl, and FieldLevel.
+// Strict HTTPS-only highlight video URL parser & inline embed normalizer for YouTube, Hudl, Google Drive, and FieldLevel.
 
 const YOUTUBE_HOSTS = new Set([
   'www.youtube.com',
@@ -16,18 +16,24 @@ const HUDL_HOSTS = new Set([
   'm.hudl.com',
 ]);
 
+const GOOGLE_DRIVE_HOSTS = new Set([
+  'drive.google.com',
+]);
+
 const FIELDLEVEL_HOST_REGEX = /^(?:[a-z0-9-]+\.)*fieldlevel\.com$/;
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+const GOOGLE_DRIVE_ID_REGEX = /^[A-Za-z0-9_-]+$/;
+const GOOGLE_DRIVE_FILE_PATH_REGEX = /^\/file\/d\/([A-Za-z0-9_-]+)\/(?:view|preview)\/?$/i;
 const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
 const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
 const HUDL_SHORT_PATH_REGEX = /^\/v\/([A-Za-z0-9_-]+)\/?$/i;
 
 /**
  * Parses a highlight video URL and returns inline <iframe> embed instructions by default
- * for YouTube, Hudl, and FieldLevel.
+ * for YouTube, Hudl, Google Drive, and FieldLevel.
  *
  * Strictly requires `https://` protocol and allowlisted hosts (`youtube.com`, `youtu.be`,
- * `youtube-nocookie.com`, `hudl.com`, `fieldlevel.com`).
+ * `youtube-nocookie.com`, `hudl.com`, `drive.google.com`, `fieldlevel.com`).
  * Returns `null` for `http:`, `javascript:`, `data:`, malformed strings,
  * path-traversal attempts, bare root domains, or unsupported hosts.
  */
@@ -149,7 +155,33 @@ export function getHighlightEmbed(rawUrl) {
     };
   }
 
-  // 3. FieldLevel — open in a new tab via branded link card (FieldLevel blocks cross-origin framing)
+  // 3. Google Drive (/file/d/{fileId}/view, /file/d/{fileId}/preview, /open?id={fileId})
+  //    Ignores query params such as ?usp=drivesdk or ?usp=sharing and canonicalizes to /preview & /view.
+  if (GOOGLE_DRIVE_HOSTS.has(host)) {
+    let fileId = '';
+    const fileMatch = parsed.pathname.match(GOOGLE_DRIVE_FILE_PATH_REGEX);
+    if (fileMatch) {
+      fileId = fileMatch[1];
+    } else if (/^\/open\/?$/i.test(parsed.pathname)) {
+      fileId = (parsed.searchParams.get('id') || '').trim();
+    }
+
+    if (GOOGLE_DRIVE_ID_REGEX.test(fileId)) {
+      return {
+        type: 'iframe',
+        platform: 'google_drive',
+        platformName: 'Google Drive',
+        label: 'Google Drive Highlight',
+        embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+        externalUrl: `https://drive.google.com/file/d/${fileId}/view`,
+        ctaLabel: 'Watch on Google Drive',
+        helperText: 'Opens official highlight video on Google Drive in a new tab.',
+      };
+    }
+    return null;
+  }
+
+  // 4. FieldLevel — open in a new tab via branded link card (FieldLevel blocks cross-origin framing)
   if (FIELDLEVEL_HOST_REGEX.test(host)) {
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
     if (!cleanPath || cleanPath === '/') {

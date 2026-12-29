@@ -11,7 +11,7 @@ import {
   hasVisibleSelfReportedMetrics,
 } from '../src/components/AthleteSubmittedMetricsSection.jsx';
 
-describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validation', () => {
+describe('getHighlightEmbed — YouTube, Hudl, Google Drive, FieldLevel & strict HTTPS validation', () => {
   it('normalizes YouTube watch, youtu.be, shorts, live, embed, youtube-nocookie, and iframe snippet URLs into https iframe embeds', () => {
     const urls = [
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -95,6 +95,57 @@ describe('getHighlightEmbed — YouTube, Hudl, FieldLevel & strict HTTPS validat
 
     // Bare root Hudl domain with no path is still rejected
     expect(getHighlightEmbed('https://www.hudl.com/')).toBeNull();
+  });
+
+  it('normalizes Google Drive /file/d/{id}/(view|preview) (including ?usp=drivesdk / ?usp=sharing) and /open?id={id} into https iframe embeds', () => {
+    const fileId = '1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU';
+    const expected = {
+      type: 'iframe',
+      platform: 'google_drive',
+      platformName: 'Google Drive',
+      label: 'Google Drive Highlight',
+      embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+      externalUrl: `https://drive.google.com/file/d/${fileId}/view`,
+      ctaLabel: 'Watch on Google Drive',
+    };
+
+    // Explicit reported athlete profile URL with ?usp=drivesdk
+    const driveSdkRes = getHighlightEmbed(
+      'https://drive.google.com/file/d/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU/preview?usp=drivesdk'
+    );
+    expect(driveSdkRes).toMatchObject(expected);
+
+    const otherValidUrls = [
+      `https://drive.google.com/file/d/${fileId}/view`,
+      `https://drive.google.com/file/d/${fileId}/view?usp=sharing`,
+      `https://drive.google.com/file/d/${fileId}/preview/`,
+      `https://drive.google.com/open?id=${fileId}`,
+      `<iframe src="https://drive.google.com/file/d/${fileId}/preview?usp=drivesdk" width="640" height="480"></iframe>`,
+    ];
+
+    for (const url of otherValidUrls) {
+      expect(getHighlightEmbed(url), `Expected valid Google Drive embed for ${url}`).toMatchObject(expected);
+    }
+
+    expect(
+      normalizeHighlightUrlForSave(
+        `<iframe src="https://drive.google.com/file/d/${fileId}/preview?usp=drivesdk"></iframe>`
+      )
+    ).toBe(`https://drive.google.com/file/d/${fileId}/preview`);
+
+    // Invalid Google Drive URLs / non-HTTPS / spoofed hosts must be rejected
+    const invalidDriveUrls = [
+      `http://drive.google.com/file/d/${fileId}/preview?usp=drivesdk`,
+      'https://drive.google.com/',
+      'https://drive.google.com/open',
+      'https://drive.google.com/open?id=bad/id',
+      'https://drive.google.com/drive/folders/1BYnU7F0WO52c0gwX63KUWfJJFxC4ZlMU',
+      `https://evil-drive.google.com/file/d/${fileId}/preview`,
+      `https://drive.google.com.evil.com/file/d/${fileId}/preview`,
+    ];
+    for (const bad of invalidDriveUrls) {
+      expect(getHighlightEmbed(bad), `Expected rejection for ${bad}`).toBeNull();
+    }
   });
 
   it('returns type: link fallback for FieldLevel highlight/profile/video URLs and rejects bare root domain', () => {
