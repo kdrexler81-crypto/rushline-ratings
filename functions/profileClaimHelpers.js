@@ -1,0 +1,1132 @@
+// functions/profileClaimHelpers.js
+// Pass 1 server-side helpers for:
+//   Flow 1: Verified-email auto-claim (checkUnclaimedProfileByEmail, claimVerifiedProfileByEmail)
+//   Flow 2: Athlete-to-parent invite (createParentInvite, acceptParentInvite)
+//   Deletion parity: revokePendingParentInvitesForAccount
+//
+// Security & privacy invariants:
+// - Every callable enforces request.auth != null AND request.auth.token.email_verified === true.
+// - Raw invite tokens and backup codes are NEVER stored in Firestore (SHA-256 hashes only).
+// - Emails, tokens, and backup codes are NEVER logged or exposed in public player docs or auditLogs.
+// - All Firestore transaction reads strictly precede writes.
+
+const crypto = require("node:crypto");
+const { HttpsError } = require("firebase-functions/v2/https");
+const {
+  assertSafeId,
+  escapeHtml,
+  getVerifiedAuthEmail,
+  sanitizeEmailSubject,
+  validateEmailInput,
+} = require("./securityHelpers");
+const {
+  buildSanitizedPlayerAuditMeta,
+} = require("./clinicVerificationHelpers");
+
+const PARENT_INVITE_TTL_MS = 72 * 60 * 60 * 1000; // 72 hours
+const PARENT_INVITE_MAX_24H = 3; // 3 parent invites per 24h per athlete UID
+const PARENT_INVITE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const FALLBACK_CODE_MAX_FAILED_15M = 5; // 5 failed fallbackCode attempts per 15 min per UID
+const FALLBACK_CODE_FAILED_WINDOW_MS = 15 * 60 * 1000;
+const INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function sha256Hex(value) {
+  return crypto
+    .createHash("sha256")
+    .update(String(value ?? ""), "utf8")
+    .digest("hex");
+}
+
+function generateInviteToken(randomBytesFn = crypto.randomBytes) {
+  return randomBytesFn(32).toString("base64url");
+}
+
+function generateInviteFallbackCode(randomIntFn = crypto.randomInt) {
+  const pick = (n) => {
+    let out = "";
+    for (let i = 0; i < n; i += 1) {
+      out += INVITE_CODE_ALPHABET[randomIntFn(0, INVITE_CODE_ALPHABET.length)];
+    }
+    return out;
+  };
+  return `PR-${pick(4)}-${pick(4)}`;
+}
+
+function normalizeInviteFallbackCode(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().toUpperCase();
+}
+
+function isNonEmptyString(v) {
+  return typeof v === "string" && v.trim() !== "";
+}
+
+function isBlankValue(v) {
+  return v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+}
+
+/**
+ * Strictly enforce authenticated user + verified email token claim.
+ */
+function requireVerifiedAuth(request) {
+  if (!request?.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Please sign in to continue.");
+  }
+  const verifiedEmail = getVerifiedAuthEmail(request);
+  if (!verifiedEmail) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Please verify your email address before continuing."
+    );
+  }
+  return {
+    uid: assertSafeId(request.auth.uid, "uid"),
+    verifiedEmail,
+  };
+}
+
+/**
+ * Find an unclaimed verified clinic profile matching the caller's verified email
+ * via server-only private/data/playerPii lookups. Never exposes raw emails to caller.
+ */
+async function findUnclaimedVerifiedMatchByEmail({ db, appId, uid, verifiedEmail }) {
+  const piiCol = db.collection(`artifacts/${appId}/private/data/playerPii`);
+  const playersCol = db.collection(`artifacts/${appId}/public/data/players`);
+
+  // Check if user already owns/links a verified profile
+  const [alreadyAthSnap, alreadyGuardSnap, alreadyGuardListSnap] = await Promise.all([
+    playersCol.where("athleteUid", "==", uid).get().catch(() => ({ docs: [] })),
+    playersCol.where("guardianUid", "==", uid).get().catch(() => ({ docs: [] })),
+    playersCol.where("guardianUids", "array-contains", uid).get().catch(() => ({ docs: [] })),
+  ]);
+
+  const linkedExistingDocs = new Map();
+  for (const snap of [alreadyAthSnap, alreadyGuardSnap, alreadyGuardListSnap]) {
+    for (const d of snap?.docs || []) {
+      linkedExistingDocs.set(d.id, d.data() || {});
+    }
+  }
+  for (const [, pData] of linkedExistingDocs.entries()) {
+    if (pData.isVerified === true && !isNonEmptyString(pData.mergedIntoId)) {
+      return { found: false, alreadyVerified: true };
+    }
+  }
+
+  // Query private playerPii by verified email (athleteEmail, guardianEmail, parentEmail)
+  const [athPiiSnap, guardPiiSnap, parentPiiSnap] = await Promise.all([
+    piiCol.where("athleteEmail", "==", verifiedEmail).get().catch(() => ({ docs: [] })),
+    piiCol.where("guardianEmail", "==", verifiedEmail).get().catch(() => ({ docs: [] })),
+    piiCol.where("parentEmail", "==", verifiedEmail).get().catch(() => ({ docs: [] })),
+  ]);
+
+  const candidates = [];
+  const seenIds = new Set();
+
+  for (const d of athPiiSnap?.docs || []) {
+    if (seenIds.has(d.id)) continue;
+    seenIds.add(d.id);
+    candidates.push({ playerId: d.id, matchRole: "athlete", piiData: d.data() || {} });
+  }
+  for (const snap of [guardPiiSnap, parentPiiSnap]) {
+    for (const d of snap?.docs || []) {
+      if (seenIds.has(d.id)) continue;
+      seenIds.add(d.id);
+      candidates.push({ playerId: d.id, matchRole: "parent", piiData: d.data() || {} });
+    }
+  }
+
+  for (const cand of candidates) {
+    const pSnap = await db.doc(`artifacts/${appId}/public/data/players/${cand.playerId}`).get();
+    if (!pSnap.exists) continue;
+    const pData = pSnap.data() || {};
+    if (pData.isVerified !== true || isNonEmptyString(pData.mergedIntoId)) continue;
+
+    if (cand.matchRole === "athlete") {
+      if (isNonEmptyString(pData.athleteUid) && pData.athleteUid !== uid) continue;
+    } else {
+      const existingGuardUids = Array.isArray(pData.guardianUids) ? pData.guardianUids : [];
+      if (
+        (isNonEmptyString(pData.guardianUid) && pData.guardianUid !== uid) ||
+        existingGuardUids.includes(uid)
+      ) {
+        continue;
+      }
+    }
+
+    return {
+      found: true,
+      alreadyVerified: false,
+      playerId: cand.playerId,
+      matchRole: cand.matchRole,
+      athleteName: pData.name || "Verified Athlete",
+      gradYear: pData.gradYear ?? null,
+      primaryPos: pData.primaryPos || "ATH",
+      dnaScore: typeof pData.dnaScore === "number" && pData.dnaScore > 0 ? pData.dnaScore : null,
+    };
+  }
+
+  return { found: false, alreadyVerified: false };
+}
+
+/**
+ * Callable 1: checkUnclaimedProfileByEmail
+ */
+async function executeCheckUnclaimedProfileByEmail({ request, db } = {}) {
+  const { uid, verifiedEmail } = requireVerifiedAuth(request);
+  const cleanAppId = assertSafeId(request?.data?.appId, "appId");
+
+  return await findUnclaimedVerifiedMatchByEmail({
+    db,
+    appId: cleanAppId,
+    uid,
+    verifiedEmail,
+  });
+}
+
+/**
+ * Callable 2: claimVerifiedProfileByEmail
+ * Atomically links the verified clinic profile to the authenticated user and merges/removes
+ * any unverified free-signup duplicate so zero duplicate `players` docs exist.
+ */
+async function executeClaimVerifiedProfileByEmail({
+  request,
+  db,
+  nowFn = Date.now,
+  logger = null,
+} = {}) {
+  const { uid, verifiedEmail } = requireVerifiedAuth(request);
+  const data = request?.data || {};
+  const cleanAppId = assertSafeId(data.appId, "appId");
+  const requestedPlayerId = isNonEmptyString(data.playerId)
+    ? assertSafeId(data.playerId, "playerId")
+    : "";
+
+  // Resolve target verified profile first (re-validated inside transaction)
+  let targetPlayerId = requestedPlayerId;
+  let inferredRole = null;
+  if (!targetPlayerId) {
+    const match = await findUnclaimedVerifiedMatchByEmail({
+      db,
+      appId: cleanAppId,
+      uid,
+      verifiedEmail,
+    });
+    if (!match.found || !match.playerId) {
+      throw new HttpsError(
+        "not-found",
+        "No unclaimed verified RushLine profile matched your verified email address."
+      );
+    }
+    targetPlayerId = match.playerId;
+    inferredRole = match.matchRole;
+  }
+
+  const targetPlayerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${targetPlayerId}`);
+  const targetPiiRef = db.doc(`artifacts/${cleanAppId}/private/data/playerPii/${targetPlayerId}`);
+  const athleteRoleRef = db.doc(`artifacts/${cleanAppId}/public/data/athletes/${uid}`);
+  const parentRoleRef = db.doc(`artifacts/${cleanAppId}/public/data/parents/${uid}`);
+  const familyRoleRef = db.doc(`artifacts/${cleanAppId}/public/data/families/${uid}`);
+  const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const now = nowFn();
+
+    // --- PHASE 1: ALL READS BEFORE WRITES ---
+    const [targetSnap, targetPiiSnap, athRoleSnap, parRoleSnap, famRoleSnap] = await Promise.all([
+      tx.get(targetPlayerRef),
+      tx.get(targetPiiRef),
+      tx.get(athleteRoleRef),
+      tx.get(parentRoleRef),
+      tx.get(familyRoleRef),
+    ]);
+
+    if (!targetSnap.exists || !targetPiiSnap.exists) {
+      throw new HttpsError("not-found", "Verified profile not found.");
+    }
+
+    const targetData = targetSnap.data() || {};
+    const targetPiiData = targetPiiSnap.data() || {};
+
+    if (targetData.isVerified !== true || isNonEmptyString(targetData.mergedIntoId)) {
+      throw new HttpsError("failed-precondition", "This profile is not eligible for verified email claiming.");
+    }
+
+    const piiAthleteEmail = validateEmailInput(targetPiiData.athleteEmail) || "";
+    const piiGuardianEmail =
+      validateEmailInput(targetPiiData.guardianEmail) ||
+      validateEmailInput(targetPiiData.parentEmail) ||
+      "";
+
+    const matchesAthlete = piiAthleteEmail === verifiedEmail;
+    const matchesParent = piiGuardianEmail === verifiedEmail;
+
+    if (!matchesAthlete && !matchesParent) {
+      throw new HttpsError(
+        "permission-denied",
+        "Your verified email address does not match this clinic profile."
+      );
+    }
+
+    // Determine role (prefer explicit role doc if user matches both, else athlete > parent)
+    let matchRole = inferredRole;
+    if (!matchRole) {
+      if (matchesAthlete && matchesParent) {
+        matchRole = parRoleSnap.exists && !athRoleSnap.exists ? "parent" : "athlete";
+      } else {
+        matchRole = matchesAthlete ? "athlete" : "parent";
+      }
+    }
+
+    if (matchRole === "athlete") {
+      if (isNonEmptyString(targetData.athleteUid) && targetData.athleteUid !== uid) {
+        throw new HttpsError("failed-precondition", "This verified profile has already been claimed.");
+      }
+    } else {
+      if (isNonEmptyString(targetData.guardianUid) && targetData.guardianUid !== uid) {
+        throw new HttpsError("failed-precondition", "This verified profile already has a linked parent.");
+      }
+    }
+
+    // Check if caller currently has a separate free-signup unverified profile so we upgrade without duplicating
+    const candidateFreeIds = Array.from(
+      new Set(
+        [
+          athRoleSnap.exists ? athRoleSnap.data()?.linkedAthleteId : null,
+          parRoleSnap.exists ? parRoleSnap.data()?.linkedAthleteId : null,
+          famRoleSnap.exists ? famRoleSnap.data()?.linkedAthleteId : null,
+        ].filter((id) => isNonEmptyString(id) && id !== targetPlayerId)
+      )
+    );
+
+    let freePlayerRef = null;
+    let freePiiRef = null;
+    let freePlayerSnap = null;
+    let freePiiSnap = null;
+
+    if (candidateFreeIds.length > 0) {
+      const freeId = assertSafeId(candidateFreeIds[0], "freePlayerId");
+      freePlayerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${freeId}`);
+      freePiiRef = db.doc(`artifacts/${cleanAppId}/private/data/playerPii/${freeId}`);
+      [freePlayerSnap, freePiiSnap] = await Promise.all([
+        tx.get(freePlayerRef),
+        tx.get(freePiiRef),
+      ]);
+    }
+
+    // Also find any pending profileInvites referencing the free profile so we repoint them
+    let freeInviteSnaps = [];
+    if (freePlayerSnap?.exists && freePlayerSnap.data()?.isVerified !== true) {
+      const invitesCol = db.collection(`artifacts/${cleanAppId}/public/data/profileInvites`);
+      if (invitesCol && typeof invitesCol.where === "function") {
+        const invQSnap = await tx.get(invitesCol.where("playerId", "==", freePlayerSnap.id));
+        freeInviteSnaps = Array.isArray(invQSnap?.docs) ? invQSnap.docs : [];
+      }
+    }
+
+    // --- PHASE 2: COMPUTE UPGRADED TARGET UPDATES (NEVER OVERWRITING VERIFIED METRICS/SCORE) ---
+    const targetUpdates = {
+      isHidden: false,
+      updatedAt: now,
+    };
+    const targetPiiUpdates = {
+      updatedAt: now,
+    };
+
+    if (matchRole === "athlete") {
+      targetUpdates.athleteUid = uid;
+      if (isBlankValue(targetData.ownerUid)) targetUpdates.ownerUid = uid;
+      targetPiiUpdates.athleteUid = uid;
+      if (isBlankValue(targetPiiData.ownerUid)) targetPiiUpdates.ownerUid = uid;
+    } else {
+      const mergedGuardianUids = Array.from(
+        new Set([
+          uid,
+          ...(Array.isArray(targetData.guardianUids) ? targetData.guardianUids : []),
+          ...(isNonEmptyString(targetData.guardianUid) ? [targetData.guardianUid] : []),
+        ])
+      );
+      targetUpdates.guardianUid = targetData.guardianUid || uid;
+      targetUpdates.guardianUids = mergedGuardianUids;
+      targetUpdates.hasGuardianEmail = true;
+      targetUpdates.parentLinkPending = false;
+      targetPiiUpdates.guardianUid = targetPiiData.guardianUid || uid;
+      targetPiiUpdates.guardianEmail = verifiedEmail;
+      targetPiiUpdates.parentEmail = verifiedEmail;
+    }
+
+    let upgradedFromFreeProfileId = null;
+    if (freePlayerSnap?.exists) {
+      const freeData = freePlayerSnap.data() || {};
+      const freePii = freePiiSnap?.exists ? freePiiSnap.data() || {} : {};
+      const callerOwnsFree =
+        freeData.isVerified !== true &&
+        (freeData.athleteUid === uid ||
+          freeData.guardianUid === uid ||
+          freeData.ownerUid === uid);
+
+      if (callerOwnsFree) {
+        upgradedFromFreeProfileId = freePlayerSnap.id;
+
+        // Backfill non-verified profile fields from free-signup into the verified profile
+        const safeBackfillFields = [
+          "avatar",
+          "bio",
+          "city",
+          "state",
+          "externalClub",
+          "gpa",
+          "sat",
+          "satAct",
+          "height",
+          "weight",
+          "hudlLink",
+          "hudlProfileUrl",
+          "maxPrepsUrl",
+          "ncsaUrl",
+          "instagramReelsUrl",
+          "twitter",
+          "instagram",
+          "youtube",
+          "tiktok",
+          "secondaryPos",
+        ];
+        for (const field of safeBackfillFields) {
+          if (isBlankValue(targetData[field]) && isNonEmptyString(freeData[field])) {
+            targetUpdates[field] = freeData[field];
+          }
+        }
+        for (const arrField of ["targetSchools", "offers", "awards", "coachReferences"]) {
+          const targetArr = Array.isArray(targetData[arrField]) ? targetData[arrField] : [];
+          const freeArr = Array.isArray(freeData[arrField]) ? freeData[arrField] : [];
+          if (targetArr.length === 0 && freeArr.length > 0) {
+            targetUpdates[arrField] = freeArr;
+          }
+        }
+        if (
+          freeData.recruitingChecklist &&
+          typeof freeData.recruitingChecklist === "object" &&
+          !targetData.recruitingChecklist
+        ) {
+          targetUpdates.recruitingChecklist = freeData.recruitingChecklist;
+        }
+        if (
+          freeData.selfReportedMetrics &&
+          typeof freeData.selfReportedMetrics === "object" &&
+          !targetData.selfReportedMetrics
+        ) {
+          targetUpdates.selfReportedMetrics = freeData.selfReportedMetrics;
+        }
+        // Preserve any already-linked parent/athlete UIDs from the free profile
+        if (isBlankValue(targetData.guardianUid) && isNonEmptyString(freeData.guardianUid)) {
+          targetUpdates.guardianUid = freeData.guardianUid;
+          targetPiiUpdates.guardianUid = freeData.guardianUid;
+        }
+        if (isBlankValue(targetData.athleteUid) && isNonEmptyString(freeData.athleteUid)) {
+          targetUpdates.athleteUid = freeData.athleteUid;
+          targetPiiUpdates.athleteUid = freeData.athleteUid;
+        }
+        if (Array.isArray(freeData.guardianUids) && freeData.guardianUids.length > 0) {
+          const existingG = Array.isArray(targetUpdates.guardianUids)
+            ? targetUpdates.guardianUids
+            : Array.isArray(targetData.guardianUids)
+            ? targetData.guardianUids
+            : [];
+          targetUpdates.guardianUids = Array.from(new Set([...existingG, ...freeData.guardianUids]));
+        }
+        if (isBlankValue(piiGuardianEmail) && validateEmailInput(freePii.guardianEmail)) {
+          const gEmail = validateEmailInput(freePii.guardianEmail);
+          targetPiiUpdates.guardianEmail = gEmail;
+          targetPiiUpdates.parentEmail = gEmail;
+          targetUpdates.hasGuardianEmail = true;
+          targetUpdates.parentLinkPending = false;
+        }
+        if (isBlankValue(piiAthleteEmail) && validateEmailInput(freePii.athleteEmail)) {
+          targetPiiUpdates.athleteEmail = validateEmailInput(freePii.athleteEmail);
+        }
+      }
+    }
+
+    // --- PHASE 3: EXECUTE WRITES ---
+    tx.update(targetPlayerRef, targetUpdates);
+    tx.set(targetPiiRef, targetPiiUpdates, { merge: true });
+
+    const rolePayload = {
+      uid,
+      email: verifiedEmail,
+      role: matchRole,
+      linkedAthleteId: targetPlayerId,
+      updatedAt: now,
+    };
+    if (matchRole === "athlete") {
+      tx.set(athleteRoleRef, rolePayload, { merge: true });
+    } else {
+      tx.set(parentRoleRef, rolePayload, { merge: true });
+    }
+    tx.set(familyRoleRef, rolePayload, { merge: true });
+
+    // Remove the unverified free-signup duplicate so zero duplicate players docs remain
+    if (upgradedFromFreeProfileId && freePlayerRef) {
+      tx.delete(freePlayerRef);
+      if (freePiiSnap?.exists && freePiiRef) {
+        tx.delete(freePiiRef);
+      }
+      for (const invDoc of freeInviteSnaps) {
+        if (invDoc.exists && invDoc.data()?.status === "pending") {
+          tx.update(invDoc.ref, { playerId: targetPlayerId, updatedAt: now });
+        }
+      }
+    }
+
+    tx.set(auditRef, {
+      action: "claimVerifiedProfileByEmail",
+      actorUid: uid,
+      playerId: targetPlayerId,
+      matchRole,
+      upgradedFromFreeProfileId,
+      postTargetMeta: buildSanitizedPlayerAuditMeta({ ...targetData, ...targetUpdates }),
+      createdAt: now,
+    });
+
+    return {
+      playerId: targetPlayerId,
+      matchRole,
+      upgradedFromFreeProfileId,
+      athleteName: targetData.name || "Verified Athlete",
+      dnaScore: typeof targetData.dnaScore === "number" ? targetData.dnaScore : null,
+      isVerified: true,
+    };
+  });
+
+  logger?.info?.("claimVerifiedProfileByEmail completed", {
+    playerId: txResult.playerId,
+    matchRole: txResult.matchRole,
+    upgradedFromFreeProfile: Boolean(txResult.upgradedFromFreeProfileId),
+  });
+
+  return {
+    success: true,
+    ...txResult,
+  };
+}
+
+/**
+ * Build plainspoken coach-to-parent invite email payload for Resend
+ * (Midnight Navy #0A192F, Crisp White #FFFFFF, Electric Cyan #00E5FF, Inter font).
+ */
+function buildParentInviteEmailPayload({
+  to,
+  athleteName,
+  magicLinkUrl,
+  fallbackCode,
+  expiresHours = 72,
+}) {
+  const normalizedTo = validateEmailInput(to);
+  if (!normalizedTo) {
+    throw new HttpsError("invalid-argument", "Invalid parent email address.");
+  }
+
+  const cleanAthleteName = String(athleteName || "your athlete")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 120);
+  const safeName = escapeHtml(cleanAthleteName);
+  const safeLink = escapeHtml(magicLinkUrl);
+  const safeCode = escapeHtml(fallbackCode);
+  const subject = sanitizeEmailSubject(
+    `${cleanAthleteName} invited you to connect on RushLine Ratings`
+  );
+
+  const html = `<!doctype html>
+<html lang="en">
+  <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0A192F;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; padding: 24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 560px; background-color: #FFFFFF; border: 1px solid #cbd5e1; border-radius: 16px; overflow: hidden;">
+            <tr>
+              <td style="background-color: #0A192F; padding: 22px 28px; border-bottom: 3px solid #00E5FF;">
+                <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #00E5FF; text-transform: uppercase;">RushLine Ratings</p>
+                <h1 style="margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; color: #FFFFFF;">Connect as Parent / Guardian</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 26px 28px; background-color: #FFFFFF;">
+                <p style="margin: 0 0 14px 0; font-size: 14px; line-height: 1.6; color: #0A192F;">Hi there,</p>
+                <p style="margin: 0 0 14px 0; font-size: 14px; line-height: 1.6; color: #334155;"><strong style="color: #0A192F;">${safeName}</strong> invited you to connect your parent account on RushLine Ratings. Linking your account unlocks college coach messaging and gives you full oversight through the Family Compliance Inbox.</p>
+                <p style="margin: 0 0 20px 0;">
+                  <a href="${safeLink}" style="display: inline-block; background-color: #00E5FF; color: #0A192F; text-decoration: none; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 13px 24px; border-radius: 10px;">Accept Parent Invite</a>
+                </p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 20px 0; background-color: #f8fafc; border-radius: 12px; border: 1px solid #cbd5e1;">
+                  <tr>
+                    <td style="padding: 16px 20px; text-align: center;">
+                      <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #475569;">Backup Code (Valid ${expiresHours} Hours)</p>
+                      <p style="margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.08em; color: #0A192F;">${safeCode}</p>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin: 0 0 14px 0; font-size: 13px; line-height: 1.6; color: #475569;">Make sure to sign in or create a free parent account using <strong>this exact email address</strong>. This link and backup code are single-use and expire in ${expiresHours} hours.</p>
+                <p style="margin: 0; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; line-height: 1.6; color: #64748b;">
+                  Didn't expect this invite? You can safely ignore this email or reach us at <a href="mailto:support@rushlineratings.com" style="color: #0A192F; font-weight: 600; text-decoration: none;">support@rushlineratings.com</a>.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    "Hi there,",
+    "",
+    `${cleanAthleteName} invited you to connect your parent account on RushLine Ratings.`,
+    "Linking your account unlocks college coach messaging and gives you oversight through the Family Compliance Inbox.",
+    "",
+    `Accept your invite here: ${magicLinkUrl}`,
+    `Or enter backup code: ${fallbackCode}`,
+    "",
+    `Sign in using this exact email address. Single-use; expires in ${expiresHours} hours.`,
+    "— RushLine Ratings Coaching Staff",
+  ].join("\n");
+
+  return {
+    from: "RushLine Ratings <noreply@rushlineratings.com>",
+    to: [normalizedTo],
+    reply_to: "support@rushlineratings.com",
+    subject,
+    html,
+    text,
+  };
+}
+
+/**
+ * Callable 3: createParentInvite
+ * Enforces verified email, strict athlete ownership, blocks self-invite, enforces 3-per-24h
+ * rate limit, stores hashed token + backup code in server-only `profileInvites`, and emails parent via Resend.
+ */
+async function executeCreateParentInvite({
+  request,
+  db,
+  resendApiKey = "",
+  appOrigin = "https://www.rushlineratings.com",
+  fetchFn = fetch,
+  randomBytesFn = crypto.randomBytes,
+  randomIntFn = crypto.randomInt,
+  nowFn = Date.now,
+  logger = null,
+} = {}) {
+  const { uid, verifiedEmail } = requireVerifiedAuth(request);
+  const data = request?.data || {};
+  const cleanAppId = assertSafeId(data.appId, "appId");
+  const cleanPlayerId = assertSafeId(data.playerId, "playerId");
+  const targetParentEmail = validateEmailInput(data.parentEmail);
+
+  if (!targetParentEmail) {
+    throw new HttpsError("invalid-argument", "Please enter a valid parent or guardian email address.");
+  }
+  if (targetParentEmail === verifiedEmail) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Please enter your parent or guardian's email address, not your own."
+    );
+  }
+
+  const uidHash = sha256Hex(uid).slice(0, 32);
+  const playerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${cleanPlayerId}`);
+  const rateLimitRef = db.doc(
+    `artifacts/${cleanAppId}/public/data/rateLimits/parent_invite_${uidHash}`
+  );
+  const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+
+  const plainToken = generateInviteToken(randomBytesFn);
+  const tokenHash = sha256Hex(plainToken);
+  const plainFallbackCode = generateInviteFallbackCode(randomIntFn);
+  const fallbackCodeHash = sha256Hex(plainFallbackCode);
+  const inviteRef = db.doc(`artifacts/${cleanAppId}/public/data/profileInvites/${tokenHash}`);
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const now = nowFn();
+
+    // --- PHASE 1: ALL READS BEFORE WRITES ---
+    const [playerSnap, rateSnap] = await Promise.all([
+      tx.get(playerRef),
+      tx.get(rateLimitRef),
+    ]);
+
+    if (!playerSnap.exists) {
+      throw new HttpsError("not-found", "Athlete profile not found.");
+    }
+    const playerData = playerSnap.data() || {};
+
+    // Strict ownership guard: only the owning athlete can invite a parent
+    const isOwningAthlete =
+      playerData.athleteUid === uid || playerData.ownerUid === uid;
+    if (!isOwningAthlete) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only the owning athlete can send a parent invite for this profile."
+      );
+    }
+
+    // 3-per-24h rate limit enforcement
+    const rateRaw = rateSnap.exists ? rateSnap.data() || {} : {};
+    const recentTimestamps = Array.isArray(rateRaw.timestamps)
+      ? rateRaw.timestamps.filter(
+          (ts) => typeof ts === "number" && now - ts < PARENT_INVITE_WINDOW_MS
+        )
+      : [];
+    if (recentTimestamps.length >= PARENT_INVITE_MAX_24H) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "You have reached the limit of 3 parent invites in 24 hours. Please try again tomorrow."
+      );
+    }
+
+    const expiresAt = now + PARENT_INVITE_TTL_MS;
+    const athleteName = String(playerData.name || "Your Athlete").trim().slice(0, 120);
+
+    // --- PHASE 2: ALL WRITES ---
+    tx.set(inviteRef, {
+      playerId: cleanPlayerId,
+      athleteUid: uid,
+      athleteName,
+      targetParentEmail,
+      tokenHash,
+      fallbackCodeHash,
+      status: "pending",
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.set(rateLimitRef, {
+      uidHash,
+      timestamps: [...recentTimestamps, now],
+      updatedAt: now,
+    });
+
+    tx.set(auditRef, {
+      action: "createParentInvite",
+      actorUid: uid,
+      playerId: cleanPlayerId,
+      inviteIdPrefix: tokenHash.slice(0, 12),
+      expiresAt,
+      createdAt: now,
+    });
+
+    return {
+      athleteName,
+      expiresAt,
+      inviteIdPrefix: tokenHash.slice(0, 12),
+    };
+  });
+
+  // Deliver magic link + backup code via Resend AFTER commit
+  const cleanOrigin = String(appOrigin || "https://www.rushlineratings.com").replace(/\/+$/, "");
+  const magicLinkUrl = `${cleanOrigin}/claim?token=${encodeURIComponent(plainToken)}`;
+  const emailPayload = buildParentInviteEmailPayload({
+    to: targetParentEmail,
+    athleteName: txResult.athleteName,
+    magicLinkUrl,
+    fallbackCode: plainFallbackCode,
+  });
+
+  let emailSent = false;
+  const cleanKey = typeof resendApiKey === "string" ? resendApiKey.trim() : "";
+  if (cleanKey) {
+    try {
+      const upstream = await fetchFn("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(emailPayload),
+        signal: AbortSignal.timeout(10000),
+      });
+      emailSent = Boolean(upstream?.ok);
+      if (!emailSent) {
+        logger?.warn?.("createParentInvite Resend delivery returned non-2xx", {
+          status: upstream?.status || 0,
+        });
+      }
+    } catch {
+      logger?.warn?.("createParentInvite Resend delivery failed");
+    }
+  }
+
+  logger?.info?.("createParentInvite completed", {
+    playerId: cleanPlayerId,
+    inviteIdPrefix: txResult.inviteIdPrefix,
+    emailSent,
+  });
+
+  return {
+    success: true,
+    inviteId: txResult.inviteIdPrefix,
+    expiresAt: txResult.expiresAt,
+    emailSent,
+  };
+}
+
+/**
+ * Callable 4: acceptParentInvite
+ * Accepts either `{ appId, token }` or `{ appId, fallbackCode }`.
+ * Enforces verified email, per-UID failed-attempt throttling on fallbackCode,
+ * 72h expiry, targetParentEmail match, single-use status transition, and full
+ * parent role + players + playerPii linking inside a Firestore transaction.
+ */
+async function executeAcceptParentInvite({
+  request,
+  db,
+  nowFn = Date.now,
+  logger = null,
+} = {}) {
+  const { uid, verifiedEmail } = requireVerifiedAuth(request);
+  const data = request?.data || {};
+  const cleanAppId = assertSafeId(data.appId, "appId");
+
+  const rawToken = typeof data.token === "string" ? data.token.trim() : "";
+  const normalizedFallbackCode = normalizeInviteFallbackCode(data.fallbackCode);
+
+  if (!rawToken && !normalizedFallbackCode) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Please provide an invite link token or backup code."
+    );
+  }
+
+  const isFallbackFlow = !rawToken && Boolean(normalizedFallbackCode);
+  const uidHash = sha256Hex(uid).slice(0, 32);
+  const rateLimitRef = db.doc(
+    `artifacts/${cleanAppId}/public/data/rateLimits/parent_invite_accept_${uidHash}`
+  );
+  const parentRoleRef = db.doc(`artifacts/${cleanAppId}/public/data/parents/${uid}`);
+  const familyRoleRef = db.doc(`artifacts/${cleanAppId}/public/data/families/${uid}`);
+  const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
+
+  const txOutcome = await db.runTransaction(async (tx) => {
+    const now = nowFn();
+
+    // --- PHASE 1: ALL READS BEFORE WRITES ---
+    const rateSnap = await tx.get(rateLimitRef);
+    const rateRaw = rateSnap.exists ? rateSnap.data() || {} : {};
+    const failedTimestamps = Array.isArray(rateRaw.failedTimestamps)
+      ? rateRaw.failedTimestamps.filter(
+          (ts) => typeof ts === "number" && now - ts < FALLBACK_CODE_FAILED_WINDOW_MS
+        )
+      : [];
+
+    if (isFallbackFlow && failedTimestamps.length >= FALLBACK_CODE_MAX_FAILED_15M) {
+      return { outcome: "rate-limited" };
+    }
+
+    const recordFailedAttempt = () => {
+      if (!isFallbackFlow) return;
+      tx.set(rateLimitRef, {
+        uidHash,
+        failedTimestamps: [...failedTimestamps, now],
+        updatedAt: now,
+      });
+    };
+
+    let inviteSnap = null;
+    let inviteRef = null;
+    if (rawToken) {
+      const tokenHash = sha256Hex(rawToken);
+      inviteRef = db.doc(`artifacts/${cleanAppId}/public/data/profileInvites/${tokenHash}`);
+      inviteSnap = await tx.get(inviteRef);
+    } else {
+      const codeHash = sha256Hex(normalizedFallbackCode);
+      const invitesCol = db.collection(`artifacts/${cleanAppId}/public/data/profileInvites`);
+      const qSnap = await tx.get(invitesCol.where("fallbackCodeHash", "==", codeHash));
+      const matchedDoc = Array.isArray(qSnap?.docs) && qSnap.docs.length > 0 ? qSnap.docs[0] : null;
+      if (matchedDoc && matchedDoc.exists) {
+        inviteSnap = matchedDoc;
+        inviteRef = matchedDoc.ref;
+      }
+    }
+
+    if (!inviteSnap || !inviteSnap.exists) {
+      recordFailedAttempt();
+      return { outcome: "invalid" };
+    }
+
+    const inviteData = inviteSnap.data() || {};
+    const targetPlayerId = isNonEmptyString(inviteData.playerId)
+      ? assertSafeId(inviteData.playerId, "playerId")
+      : "";
+    if (!targetPlayerId) {
+      recordFailedAttempt();
+      return { outcome: "invalid" };
+    }
+
+    const playerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${targetPlayerId}`);
+    const playerPiiRef = db.doc(`artifacts/${cleanAppId}/private/data/playerPii/${targetPlayerId}`);
+    const [playerSnap, playerPiiSnap] = await Promise.all([
+      tx.get(playerRef),
+      tx.get(playerPiiRef),
+    ]);
+
+    if (inviteData.status === "claimed") {
+      return { outcome: "already-claimed" };
+    }
+    if (inviteData.status !== "pending") {
+      return { outcome: "revoked" };
+    }
+    if (typeof inviteData.expiresAt !== "number" || now >= inviteData.expiresAt) {
+      return { outcome: "expired" };
+    }
+
+    const expectedParentEmail = String(inviteData.targetParentEmail || "").trim().toLowerCase();
+    if (!expectedParentEmail || expectedParentEmail !== verifiedEmail) {
+      recordFailedAttempt();
+      return { outcome: "email-mismatch" };
+    }
+
+    if (!playerSnap.exists) {
+      return { outcome: "player-missing" };
+    }
+
+    const playerData = playerSnap.data() || {};
+    const playerPiiData = playerPiiSnap.exists ? playerPiiSnap.data() || {} : {};
+
+    // Prevent the athlete themselves from accepting their own parent invite
+    if (playerData.athleteUid === uid || inviteData.athleteUid === uid) {
+      return { outcome: "self-accept" };
+    }
+
+    // --- PHASE 2: ALL WRITES ---
+    const mergedGuardianUids = Array.from(
+      new Set([
+        uid,
+        ...(Array.isArray(playerData.guardianUids) ? playerData.guardianUids : []),
+        ...(isNonEmptyString(playerData.guardianUid) ? [playerData.guardianUid] : []),
+      ])
+    );
+
+    tx.update(playerRef, {
+      guardianUid: playerData.guardianUid || uid,
+      guardianUids: mergedGuardianUids,
+      hasGuardianEmail: true,
+      parentLinkPending: false,
+      updatedAt: now,
+    });
+
+    tx.set(
+      playerPiiRef,
+      {
+        guardianUid: playerPiiData.guardianUid || uid,
+        guardianEmail: verifiedEmail,
+        parentEmail: verifiedEmail,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+
+    const parentRolePayload = {
+      uid,
+      email: verifiedEmail,
+      role: "parent",
+      linkedAthleteId: targetPlayerId,
+      updatedAt: now,
+    };
+    tx.set(parentRoleRef, parentRolePayload, { merge: true });
+    tx.set(familyRoleRef, parentRolePayload, { merge: true });
+
+    // Strictly single-use invite consumption
+    tx.update(inviteRef, {
+      status: "claimed",
+      claimedByUid: uid,
+      claimedAt: now,
+      updatedAt: now,
+    });
+
+    tx.set(auditRef, {
+      action: "acceptParentInvite",
+      actorUid: uid,
+      playerId: targetPlayerId,
+      via: rawToken ? "magic_link" : "fallback_code",
+      createdAt: now,
+    });
+
+    return {
+      outcome: "ok",
+      playerId: targetPlayerId,
+      athleteName: playerData.name || inviteData.athleteName || "Your Athlete",
+    };
+  });
+
+  if (txOutcome.outcome === "rate-limited") {
+    throw new HttpsError(
+      "resource-exhausted",
+      "Too many failed backup code attempts. Please wait 15 minutes and try again."
+    );
+  }
+  if (txOutcome.outcome === "invalid") {
+    throw new HttpsError(
+      "not-found",
+      "Invalid invite link or backup code. Check the code from your email and try again."
+    );
+  }
+  if (txOutcome.outcome === "already-claimed") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This parent invite has already been claimed."
+    );
+  }
+  if (txOutcome.outcome === "revoked") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This parent invite is no longer active."
+    );
+  }
+  if (txOutcome.outcome === "expired") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This invite has expired (72-hour limit). Ask your athlete to send a fresh invite."
+    );
+  }
+  if (txOutcome.outcome === "email-mismatch") {
+    throw new HttpsError(
+      "permission-denied",
+      "This invite was sent to a different parent email address. Sign in with the invited email to accept."
+    );
+  }
+  if (txOutcome.outcome === "player-missing") {
+    throw new HttpsError("not-found", "The linked athlete profile no longer exists.");
+  }
+  if (txOutcome.outcome === "self-accept") {
+    throw new HttpsError(
+      "failed-precondition",
+      "A parent or guardian must sign in with their own account to accept this invite."
+    );
+  }
+
+  logger?.info?.("acceptParentInvite completed", {
+    playerId: txOutcome.playerId,
+    via: rawToken ? "magic_link" : "fallback_code",
+  });
+
+  return {
+    success: true,
+    playerId: txOutcome.playerId,
+    athleteName: txOutcome.athleteName,
+  };
+}
+
+/**
+ * End-to-end deletion parity helper:
+ * Revokes/deletes any pending `profileInvites` created by `athleteUid` or referencing `playerId`
+ * so orphaned links can never be claimed after an athlete deletes their profile or login.
+ */
+async function revokePendingParentInvitesForAccount({
+  db,
+  appId,
+  athleteUid = "",
+  playerId = "",
+  nowFn = Date.now,
+} = {}) {
+  if (!db || !appId || (!athleteUid && !playerId)) {
+    return { revokedCount: 0 };
+  }
+
+  const invitesCol = db.collection(`artifacts/${appId}/public/data/profileInvites`);
+  const queries = [];
+  if (isNonEmptyString(athleteUid)) {
+    queries.push(invitesCol.where("athleteUid", "==", athleteUid).get().catch(() => ({ docs: [] })));
+  }
+  if (isNonEmptyString(playerId)) {
+    queries.push(invitesCol.where("playerId", "==", playerId).get().catch(() => ({ docs: [] })));
+  }
+
+  const snaps = await Promise.all(queries);
+  const toDelete = new Map();
+  for (const snap of snaps) {
+    for (const d of snap?.docs || []) {
+      const data = d.data() || {};
+      if (data.status === "pending") {
+        toDelete.set(d.ref?.path || d.id, d.ref);
+      }
+    }
+  }
+
+  const now = nowFn();
+  let revokedCount = 0;
+  for (const ref of toDelete.values()) {
+    if (!ref) continue;
+    try {
+      if (typeof ref.delete === "function") {
+        await ref.delete();
+        revokedCount += 1;
+      } else if (typeof ref.update === "function") {
+        await ref.update({ status: "revoked", revokedAt: now, updatedAt: now });
+        revokedCount += 1;
+      }
+    } catch {
+      // Non-fatal cleanup
+    }
+  }
+
+  return { revokedCount };
+}
+
+/**
+ * Authenticated callable wrapper allowing an athlete to revoke their own pending parent invites
+ * during self-deletion (called by AccountManagement before deleteUser).
+ */
+async function executeRevokePendingParentInvites({ request, db, nowFn = Date.now } = {}) {
+  if (!request?.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Authentication required.");
+  }
+  const uid = assertSafeId(request.auth.uid, "uid");
+  const cleanAppId = assertSafeId(request?.data?.appId, "appId");
+  const requestedPlayerId = isNonEmptyString(request?.data?.playerId)
+    ? assertSafeId(request.data.playerId, "playerId")
+    : "";
+
+  let verifiedOwnedPlayerId = "";
+  if (requestedPlayerId) {
+    const pSnap = await db.doc(`artifacts/${cleanAppId}/public/data/players/${requestedPlayerId}`).get();
+    if (pSnap.exists) {
+      const pData = pSnap.data() || {};
+      if (pData.athleteUid === uid || pData.ownerUid === uid) {
+        verifiedOwnedPlayerId = requestedPlayerId;
+      }
+    }
+  }
+
+  const { revokedCount } = await revokePendingParentInvitesForAccount({
+    db,
+    appId: cleanAppId,
+    athleteUid: uid,
+    playerId: verifiedOwnedPlayerId,
+    nowFn,
+  });
+
+  return { success: true, revokedCount };
+}
+
+module.exports = {
+  PARENT_INVITE_TTL_MS,
+  PARENT_INVITE_MAX_24H,
+  PARENT_INVITE_WINDOW_MS,
+  FALLBACK_CODE_MAX_FAILED_15M,
+  FALLBACK_CODE_FAILED_WINDOW_MS,
+  INVITE_CODE_ALPHABET,
+  sha256Hex,
+  generateInviteToken,
+  generateInviteFallbackCode,
+  normalizeInviteFallbackCode,
+  requireVerifiedAuth,
+  findUnclaimedVerifiedMatchByEmail,
+  buildParentInviteEmailPayload,
+  executeCheckUnclaimedProfileByEmail,
+  executeClaimVerifiedProfileByEmail,
+  executeCreateParentInvite,
+  executeAcceptParentInvite,
+  revokePendingParentInvitesForAccount,
+  executeRevokePendingParentInvites,
+};

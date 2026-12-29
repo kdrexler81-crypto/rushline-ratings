@@ -24,6 +24,8 @@ import { getPlayerProfileUrl } from '../config/site';
 import { isAthleteVerified } from '../config/verification';
 import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
+import { AutoClaimProfileBanner } from '../components/AutoClaimProfileBanner';
+import { ConnectParentModal } from '../components/ConnectParentModal';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import {
   getResolvedRushLineScore,
@@ -55,19 +57,30 @@ const getRegion = (stateCode) => {
 };
 
 export const FamilyDashboard = ({ viewMode }) => {
-  const { app, appId, db, isFirebaseActive, authUser, familyData: user, players, playerPiiById } = useApp();
+  const { app, appId, db, isFirebaseActive, authUser, familyData: user, players, playerPiiById, syncLinkedFamilyProfile } = useApp();
   const { colleges: COLLEGES_DB } = useColleges(db, appId, isFirebaseActive);
   const { collegeCountLabel } = useCollegeCount(COLLEGES_DB.length);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isWelcomeArrival = searchParams.get('welcome') === '1';
   const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const isClaimedArrival = searchParams.get('claimed') === '1';
+  const [claimedToastDismissed, setClaimedToastDismissed] = useState(false);
 
   const handleDismissWelcome = () => {
     setWelcomeDismissed(true);
     if (searchParams.has('welcome')) {
       const next = new URLSearchParams(searchParams);
       next.delete('welcome');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const handleDismissClaimedToast = () => {
+    setClaimedToastDismissed(true);
+    if (searchParams.has('claimed')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('claimed');
       setSearchParams(next, { replace: true });
     }
   };
@@ -92,6 +105,14 @@ export const FamilyDashboard = ({ viewMode }) => {
   // --- PARENT STATE ---
   const [parentMessages, setParentMessages] = useState([]);
   const [loadingAction, setLoadingAction] = useState(null);
+  const [parentBackupCode, setParentBackupCode] = useState('');
+  const [submittingParentBackupCode, setSubmittingParentBackupCode] = useState(false);
+  const [parentBackupCodeError, setParentBackupCodeError] = useState('');
+  const [parentBackupCodeSuccess, setParentBackupCodeSuccess] = useState('');
+
+  // --- CONNECT A PARENT MODAL STATE (ATHLETE PORTAL) ---
+  const [isConnectParentOpen, setIsConnectParentOpen] = useState(false);
+  const [parentInviteSentInfo, setParentInviteSentInfo] = useState(null);
 
   // --- ATHLETE STATE ---
   const activeAthlete = useMemo(() => {
@@ -434,6 +455,45 @@ export const FamilyDashboard = ({ viewMode }) => {
       await moderateMessage({ messageId: msgId, action, appId });
     } catch (e) { alert("Error updating message: " + e.message); }
     setLoadingAction(null);
+  };
+
+  // PARENT ACTION: ACCEPT BACKUP INVITE CODE
+  const handleParentBackupCodeSubmit = async (e) => {
+    e.preventDefault();
+    setParentBackupCodeError('');
+    setParentBackupCodeSuccess('');
+    const cleanCode = parentBackupCode.trim().toUpperCase();
+    if (!cleanCode) {
+      setParentBackupCodeError('Enter the backup code from your athlete invite email (for example: PR-ABCD-2345).');
+      return;
+    }
+    if (authUser?.emailVerified !== true) {
+      setParentBackupCodeError('Please verify your email address first using the banner above before entering a backup code.');
+      return;
+    }
+    if (!app || !appId) {
+      setParentBackupCodeError('Unable to link right now. Please refresh and try again.');
+      return;
+    }
+    setSubmittingParentBackupCode(true);
+    try {
+      const acceptFn = httpsCallable(getFunctions(app), 'acceptParentInvite');
+      const res = await acceptFn({ appId, fallbackCode: cleanCode });
+      const data = res?.data || {};
+      if (typeof syncLinkedFamilyProfile === 'function') {
+        syncLinkedFamilyProfile({ playerId: data.playerId || null, role: 'parent' });
+      }
+      setParentBackupCode('');
+      setParentBackupCodeSuccess(
+        `Parent account linked to ${data.athleteName || 'your athlete'}. You now have full access to their profile and Compliance Inbox.`
+      );
+    } catch (err) {
+      setParentBackupCodeError(
+        err?.message || 'Could not accept that backup code. Double-check the code and make sure you are signed in with the invited parent email.'
+      );
+    } finally {
+      setSubmittingParentBackupCode(false);
+    }
   };
 
   // ATHLETE ACTION: SEND REPLY
@@ -862,6 +922,10 @@ export const FamilyDashboard = ({ viewMode }) => {
 
   const pendingInbound = parentMessages.filter(m => m.status === 'pending' && m.senderRole === 'scout');
   const pendingOutbound = parentMessages.filter(m => m.status === 'draft' && m.senderRole === 'athlete');
+  const hasLinkedParent = Boolean(
+    activeAthlete?.guardianUid ||
+      (Array.isArray(activeAthlete?.guardianUids) && activeAthlete.guardianUids.length > 0)
+  );
 
   return (
     <div className="w-full max-w-[1600px] mx-auto px-3.5 sm:px-6 pt-5 sm:pt-8 pb-28 md:pb-12 overflow-x-clip box-border animate-in fade-in">
@@ -937,6 +1001,30 @@ export const FamilyDashboard = ({ viewMode }) => {
       </div>
 
       <EmailVerificationBanner />
+
+      <AutoClaimProfileBanner isAlreadyVerified={isAthleteVerified(headerAthlete)} />
+
+      {isClaimedArrival && !claimedToastDismissed && (
+        <div
+          role="status"
+          data-testid="parent-invite-claimed-toast"
+          className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-xs sm:text-sm font-semibold leading-relaxed">
+              Parent account linked! You now have full access to your athlete&apos;s profile and Family Compliance Inbox.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismissClaimedToast}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100 text-xs font-bold uppercase tracking-wider text-emerald-900 shrink-0 self-end sm:self-center cursor-pointer transition-colors"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {isWelcomeArrival && !welcomeDismissed && (
         <div
@@ -1098,6 +1186,72 @@ export const FamilyDashboard = ({ viewMode }) => {
               }
             </div>
           </div>
+
+          {/* PARENT BACKUP INVITE CODE ENTRY */}
+          <section
+            data-testid="parent-backup-code-card"
+            aria-label="Have a backup code instead?"
+            className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-3"
+          >
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-[#0A192F] tracking-tight">
+                Have a backup code instead?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
+                If your athlete sent you a parent invite email, enter the backup code below (for example: <span className="font-mono font-bold tabular-nums text-[#0A192F]">PR-ABCD-2345</span>) to connect your account.
+              </p>
+            </div>
+            <form
+              onSubmit={handleParentBackupCodeSubmit}
+              className="flex flex-col sm:flex-row gap-2.5"
+            >
+              <input
+                type="text"
+                data-testid="parent-backup-code-input"
+                aria-label="Athlete parent invite backup code"
+                placeholder="PR-XXXX-XXXX"
+                value={parentBackupCode}
+                onChange={(e) => {
+                  setParentBackupCode(e.target.value.toUpperCase());
+                  if (parentBackupCodeError) setParentBackupCodeError('');
+                }}
+                disabled={submittingParentBackupCode}
+                className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold uppercase tracking-wider tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+              />
+              <button
+                type="submit"
+                data-testid="parent-backup-code-submit"
+                disabled={submittingParentBackupCode}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] disabled:opacity-50 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors"
+              >
+                {submittingParentBackupCode ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" /> Linking...
+                  </>
+                ) : (
+                  'Accept Backup Code'
+                )}
+              </button>
+            </form>
+            {parentBackupCodeError && (
+              <p
+                role="alert"
+                data-testid="parent-backup-code-error"
+                className="text-xs font-semibold text-rose-700"
+              >
+                {parentBackupCodeError}
+              </p>
+            )}
+            {parentBackupCodeSuccess && (
+              <p
+                role="status"
+                data-testid="parent-backup-code-success"
+                className="text-xs font-semibold text-emerald-700"
+              >
+                {parentBackupCodeSuccess}
+              </p>
+            )}
+          </section>
         </div>
       )}
 
@@ -1182,9 +1336,40 @@ export const FamilyDashboard = ({ viewMode }) => {
                 </div>
               </nav>
 
-              {/* TAB 1: HOME (ONBOARDING BAR + QUICK ACTIONS + WHO VIEWED ME + ROADMAP) */}
+              {/* TAB 1: HOME (ONBOARDING BAR + CONNECT A PARENT + QUICK ACTIONS + WHO VIEWED ME + ROADMAP) */}
               {athleteTab === 'home' && (
                 <div className="w-full max-w-full min-w-0 space-y-6 animate-in fade-in">
+                  {/* CONNECT A PARENT CARD (SHOWN WHEN NO PARENT/GUARDIAN IS LINKED YET) */}
+                  {!hasLinkedParent && (
+                    <section
+                      data-testid="connect-parent-card"
+                      aria-label="Connect a Parent or Guardian"
+                      className="w-full max-w-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#007A99]">
+                          {parentInviteSentInfo ? 'Parent Invite Sent' : 'Unlock College Coach Messaging'}
+                        </p>
+                        <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0A192F]">
+                          Connect a Parent or Guardian
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                          {parentInviteSentInfo
+                            ? `We emailed an invite link and 72-hour backup code to ${parentInviteSentInfo.parentEmail}. Need to send it again?`
+                            : 'Invite a parent or guardian to activate your Family Compliance Inbox so college coaches can message you safely.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="open-connect-parent-btn"
+                        onClick={() => setIsConnectParentOpen(true)}
+                        className="min-h-[44px] w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider shadow-xs shrink-0 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F]"
+                      >
+                        {parentInviteSentInfo ? 'Resend Parent Invite' : 'Connect a Parent'}
+                      </button>
+                    </section>
+                  )}
+
                   {/* 4-STEP "GET RECRUITED READY" ONBOARDING BAR (FOR UNVERIFIED ATHLETES) */}
                   {onboardingState.show && (
                     <section
@@ -2280,6 +2465,13 @@ export const FamilyDashboard = ({ viewMode }) => {
           </div>
         </div>
       )}
+
+      <ConnectParentModal
+        isOpen={isConnectParentOpen}
+        onClose={() => setIsConnectParentOpen(false)}
+        playerId={activeAthlete?.id}
+        onInviteSent={(info) => setParentInviteSentInfo(info)}
+      />
 
       <CoachEmailModal
         college={emailModalCollege}

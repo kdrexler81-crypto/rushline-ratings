@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
 const PROJECT_ID = 'demo-dna-test';
@@ -3316,6 +3317,260 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     const unverifiedDoc = await getFirestoreDoc('players', 'player-disposable');
     expect(unverifiedDoc.data?.isVerified).toBe(false);
     expect(unverifiedDoc.data?.dnaScore).toBeUndefined();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Pass 1 Profile Auto-Claim Banner, Connect a Parent modal, and /claim magic link + backup code (desktop 1280x800 & mobile 390x844)', async ({ page }) => {
+    test.setTimeout(90000);
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const sha256 = (val) => createHash('sha256').update(String(val), 'utf8').digest('hex');
+    const assertNoHorizontalOverflow = async (label) => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `Horizontal overflow detected on ${label}: scrollWidth=${overflow.scrollWidth}, innerWidth=${overflow.innerWidth}`
+      ).toBeLessThanOrEqual(overflow.innerWidth);
+    };
+
+    const autoAthEmail = 'autoclaim.athlete@test.com';
+    const autoAthPass = 'AutoClaimPass123!';
+    const momEmail = 'mom.invite@test.com';
+    const momPass = 'MomInvitePass123!';
+    const dadEmail = 'dad.backup@test.com';
+    const dadPass = 'DadBackupPass123!';
+
+    const autoAthUser = await createAuthUser({
+      email: autoAthEmail,
+      password: autoAthPass,
+      name: 'Maya Clinic Star',
+      emailVerified: true,
+    });
+    const momUser = await createAuthUser({
+      email: momEmail,
+      password: momPass,
+      name: 'Mom Invite',
+      emailVerified: true,
+    });
+    const dadUser = await createAuthUser({
+      email: dadEmail,
+      password: dadPass,
+      name: 'Dad Backup',
+      emailVerified: true,
+    });
+
+    // Seed free unverified profile currently linked to autoAthUser
+    await setFirestoreDoc('players', 'player-free-autoclaim', {
+      name: 'Maya Clinic Star',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Succasunna',
+      state: 'NJ',
+      gpa: '3.92',
+      hudlLink: 'https://www.hudl.com/video/3/777777',
+      isVerified: false,
+      isHidden: false,
+      athleteUid: autoAthUser.uid,
+      ownerUid: autoAthUser.uid,
+      metrics: {},
+      createdAt: Date.now() - 86400000,
+    });
+    await setPlayerPiiDoc('player-free-autoclaim', {
+      athleteUid: autoAthUser.uid,
+      ownerUid: autoAthUser.uid,
+      athleteEmail: autoAthEmail,
+    });
+    await setFirestoreDoc('athletes', autoAthUser.uid, {
+      uid: autoAthUser.uid,
+      email: autoAthEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-autoclaim',
+    });
+    await setFirestoreDoc('families', autoAthUser.uid, {
+      uid: autoAthUser.uid,
+      email: autoAthEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-autoclaim',
+    });
+
+    // Seed UNCLAIMED verified clinic profile matching autoAthEmail in server-only playerPii
+    await setFirestoreDoc('players', 'player-clinic-autoclaim', {
+      name: 'Maya Clinic Star',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Succasunna',
+      state: 'NJ',
+      isVerified: true,
+      isHidden: false,
+      dnaScore: 8.8,
+      metrics: { sprint: '4.98s', shuttle: '4.45s', lDrill: '7.18s' },
+      verifiedMetrics: { sprint: '4.98s', shuttle: '4.45s', lDrill: '7.18s' },
+      parentLinkPending: true,
+      hasGuardianEmail: false,
+      createdAt: Date.now() - 43200000,
+    });
+    await setPlayerPiiDoc('player-clinic-autoclaim', {
+      athleteEmail: autoAthEmail,
+      parentEmail: null,
+      guardianEmail: null,
+    });
+
+    // --- 1. DESKTOP (1280x800): FLOW 1 AUTO-CLAIM BANNER ---
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: autoAthEmail,
+      password: autoAthPass,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    const autoClaimBanner = page.getByTestId('auto-claim-profile-banner');
+    await expect(autoClaimBanner).toBeVisible({ timeout: 15000 });
+    await expect(autoClaimBanner).toContainText('We found your verified RushLine combine profile');
+    await expect(autoClaimBanner).toContainText('Maya Clinic Star');
+    await assertNoHorizontalOverflow('desktop /athlete auto-claim banner');
+
+    await autoClaimBanner.getByTestId('auto-claim-profile-btn').click();
+    await expect(page.getByTestId('auto-claim-success-banner')).toBeVisible({ timeout: 15000 });
+
+    // Confirm free duplicate was deleted and clinic profile upgraded with backfilled GPA & verified score intact
+    const freeAfterClaim = await getFirestoreDoc('players', 'player-free-autoclaim');
+    expect(freeAfterClaim.exists).toBe(false);
+    const clinicAfterClaim = await getFirestoreDoc('players', 'player-clinic-autoclaim');
+    expect(clinicAfterClaim.exists).toBe(true);
+    expect(clinicAfterClaim.data?.athleteUid).toBe(autoAthUser.uid);
+    expect(clinicAfterClaim.data?.isVerified).toBe(true);
+    expect(clinicAfterClaim.data?.dnaScore).toBe(8.8);
+    expect(clinicAfterClaim.data?.gpa).toBe('3.92');
+
+    // --- 2. MOBILE (390x844): FLOW 2 "CONNECT A PARENT" MODAL ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    const connectParentCard = page.getByTestId('connect-parent-card');
+    await expect(connectParentCard).toBeVisible({ timeout: 10000 });
+    await assertNoHorizontalOverflow('mobile /athlete connect-parent-card');
+
+    await connectParentCard.getByTestId('open-connect-parent-btn').click();
+    const connectModal = page.getByTestId('connect-parent-modal');
+    await expect(connectModal).toBeVisible();
+    await assertNoHorizontalOverflow('mobile connect-parent-modal');
+
+    await connectModal.getByTestId('connect-parent-email-input').fill(momEmail);
+    await connectModal.getByTestId('connect-parent-submit-btn').click();
+    await expect(connectModal.getByTestId('connect-parent-success')).toContainText(
+      'Invite sent! Your parent can tap the link in their email or enter the backup code within 72 hours.',
+      { timeout: 15000 }
+    );
+
+    const createdInvites = await listPublicFirestoreDocs('profileInvites');
+    expect(
+      createdInvites.some(
+        (inv) =>
+          inv.data?.playerId === 'player-clinic-autoclaim' &&
+          inv.data?.targetParentEmail === momEmail &&
+          inv.data?.status === 'pending'
+      )
+    ).toBe(true);
+
+    await connectModal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(connectModal).toBeHidden();
+
+    // Switch back to desktop to sign out cleanly
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await logoutViaNavbar(page);
+
+    // --- 3. FLOW 2: /claim?token=... MAGIC LINK (LOGGED-OUT -> LOGIN -> AUTO-ACCEPT -> /parent?claimed=1) ---
+    const knownMagicToken = 'e2e-magic-token-pass1-xyz987654321';
+    const knownMagicHash = sha256(knownMagicToken);
+    await setFirestoreDoc('profileInvites', knownMagicHash, {
+      playerId: 'player-clinic-autoclaim',
+      athleteUid: autoAthUser.uid,
+      athleteName: 'Maya Clinic Star',
+      targetParentEmail: momEmail,
+      tokenHash: knownMagicHash,
+      fallbackCodeHash: sha256('PR-MOMS-2345'),
+      status: 'pending',
+      expiresAt: Date.now() + 72 * 60 * 60 * 1000,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/claim?token=${encodeURIComponent(knownMagicToken)}`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(page.getByTestId('claim-logged-out-prompt')).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile /claim logged-out');
+
+    await page.getByTestId('claim-signin-btn').click();
+    const emailInput = page.locator('input[placeholder="Enter email"]');
+    await expect(emailInput).toBeVisible({ timeout: 10000 });
+    await emailInput.fill(momEmail);
+    await page.locator('input[placeholder="Enter password"]').fill(momPass);
+    await page.getByRole('button', { name: /Authenticate & Enter/i }).click();
+
+    // Login preserves returnTo=/claim?token=... -> auto-accepts -> navigates to /parent?claimed=1
+    await expect(page).toHaveURL(/\/parent\?claimed=1/, { timeout: 20000 });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('parent-invite-claimed-toast')).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile /parent?claimed=1');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await assertNoHorizontalOverflow('desktop /parent?claimed=1');
+
+    const clinicAfterMom = await getFirestoreDoc('players', 'player-clinic-autoclaim');
+    expect(clinicAfterMom.data?.guardianUid).toBe(momUser.uid);
+    expect(clinicAfterMom.data?.parentLinkPending).toBe(false);
+    expect(clinicAfterMom.data?.hasGuardianEmail).toBe(true);
+    const inviteAfterMom = await getFirestoreDoc('profileInvites', knownMagicHash);
+    expect(inviteAfterMom.data?.status).toBe('claimed');
+    expect(inviteAfterMom.data?.claimedByUid).toBe(momUser.uid);
+
+    // --- 4. FLOW 2: BACKUP CODE ENTRY ON /claim ---
+    await logoutViaNavbar(page);
+    const dadTokenHash = sha256('e2e-dad-token-pass1-abc123');
+    const dadBackupCode = 'PR-DADS-5678';
+    await setFirestoreDoc('profileInvites', dadTokenHash, {
+      playerId: 'player-clinic-autoclaim',
+      athleteUid: autoAthUser.uid,
+      athleteName: 'Maya Clinic Star',
+      targetParentEmail: dadEmail,
+      tokenHash: dadTokenHash,
+      fallbackCodeHash: sha256(dadBackupCode),
+      status: 'pending',
+      expiresAt: Date.now() + 72 * 60 * 60 * 1000,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    await page.goto('/claim', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('claim-logged-out-prompt')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('claim-signin-btn').click();
+    await expect(page.locator('input[placeholder="Enter email"]')).toBeVisible({ timeout: 10000 });
+    await page.locator('input[placeholder="Enter email"]').fill(dadEmail);
+    await page.locator('input[placeholder="Enter password"]').fill(dadPass);
+    await page.getByRole('button', { name: /Authenticate & Enter/i }).click();
+
+    await expect(page).toHaveURL(/\/claim/, { timeout: 15000 });
+    await page.getByTestId('claim-fallback-code-input').fill(dadBackupCode);
+    await page.getByTestId('claim-fallback-code-submit').click();
+
+    await expect(page).toHaveURL(/\/parent\?claimed=1/, { timeout: 20000 });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('parent-invite-claimed-toast')).toBeVisible({ timeout: 15000 });
+
+    const clinicAfterDad = await getFirestoreDoc('players', 'player-clinic-autoclaim');
+    expect(clinicAfterDad.data?.guardianUids).toEqual(
+      expect.arrayContaining([momUser.uid, dadUser.uid])
+    );
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });

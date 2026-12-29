@@ -2281,4 +2281,50 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       );
     });
   });
+
+  // =========================================================================
+  // PASS 1: profileInvites SERVER-ONLY LOCKDOWN (DENY ALL CLIENT READ/WRITE)
+  // =========================================================================
+  describe('Pass 1 -- profileInvites Server-Only Lockdown', () => {
+    it('DENIES all client reads and writes to profileInvites for unauthenticated, Athlete, Parent, Scout, fakeAdmin, and Admin clients', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), ...dataPath('profileInvites', 'invite-hash-1')), {
+          playerId: 'player-1',
+          athleteUid: USERS.athlete.uid,
+          targetParentEmail: USERS.parent.email,
+          tokenHash: 'invite-hash-1',
+          fallbackCodeHash: 'code-hash-1',
+          status: 'pending',
+          expiresAt: Date.now() + 72 * 60 * 60 * 1000,
+          createdAt: Date.now(),
+        });
+      });
+
+      const contexts = [
+        ['unauthenticated', testEnv.unauthenticatedContext().firestore()],
+        ['athlete', testEnv.authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true }).firestore()],
+        ['parent', testEnv.authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true }).firestore()],
+        ['scout', testEnv.authenticatedContext(USERS.scoutEdu.uid, { email: USERS.scoutEdu.email, email_verified: true }).firestore()],
+        ['fakeAdmin', testEnv.authenticatedContext(USERS.fakeAdmin.uid, { email: USERS.fakeAdmin.email, email_verified: false }).firestore()],
+        ['admin', testEnv.authenticatedContext(USERS.admin.uid, { email: USERS.admin.email, email_verified: true }).firestore()],
+      ];
+
+      for (const [, db] of contexts) {
+        const existingRef = doc(db, ...dataPath('profileInvites', 'invite-hash-1'));
+        const newRef = doc(db, ...dataPath('profileInvites', 'invite-client-injected'));
+
+        await assertFails(getDoc(existingRef));
+        await assertFails(getDocs(collection(db, ...dataPath('profileInvites'))));
+        await assertFails(
+          setDoc(newRef, {
+            playerId: 'player-1',
+            status: 'pending',
+            targetParentEmail: 'attacker@test.com',
+          })
+        );
+        await assertFails(updateDoc(existingRef, { status: 'claimed' }));
+        await assertFails(deleteDoc(existingRef));
+      }
+    });
+  });
 });

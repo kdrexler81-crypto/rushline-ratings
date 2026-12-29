@@ -18,6 +18,7 @@ import { EventHubPage } from './pages/EventHubPage';
 import { SanctioningTrackerPage } from './pages/SanctioningTrackerPage';
 import { AccountManagement } from './pages/AccountManagement';
 import { SignupPage } from './pages/SignupPage';
+import { ClaimInvitePage } from './pages/ClaimInvitePage';
 import { ForAthletesPage } from './pages/ForAthletesPage';
 import { ForParentsPage } from './pages/ForParentsPage';
 import { ForRecruitersPage } from './pages/ForRecruitersPage';
@@ -642,6 +643,7 @@ export default function App() {
           <Route path="/roster" element={<Navigate to="/leaderboard" replace />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/signup" element={<SignupPage onOpenLogin={openModal} />} />
+          <Route path="/claim" element={<ClaimInvitePage onOpenLogin={openModal} />} />
           <Route path="/for-athletes" element={<ForAthletesPage onOpenLogin={openModal} />} />
           <Route path="/for-parents" element={<ForParentsPage onOpenLogin={openModal} />} />
           <Route path="/for-recruiters" element={<ForRecruitersPage onOpenLogin={openModal} />} />

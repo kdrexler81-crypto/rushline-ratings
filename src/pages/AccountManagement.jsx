@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   getAuth,
   onAuthStateChanged,
@@ -846,11 +847,22 @@ export const AccountManagement = ({ onLogout }) => {
     setDeletingAction(action);
 
     try {
+      const revokeInvitesSafe = async (targetPlayerId = '') => {
+        if (!app || !appId) return;
+        try {
+          const revokeFn = httpsCallable(getFunctions(app), 'revokePendingParentInvites');
+          await revokeFn({ appId, ...(targetPlayerId ? { playerId: targetPlayerId } : {}) });
+        } catch {
+          // Non-blocking cleanup; Firestore trigger also cleans up on player doc delete
+        }
+      };
+
       if (action === 'profile_only') {
         if (!linkedAthlete?.id || !db) {
           throw new Error('No linked public athlete profile was found to delete.');
         }
         const athleteName = linkedAthlete.name || 'Athlete';
+        await revokeInvitesSafe(linkedAthlete.id);
         await deleteDoc(
           doc(db, 'artifacts', appId, 'public', 'data', 'players', linkedAthlete.id)
         );
@@ -881,6 +893,9 @@ export const AccountManagement = ({ onLogout }) => {
 
       if (action === 'login_only' || action === 'complete') {
         const alsoDeleteProfile = action === 'complete';
+
+        // Revoke any pending parent invites created by this athlete before deleting account/profile
+        await revokeInvitesSafe(alsoDeleteProfile ? linkedAthlete?.id || '' : '');
 
         if (
           alsoDeleteProfile &&

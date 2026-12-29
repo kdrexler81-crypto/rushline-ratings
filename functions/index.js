@@ -73,6 +73,14 @@ const {
   executeAdminMergeAthleteRecordsRequest,
 } = require("./athleteMergeHelpers");
 const {
+  executeCheckUnclaimedProfileByEmail,
+  executeClaimVerifiedProfileByEmail,
+  executeCreateParentInvite,
+  executeAcceptParentInvite,
+  revokePendingParentInvitesForAccount,
+  executeRevokePendingParentInvites,
+} = require("./profileClaimHelpers");
+const {
   DEFAULT_APP_ID: SCANNER_DEFAULT_APP_ID,
   runNewsScan,
 } = require("./newsScanner");
@@ -1637,6 +1645,14 @@ exports.adminDeleteUser = onCall({ cors: ALLOWED_ORIGINS }, async (request) => {
     ]);
   }
 
+  // Revoke/delete any pending parent invites created by this uid or playerId
+  await revokePendingParentInvitesForAccount({
+    db,
+    appId: rawAppId,
+    athleteUid: resolvedUid || "",
+    playerId: rawPlayerId || "",
+  }).catch(() => {});
+
   return { deleted: true, authDeleted };
 });
 
@@ -1650,13 +1666,26 @@ exports.syncPublicLeaderboardPreview = onDocumentWritten(
     try {
       const beforeSnap = event.data?.before;
       const afterSnap = event.data?.after;
+      const cleanAppId = assertSafeId(event.params?.appId, "appId");
+
+      // Deletion parity: if a player profile was deleted directly by client/owner,
+      // revoke any pending parent invites tied to that playerId or athleteUid.
+      if (beforeSnap?.exists && !afterSnap?.exists) {
+        const deletedData = beforeSnap.data() || {};
+        await revokePendingParentInvitesForAccount({
+          db,
+          appId: cleanAppId,
+          athleteUid: typeof deletedData.athleteUid === "string" ? deletedData.athleteUid : "",
+          playerId: event.params?.playerId || "",
+        }).catch(() => {});
+      }
+
       if (beforeSnap?.exists && afterSnap?.exists) {
         if (!hasPreviewRelevantChange(beforeSnap.data(), afterSnap.data())) {
           return;
         }
       }
 
-      const cleanAppId = assertSafeId(event.params?.appId, "appId");
       await syncLeaderboardPreviewForApp(db, cleanAppId);
     } catch (err) {
       logger.error("syncPublicLeaderboardPreview failed", {
@@ -2608,6 +2637,122 @@ exports.dispatchClinicAccessCodes = onCall(
         throw new HttpsError(err.code, redactSensitiveText(err.message));
       }
       throw new HttpsError("internal", "Unable to dispatch clinic access codes right now.");
+    }
+  }
+);
+
+// --- 21. PASS 1 PROFILE AUTO-CLAIM & ATHLETE-TO-PARENT INVITE CALLABLES ---
+const PASS1_ENFORCE_APP_CHECK = process.env.FUNCTIONS_EMULATOR !== "true";
+
+exports.checkUnclaimedProfileByEmail = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeCheckUnclaimedProfileByEmail({ request, db });
+    } catch (err) {
+      logger.error("checkUnclaimedProfileByEmail error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to check for an unclaimed verified profile right now.");
+    }
+  }
+);
+
+exports.claimVerifiedProfileByEmail = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeClaimVerifiedProfileByEmail({ request, db, logger });
+    } catch (err) {
+      logger.error("claimVerifiedProfileByEmail error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to claim your verified profile right now.");
+    }
+  }
+);
+
+exports.createParentInvite = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [resendApiKey],
+  },
+  async (request) => {
+    try {
+      let resolvedResendKey = "";
+      try {
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        resolvedResendKey = String(process.env.RESEND_API_KEY || "").trim();
+      }
+
+      return await executeCreateParentInvite({
+        request,
+        db,
+        resendApiKey: resolvedResendKey,
+        logger,
+      });
+    } catch (err) {
+      logger.error("createParentInvite error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to send parent invite right now.");
+    }
+  }
+);
+
+exports.acceptParentInvite = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeAcceptParentInvite({ request, db, logger });
+    } catch (err) {
+      logger.error("acceptParentInvite error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to accept parent invite right now.");
+    }
+  }
+);
+
+exports.revokePendingParentInvites = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+  },
+  async (request) => {
+    try {
+      return await executeRevokePendingParentInvites({ request, db });
+    } catch (err) {
+      logger.error("revokePendingParentInvites error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", "Unable to revoke pending invites right now.");
     }
   }
 );

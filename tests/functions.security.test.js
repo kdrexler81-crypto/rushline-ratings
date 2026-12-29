@@ -21,6 +21,16 @@ const {
   calculateMaxSpeedMph: calculateServerMaxSpeedMph,
 } = require('../functions/dnaScoreServer.js');
 const {
+  PARENT_INVITE_TTL_MS,
+  sha256Hex: sha256ClaimHex,
+  executeCheckUnclaimedProfileByEmail,
+  executeClaimVerifiedProfileByEmail,
+  executeCreateParentInvite,
+  executeAcceptParentInvite,
+  revokePendingParentInvitesForAccount,
+  executeRevokePendingParentInvites,
+} = require('../functions/profileClaimHelpers.js');
+const {
   CLINIC_CODE_ALPHABET,
   CLINIC_IMPORT_MAX_ROWS,
   sha256Hex,
@@ -3088,5 +3098,570 @@ describe('Admin Clinic Access Code Dispatch (dispatchClinicAccessCodes) -- Secur
       skippedCount: 3,
       failedCount: 0,
     });
+  });
+});
+
+// ============================================================================
+// PASS 1: PROFILE AUTO-CLAIM & ATHLETE-TO-PARENT INVITE LINKING (FLOWS 1 & 2)
+// ============================================================================
+function createInMemoryFirestore(initialDocs = {}) {
+  const store = new Map(Object.entries(initialDocs).map(([k, v]) => [k, structuredClone(v)]));
+  let autoIdCounter = 0;
+
+  const makeSnap = (docPath, ref) => {
+    const val = store.get(docPath);
+    const id = docPath.split('/').pop();
+    return {
+      id,
+      ref,
+      exists: val !== undefined,
+      data: () => (val !== undefined ? structuredClone(val) : undefined),
+    };
+  };
+
+  const makeDocRef = (docPath) => {
+    const ref = {
+      path: docPath,
+      id: docPath.split('/').pop(),
+      get: async () => makeSnap(docPath, ref),
+      set: async (data, opts) => {
+        const prev = opts?.merge ? store.get(docPath) || {} : {};
+        store.set(docPath, structuredClone({ ...prev, ...data }));
+      },
+      update: async (data) => {
+        const prev = store.get(docPath);
+        if (prev === undefined) throw new Error(`Doc not found: ${docPath}`);
+        store.set(docPath, structuredClone({ ...prev, ...data }));
+      },
+      delete: async () => {
+        store.delete(docPath);
+      },
+    };
+    return ref;
+  };
+
+  const makeQuery = (colPath, filters = []) => {
+    const runQuery = () => {
+      const prefix = `${colPath}/`;
+      const docs = [];
+      for (const [docPath, val] of store.entries()) {
+        if (!docPath.startsWith(prefix)) continue;
+        const remainder = docPath.slice(prefix.length);
+        if (remainder.includes('/')) continue;
+        const matched = filters.every(([field, op, expected]) => {
+          if (op === '==') return val?.[field] === expected;
+          if (op === 'array-contains') return Array.isArray(val?.[field]) && val[field].includes(expected);
+          return false;
+        });
+        if (matched) {
+          const ref = makeDocRef(docPath);
+          docs.push(makeSnap(docPath, ref));
+        }
+      }
+      return { docs, empty: docs.length === 0, size: docs.length };
+    };
+    return {
+      __isQuery: true,
+      where: (field, op, expected) => makeQuery(colPath, [...filters, [field, op, expected]]),
+      get: async () => runQuery(),
+      _run: runQuery,
+    };
+  };
+
+  const db = {
+    _store: store,
+    doc: (docPath) => makeDocRef(docPath),
+    collection: (colPath) => ({
+      doc: (id) => {
+        const docId = id || `auto_${++autoIdCounter}`;
+        return makeDocRef(`${colPath}/${docId}`);
+      },
+      where: (field, op, expected) => makeQuery(colPath, [[field, op, expected]]),
+      get: async () => makeQuery(colPath, []).get(),
+    }),
+    runTransaction: async (fn) => {
+      const pendingWrites = [];
+      let wrote = false;
+      const tx = {
+        get: async (target) => {
+          if (wrote) {
+            throw new Error('Firestore transaction invariant violated: read after write');
+          }
+          if (target?.__isQuery) return target._run();
+          return makeSnap(target.path, target);
+        },
+        set: (ref, data, opts) => {
+          wrote = true;
+          pendingWrites.push(() => ref.set(data, opts));
+        },
+        update: (ref, data) => {
+          wrote = true;
+          pendingWrites.push(() => ref.update(data));
+        },
+        delete: (ref) => {
+          wrote = true;
+          pendingWrites.push(() => ref.delete());
+        },
+      };
+      const result = await fn(tx);
+      for (const applyWrite of pendingWrites) {
+        await applyWrite();
+      }
+      return result;
+    },
+  };
+  return db;
+}
+
+describe('Pass 1 -- Profile Auto-Claim & Athlete-to-Parent Invite Linking (Flows 1 & 2)', () => {
+  const APP_ID = 'demo-dna-app';
+
+  it('exports all Pass 1 v2 callables with App Check enabled and no wildcard cors: true', () => {
+    const names = [
+      'checkUnclaimedProfileByEmail',
+      'claimVerifiedProfileByEmail',
+      'createParentInvite',
+      'acceptParentInvite',
+      'revokePendingParentInvites',
+    ];
+    for (const fnName of names) {
+      expect(typeof functionsExports[fnName], `Expected ${fnName} to be exported`).toBe('function');
+      expect(functionsExports[fnName]?.__endpoint?.cors).not.toBe(true);
+    }
+  });
+
+  it('rejects unauthenticated and unverified-email callers on all 4 Pass 1 callables', async () => {
+    const db = createInMemoryFirestore();
+    const unauthReq = { auth: null, data: { appId: APP_ID, playerId: 'p1', parentEmail: 'mom@example.com', token: 'abc' } };
+    const unverifiedReq = {
+      auth: { uid: 'uid-ath-1', token: { email: 'ath@example.com', email_verified: false } },
+      data: { appId: APP_ID, playerId: 'p1', parentEmail: 'mom@example.com', token: 'abc' },
+    };
+
+    for (const fn of [
+      executeCheckUnclaimedProfileByEmail,
+      executeClaimVerifiedProfileByEmail,
+      executeCreateParentInvite,
+      executeAcceptParentInvite,
+    ]) {
+      await expect(fn({ request: unauthReq, db })).rejects.toThrow(/sign in/i);
+      await expect(fn({ request: unverifiedReq, db })).rejects.toThrow(/verify your email/i);
+    }
+  });
+
+  it('Flow 1: checkUnclaimedProfileByEmail returns PII-free summary and claimVerifiedProfileByEmail upgrades a free-signup profile without creating duplicate players docs', async () => {
+    const db = createInMemoryFirestore({
+      // Verified clinic profile (unclaimed)
+      [`artifacts/${APP_ID}/public/data/players/clinic-p1`]: {
+        name: 'Maya Clinic',
+        gradYear: 2028,
+        primaryPos: 'WR',
+        dnaScore: 8.6,
+        isVerified: true,
+        isHidden: false,
+        metrics: { sprint: '5.02s', shuttle: '4.48s' },
+        verifiedMetrics: { sprint: '5.02s', shuttle: '4.48s' },
+        athleteUid: null,
+        ownerUid: null,
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/clinic-p1`]: {
+        athleteEmail: 'maya.clinic@example.com',
+        parentEmail: null,
+        guardianEmail: null,
+      },
+      // Existing free-signup unverified profile owned by the same user
+      [`artifacts/${APP_ID}/public/data/players/free-p1`]: {
+        name: 'Maya Clinic',
+        gradYear: 2028,
+        primaryPos: 'WR',
+        dnaScore: 6.7,
+        isVerified: false,
+        athleteUid: 'uid-maya',
+        ownerUid: 'uid-maya',
+        gpa: '3.95',
+        hudlLink: 'https://www.hudl.com/video/3/123456',
+        bio: 'Varsity WR captain',
+        targetSchools: ['Keiser University'],
+        selfReportedMetrics: { sprint: 5.44 },
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/free-p1`]: {
+        athleteUid: 'uid-maya',
+        athleteEmail: 'maya.clinic@example.com',
+      },
+      [`artifacts/${APP_ID}/public/data/athletes/uid-maya`]: {
+        uid: 'uid-maya',
+        role: 'athlete',
+        linkedAthleteId: 'free-p1',
+      },
+      [`artifacts/${APP_ID}/public/data/families/uid-maya`]: {
+        uid: 'uid-maya',
+        role: 'athlete',
+        linkedAthleteId: 'free-p1',
+      },
+      // Pending parent invite attached to free-p1 should be repointed to clinic-p1
+      [`artifacts/${APP_ID}/public/data/profileInvites/pending-inv-hash`]: {
+        playerId: 'free-p1',
+        athleteUid: 'uid-maya',
+        targetParentEmail: 'mom.maya@example.com',
+        status: 'pending',
+        expiresAt: 1800000000000,
+      },
+    });
+
+    const verifiedReq = {
+      auth: { uid: 'uid-maya', token: { email: 'Maya.Clinic@Example.COM', email_verified: true } },
+      data: { appId: APP_ID },
+    };
+
+    const checkRes = await executeCheckUnclaimedProfileByEmail({ request: verifiedReq, db });
+    expect(checkRes).toEqual({
+      found: true,
+      alreadyVerified: false,
+      playerId: 'clinic-p1',
+      matchRole: 'athlete',
+      athleteName: 'Maya Clinic',
+      gradYear: 2028,
+      primaryPos: 'WR',
+      dnaScore: 8.6,
+    });
+    expect(JSON.stringify(checkRes)).not.toContain('maya.clinic@example.com');
+
+    const claimRes = await executeClaimVerifiedProfileByEmail({
+      request: { ...verifiedReq, data: { appId: APP_ID, playerId: 'clinic-p1' } },
+      db,
+      nowFn: () => 1775000000000,
+    });
+    expect(claimRes).toMatchObject({
+      success: true,
+      playerId: 'clinic-p1',
+      matchRole: 'athlete',
+      upgradedFromFreeProfileId: 'free-p1',
+      isVerified: true,
+    });
+
+    // Zero duplicate players docs: free-p1 deleted, clinic-p1 upgraded
+    expect(db._store.has(`artifacts/${APP_ID}/public/data/players/free-p1`)).toBe(false);
+    expect(db._store.has(`artifacts/${APP_ID}/private/data/playerPii/free-p1`)).toBe(false);
+
+    const upgraded = db._store.get(`artifacts/${APP_ID}/public/data/players/clinic-p1`);
+    expect(upgraded).toMatchObject({
+      athleteUid: 'uid-maya',
+      ownerUid: 'uid-maya',
+      isVerified: true,
+      dnaScore: 8.6, // Verified score preserved (NOT overwritten by free 6.7)
+      gpa: '3.95', // Free-signup GPA backfilled
+      hudlLink: 'https://www.hudl.com/video/3/123456',
+      bio: 'Varsity WR captain',
+      targetSchools: ['Keiser University'],
+    });
+    expect(JSON.stringify(upgraded)).not.toContain('maya.clinic@example.com');
+
+    // Role docs & pending parent invites repointed to clinic-p1
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/athletes/uid-maya`).linkedAthleteId).toBe('clinic-p1');
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/families/uid-maya`).linkedAthleteId).toBe('clinic-p1');
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/profileInvites/pending-inv-hash`).playerId).toBe('clinic-p1');
+
+    // Subsequent check reports alreadyVerified: true and found: false
+    const recheck = await executeCheckUnclaimedProfileByEmail({ request: verifiedReq, db });
+    expect(recheck).toEqual({ found: false, alreadyVerified: true });
+  });
+
+  it('Flow 2: createParentInvite enforces ownership, blocks self-invite, enforces 3-per-24h rate limit, and stores only hashed secrets', async () => {
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/players/ath-p1`]: {
+        name: 'Jordan QB',
+        athleteUid: 'uid-jordan',
+        ownerUid: 'uid-jordan',
+        gradYear: 2028,
+        primaryPos: 'QB',
+      },
+    });
+
+    const sentEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_url, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_inv' }) };
+    });
+
+    // 1. Non-owner rejected with permission-denied
+    await expect(
+      executeCreateParentInvite({
+        request: {
+          auth: { uid: 'uid-stranger', token: { email: 'stranger@example.com', email_verified: true } },
+          data: { appId: APP_ID, playerId: 'ath-p1', parentEmail: 'parent@example.com' },
+        },
+        db,
+        fetchFn: mockFetch,
+      })
+    ).rejects.toThrow(/owning athlete/i);
+
+    // 2. Self-invite blocked
+    await expect(
+      executeCreateParentInvite({
+        request: {
+          auth: { uid: 'uid-jordan', token: { email: 'jordan@example.com', email_verified: true } },
+          data: { appId: APP_ID, playerId: 'ath-p1', parentEmail: '  JORDAN@Example.COM ' },
+        },
+        db,
+        fetchFn: mockFetch,
+      })
+    ).rejects.toThrow(/not your own/i);
+
+    // 3. 3 invites succeed within 24h; 4th is rate-limited
+    let now = 1775000000000;
+    for (let i = 1; i <= 3; i += 1) {
+      const res = await executeCreateParentInvite({
+        request: {
+          auth: { uid: 'uid-jordan', token: { email: 'jordan@example.com', email_verified: true } },
+          data: { appId: APP_ID, playerId: 'ath-p1', parentEmail: `parent${i}@example.com` },
+        },
+        db,
+        resendApiKey: 're_test_key',
+        appOrigin: 'https://www.rushlineratings.com',
+        fetchFn: mockFetch,
+        nowFn: () => now + i * 1000,
+      });
+      expect(res.success).toBe(true);
+      expect(res.emailSent).toBe(true);
+      expect(res.expiresAt).toBe(now + i * 1000 + PARENT_INVITE_TTL_MS);
+    }
+
+    // 4th attempt inside 24h window MUST fail with resource-exhausted
+    await expect(
+      executeCreateParentInvite({
+        request: {
+          auth: { uid: 'uid-jordan', token: { email: 'jordan@example.com', email_verified: true } },
+          data: { appId: APP_ID, playerId: 'ath-p1', parentEmail: 'parent4@example.com' },
+        },
+        db,
+        resendApiKey: 're_test_key',
+        fetchFn: mockFetch,
+        nowFn: () => now + 60_000,
+      })
+    ).rejects.toThrow(/3 parent invites in 24 hours/i);
+
+    // Inspect Resend payload & verify plaintext token/code are NOT stored anywhere in Firestore
+    expect(sentEmails).toHaveLength(3);
+    const firstEmailText = sentEmails[0].text;
+    const tokenMatch = firstEmailText.match(/\/claim\?token=([A-Za-z0-9_-]+)/);
+    const codeMatch = firstEmailText.match(/(PR-[A-Z0-9]{4}-[A-Z0-9]{4})/);
+    expect(tokenMatch?.[1]).toBeTruthy();
+    expect(codeMatch?.[1]).toBeTruthy();
+
+    const allStoredJson = JSON.stringify(Array.from(db._store.entries()));
+    expect(allStoredJson).not.toContain(tokenMatch[1]);
+    expect(allStoredJson).not.toContain(codeMatch[1]);
+    expect(allStoredJson).toContain(sha256ClaimHex(tokenMatch[1]));
+    expect(allStoredJson).toContain(sha256ClaimHex(codeMatch[1]));
+  });
+
+  it('Flow 2: acceptParentInvite works via magic-link token OR fallbackCode, enforces 72h expiry, single-use replay protection, email match, and brute-force throttling', async () => {
+    const baseNow = 1775000000000;
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/players/ath-link-1`]: {
+        name: 'Avery WR',
+        athleteUid: 'uid-avery',
+        ownerUid: 'uid-avery',
+        gradYear: 2028,
+        primaryPos: 'WR',
+        parentLinkPending: true,
+        hasGuardianEmail: false,
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/ath-link-1`]: {
+        athleteUid: 'uid-avery',
+        athleteEmail: 'avery@example.com',
+        parentEmail: null,
+        guardianEmail: null,
+      },
+    });
+
+    const emails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_u, opts) => {
+      emails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => '{}' };
+    });
+
+    // Create invite #1 (for magic link test) & invite #2 (for fallback code test) & invite #3 (for expiry test)
+    await executeCreateParentInvite({
+      request: {
+        auth: { uid: 'uid-avery', token: { email: 'avery@example.com', email_verified: true } },
+        data: { appId: APP_ID, playerId: 'ath-link-1', parentEmail: 'mom1@example.com' },
+      },
+      db,
+      resendApiKey: 're_test',
+      fetchFn: mockFetch,
+      nowFn: () => baseNow,
+    });
+    await executeCreateParentInvite({
+      request: {
+        auth: { uid: 'uid-avery', token: { email: 'avery@example.com', email_verified: true } },
+        data: { appId: APP_ID, playerId: 'ath-link-1', parentEmail: 'dad2@example.com' },
+      },
+      db,
+      resendApiKey: 're_test',
+      fetchFn: mockFetch,
+      nowFn: () => baseNow + 1000,
+    });
+    await executeCreateParentInvite({
+      request: {
+        auth: { uid: 'uid-avery', token: { email: 'avery@example.com', email_verified: true } },
+        data: { appId: APP_ID, playerId: 'ath-link-1', parentEmail: 'expired.parent@example.com' },
+      },
+      db,
+      resendApiKey: 're_test',
+      fetchFn: mockFetch,
+      nowFn: () => baseNow + 2000,
+    });
+
+    const token1 = emails[0].text.match(/\/claim\?token=([A-Za-z0-9_-]+)/)[1];
+    const code2 = emails[1].text.match(/(PR-[A-Z0-9]{4}-[A-Z0-9]{4})/)[1];
+    const token3 = emails[2].text.match(/\/claim\?token=([A-Za-z0-9_-]+)/)[1];
+
+    // 1. Mismatched parent email rejected (forwarded link hijack blocked)
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-hijack', token: { email: 'attacker@example.com', email_verified: true } },
+          data: { appId: APP_ID, token: token1 },
+        },
+        db,
+        nowFn: () => baseNow + 5000,
+      })
+    ).rejects.toThrow(/different parent email/i);
+
+    // 2. Valid magic-link token succeeds for matching verified parent email
+    const accept1 = await executeAcceptParentInvite({
+      request: {
+        auth: { uid: 'uid-mom1', token: { email: 'MOM1@example.com', email_verified: true } },
+        data: { appId: APP_ID, token: token1 },
+      },
+      db,
+      nowFn: () => baseNow + 6000,
+    });
+    expect(accept1).toEqual({ success: true, playerId: 'ath-link-1', athleteName: 'Avery WR' });
+
+    const playerAfter1 = db._store.get(`artifacts/${APP_ID}/public/data/players/ath-link-1`);
+    expect(playerAfter1).toMatchObject({
+      guardianUid: 'uid-mom1',
+      guardianUids: ['uid-mom1'],
+      hasGuardianEmail: true,
+      parentLinkPending: false,
+    });
+    expect(JSON.stringify(playerAfter1)).not.toContain('mom1@example.com');
+    expect(db._store.get(`artifacts/${APP_ID}/private/data/playerPii/ath-link-1`)).toMatchObject({
+      guardianUid: 'uid-mom1',
+      guardianEmail: 'mom1@example.com',
+      parentEmail: 'mom1@example.com',
+    });
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/parents/uid-mom1`)).toMatchObject({
+      linkedAthleteId: 'ath-link-1',
+      role: 'parent',
+    });
+
+    // 3. Replay of already-claimed invite MUST fail
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-mom1', token: { email: 'mom1@example.com', email_verified: true } },
+          data: { appId: APP_ID, token: token1 },
+        },
+        db,
+        nowFn: () => baseNow + 7000,
+      })
+    ).rejects.toThrow(/already been claimed/i);
+
+    // 4. Valid fallbackCode succeeds (with lowercase + whitespace normalization) for second parent
+    const accept2 = await executeAcceptParentInvite({
+      request: {
+        auth: { uid: 'uid-dad2', token: { email: 'dad2@example.com', email_verified: true } },
+        data: { appId: APP_ID, fallbackCode: `  ${code2.toLowerCase()}  ` },
+      },
+      db,
+      nowFn: () => baseNow + 8000,
+    });
+    expect(accept2).toEqual({ success: true, playerId: 'ath-link-1', athleteName: 'Avery WR' });
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/players/ath-link-1`).guardianUids).toEqual(
+      expect.arrayContaining(['uid-mom1', 'uid-dad2'])
+    );
+
+    // 5. Expired invite (>72h) rejected
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-exp', token: { email: 'expired.parent@example.com', email_verified: true } },
+          data: { appId: APP_ID, token: token3 },
+        },
+        db,
+        nowFn: () => baseNow + 2000 + PARENT_INVITE_TTL_MS + 1000,
+      })
+    ).rejects.toThrow(/expired/i);
+
+    // 6. Per-UID failed-attempt throttling on fallbackCode brute-force (5 failures -> 6th blocked)
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        executeAcceptParentInvite({
+          request: {
+            auth: { uid: 'uid-bruteforce', token: { email: 'brute@example.com', email_verified: true } },
+            data: { appId: APP_ID, fallbackCode: `PR-FAKE-000${attempt}` },
+          },
+          db,
+          nowFn: () => baseNow + 10_000 + attempt * 1000,
+        })
+      ).rejects.toThrow(/Invalid invite link or backup code/i);
+    }
+    await expect(
+      executeAcceptParentInvite({
+        request: {
+          auth: { uid: 'uid-bruteforce', token: { email: 'brute@example.com', email_verified: true } },
+          data: { appId: APP_ID, fallbackCode: 'PR-FAKE-9999' },
+        },
+        db,
+        nowFn: () => baseNow + 20_000,
+      })
+    ).rejects.toThrow(/Too many failed backup code attempts/i);
+  });
+
+  it('Deletion parity: revokes/deletes pending profileInvites when an athlete deletes their profile or account', async () => {
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/players/ath-del-1`]: {
+        name: 'Delete Me',
+        athleteUid: 'uid-del-ath',
+        ownerUid: 'uid-del-ath',
+      },
+      [`artifacts/${APP_ID}/public/data/profileInvites/inv-pending-1`]: {
+        playerId: 'ath-del-1',
+        athleteUid: 'uid-del-ath',
+        targetParentEmail: 'mom.del@example.com',
+        status: 'pending',
+        expiresAt: 1800000000000,
+      },
+      [`artifacts/${APP_ID}/public/data/profileInvites/inv-claimed-keep`]: {
+        playerId: 'ath-del-1',
+        athleteUid: 'uid-del-ath',
+        targetParentEmail: 'dad.del@example.com',
+        status: 'claimed',
+        expiresAt: 1800000000000,
+      },
+    });
+
+    const res = await executeRevokePendingParentInvites({
+      request: {
+        auth: { uid: 'uid-del-ath' },
+        data: { appId: APP_ID, playerId: 'ath-del-1' },
+      },
+      db,
+    });
+    expect(res).toEqual({ success: true, revokedCount: 1 });
+    expect(db._store.has(`artifacts/${APP_ID}/public/data/profileInvites/inv-pending-1`)).toBe(false);
+    expect(db._store.has(`artifacts/${APP_ID}/public/data/profileInvites/inv-claimed-keep`)).toBe(true);
+
+    // Direct helper cleanup also returns 0 when nothing remains pending
+    const second = await revokePendingParentInvitesForAccount({
+      db,
+      appId: APP_ID,
+      athleteUid: 'uid-del-ath',
+      playerId: 'ath-del-1',
+    });
+    expect(second).toEqual({ revokedCount: 0 });
   });
 });

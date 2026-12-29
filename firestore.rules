@@ -750,6 +750,11 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // --- 10B. PROFILE INVITES (PARENT MAGIC LINKS & BACKUP CODES) -- SERVER-ONLY ---
+      match /profileInvites/{inviteId} {
+        allow read, write: if false;
+      }
+
       // --- 11. RATE LIMITS -- SERVER-ONLY ---
       match /rateLimits/{bucketId} {
         allow read, write: if false;
