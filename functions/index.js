@@ -70,6 +70,9 @@ const {
   redactSensitiveText,
 } = require("./clinicDispatchHelpers");
 const {
+  executeAdminMergeAthleteRecordsRequest,
+} = require("./athleteMergeHelpers");
+const {
   DEFAULT_APP_ID: SCANNER_DEFAULT_APP_ID,
   runNewsScan,
 } = require("./newsScanner");
@@ -2458,289 +2461,20 @@ exports.adminMergeAthleteRecords = onCall(
   },
   async (request) => {
     try {
-      const data = request.data || {};
-      const { uid: adminUid, appId: cleanAppId } = await assertAdmin(request, db, data.appId);
-      const sourcePlayerId = assertSafeId(data.sourcePlayerId, "sourcePlayerId");
-      const targetPlayerId = assertSafeId(data.targetPlayerId, "targetPlayerId");
-
-      if (sourcePlayerId === targetPlayerId) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Source and target athlete records must be different."
-        );
-      }
-
-      const mergeCandidateId =
-        data.mergeCandidateId !== undefined &&
-        data.mergeCandidateId !== null &&
-        data.mergeCandidateId !== ""
-          ? assertSafeId(data.mergeCandidateId, "mergeCandidateId")
-          : null;
-      const reason = sanitizeOptionalString(data.reason, "reason", 300);
-
-      const sourceRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${sourcePlayerId}`);
-      const targetRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${targetPlayerId}`);
-      const sourcePiiRef = getPlayerPiiRef(cleanAppId, sourcePlayerId);
-      const targetPiiRef = getPlayerPiiRef(cleanAppId, targetPlayerId);
-      const candidateRef = mergeCandidateId
-        ? db.doc(`artifacts/${cleanAppId}/public/data/mergeCandidates/${mergeCandidateId}`)
-        : null;
-      const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
-
-      const txResult = await db.runTransaction(async (tx) => {
-        const now = Date.now();
-
-        const baseReads = [
-          tx.get(sourceRef),
-          tx.get(targetRef),
-          tx.get(sourcePiiRef),
-          tx.get(targetPiiRef),
-        ];
-        if (candidateRef) baseReads.push(tx.get(candidateRef));
-
-        const baseSnaps = await Promise.all(baseReads);
-        const sourceSnap = baseSnaps[0];
-        const targetSnap = baseSnaps[1];
-        const sourcePiiSnap = baseSnaps[2];
-        const targetPiiSnap = baseSnaps[3];
-        const candidateSnap = candidateRef ? baseSnaps[4] : null;
-
-        if (!sourceSnap.exists || !targetSnap.exists) {
-          throw new HttpsError("not-found", "Source or target athlete record not found.");
-        }
-
-        const sourceData = sourceSnap.data() || {};
-        const targetData = targetSnap.data() || {};
-        const sourcePiiData = sourcePiiSnap.exists ? sourcePiiSnap.data() || {} : null;
-        const targetPiiData = targetPiiSnap.exists ? targetPiiSnap.data() || {} : null;
-
-        if (typeof sourceData.mergedIntoId === "string" && sourceData.mergedIntoId.trim()) {
-          throw new HttpsError(
-            "failed-precondition",
-            "Source athlete record has already been merged."
-          );
-        }
-        if (typeof targetData.mergedIntoId === "string" && targetData.mergedIntoId.trim()) {
-          throw new HttpsError(
-            "failed-precondition",
-            "Target athlete record has already been merged into another profile."
-          );
-        }
-
-        // Read linked role docs for any UIDs on the source profile BEFORE writes
-        const sourceUids = Array.from(
-          new Set(
-            [sourceData.ownerUid, sourceData.athleteUid, sourceData.guardianUid].filter(
-              (v) => typeof v === "string" && v.trim() !== ""
-            )
-          )
-        );
-        const roleDocRefs = [];
-        for (const linkedUid of sourceUids) {
-          const safeLinkedUid = assertSafeId(linkedUid, "linkedUid");
-          roleDocRefs.push(
-            db.doc(`artifacts/${cleanAppId}/public/data/athletes/${safeLinkedUid}`),
-            db.doc(`artifacts/${cleanAppId}/public/data/parents/${safeLinkedUid}`),
-            db.doc(`artifacts/${cleanAppId}/public/data/families/${safeLinkedUid}`)
-          );
-        }
-        const roleDocSnaps = roleDocRefs.length > 0 ? await Promise.all(roleDocRefs.map((r) => tx.get(r))) : [];
-
-        // Preserve targetPlayerId as canonical verified record (keep clinic dnaScore & verified metrics intact)
-        const targetUpdates = {
-          isVerified: true,
-          updatedAt: now,
-        };
-
-        const backfillStringFields = [
-          "ownerUid",
-          "athleteUid",
-          "guardianUid",
-          "avatar",
-          "hudlLink",
-          "hudlProfileUrl",
-          "maxPrepsUrl",
-          "ncsaUrl",
-          "instagramReelsUrl",
-          "twitter",
-          "instagram",
-          "youtube",
-          "tiktok",
-          "gpa",
-          "sat",
-          "satAct",
-          "externalClub",
-          "city",
-          "state",
-        ];
-        for (const field of backfillStringFields) {
-          const targetVal = targetData[field];
-          const sourceVal = sourceData[field];
-          const targetMissing =
-            targetVal === undefined ||
-            targetVal === null ||
-            (typeof targetVal === "string" && targetVal.trim() === "");
-          const sourcePresent =
-            typeof sourceVal === "string" && sourceVal.trim() !== "";
-          if (targetMissing && sourcePresent) {
-            targetUpdates[field] = sourceVal;
-          }
-        }
-        if (targetData.hasGuardianEmail || sourceData.hasGuardianEmail) {
-          targetUpdates.hasGuardianEmail = true;
-        }
-
-        // Merge private minor PII onto targetPiiRef without touching public players doc
-        const sourceResolvedPii = resolvePlayerPii(sourceData, sourcePiiData);
-        const targetResolvedPii = resolvePlayerPii(targetData, targetPiiData);
-        const targetPiiUpdates = { updatedAt: now };
-        if (!targetPiiData?.ownerUid && (sourcePiiData?.ownerUid || sourceData.ownerUid)) {
-          targetPiiUpdates.ownerUid = sourcePiiData?.ownerUid || sourceData.ownerUid;
-        }
-        if (!targetResolvedPii.athleteUid && sourceResolvedPii.athleteUid) {
-          targetPiiUpdates.athleteUid = sourceResolvedPii.athleteUid;
-        }
-        if (!targetResolvedPii.guardianUid && sourceResolvedPii.guardianUid) {
-          targetPiiUpdates.guardianUid = sourceResolvedPii.guardianUid;
-        }
-        if (!targetResolvedPii.athleteEmail && sourceResolvedPii.athleteEmail) {
-          targetPiiUpdates.athleteEmail = sourceResolvedPii.athleteEmail;
-        }
-        if (!targetResolvedPii.guardianEmail && sourceResolvedPii.guardianEmail) {
-          targetPiiUpdates.guardianEmail = sourceResolvedPii.guardianEmail;
-        }
-        if (!targetResolvedPii.guardianName && sourceResolvedPii.guardianName) {
-          targetPiiUpdates.guardianName = sourceResolvedPii.guardianName;
-        }
-
-        // Soft-archive sourcePlayerId (preserves audit trail & DeleteAccountModal cleanup parity)
-        const sourceUpdates = {
-          isHidden: true,
-          mergedIntoId: targetPlayerId,
-          mergedAt: now,
-          mergedByAdminUid: adminUid,
-          updatedAt: now,
-        };
-
-        tx.update(targetRef, targetUpdates);
-        if (Object.keys(targetPiiUpdates).length > 1) {
-          tx.set(targetPiiRef, targetPiiUpdates, { merge: true });
-        }
-        tx.update(sourceRef, sourceUpdates);
-
-        // Repoint any family/athlete role docs pointing to sourcePlayerId -> targetPlayerId
-        for (let i = 0; i < roleDocSnaps.length; i++) {
-          const roleSnap = roleDocSnaps[i];
-          if (roleSnap.exists && roleSnap.data()?.linkedAthleteId === sourcePlayerId) {
-            tx.update(roleDocRefs[i], {
-              linkedAthleteId: targetPlayerId,
-              updatedAt: now,
-            });
-          }
-        }
-
-        if (candidateRef && candidateSnap && candidateSnap.exists) {
-          tx.update(candidateRef, {
-            status: "merged",
-            resolvedByAdminUid: adminUid,
-            resolvedAt: now,
-            sourcePlayerId,
-            targetPlayerId,
-          });
-        }
-
-        // PII-free pre/post metadata diff in auditLogs
-        const preSourceMeta = buildSanitizedPlayerAuditMeta(sourceData);
-        const preTargetMeta = buildSanitizedPlayerAuditMeta(targetData);
-        const postSourceMeta = buildSanitizedPlayerAuditMeta({ ...sourceData, ...sourceUpdates });
-        const postTargetMeta = buildSanitizedPlayerAuditMeta({ ...targetData, ...targetUpdates });
-
-        tx.set(auditRef, {
-          action: "adminMergeAthleteRecords",
-          actorUid: adminUid,
-          sourcePlayerId,
-          targetPlayerId,
-          mergeCandidateId,
-          reason,
-          preState: {
-            source: preSourceMeta,
-            target: preTargetMeta,
-          },
-          postState: {
-            source: postSourceMeta,
-            target: postTargetMeta,
-          },
-          createdAt: now,
-        });
-
-        // Resolve confirmation email recipients (deduplicated, never written to auditLogs)
-        const candidateEmails = [
-          targetPiiUpdates.guardianEmail || targetResolvedPii.guardianEmail,
-          targetPiiUpdates.athleteEmail || targetResolvedPii.athleteEmail,
-        ];
-        const recipientEmails = Array.from(
-          new Set(candidateEmails.map((e) => validateEmailInput(e)).filter(Boolean))
-        );
-
-        return {
-          mergedAt: now,
-          auditLogId: auditRef.id,
-          athleteName: targetData.name || sourceData.name || "your athlete",
-          recipientEmails,
-        };
-      });
-
-      // Send plainspoken confirmation email via Resend AFTER commit
-      let emailSent = false;
-      let apiKey = "";
+      let resolvedResendKey = "";
       try {
-        apiKey = String(resendApiKey.value() || "").trim();
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
       } catch {
-        apiKey = "";
+        resolvedResendKey = "";
       }
 
-      if (apiKey && txResult.recipientEmails.length > 0) {
-        for (const recipientEmail of txResult.recipientEmails) {
-          try {
-            const payload = buildMergeConfirmationEmailPayload({
-              email: recipientEmail,
-              athleteName: txResult.athleteName,
-              targetPlayerId,
-            });
-            const upstream = await fetch("https://api.resend.com/emails", {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify(payload),
-              signal: AbortSignal.timeout(10000),
-            });
-            if (upstream.ok) {
-              emailSent = true;
-            } else {
-              logger.error("adminMergeAthleteRecords confirmation email upstream failure", {
-                status: upstream.status,
-              });
-            }
-          } catch (mailErr) {
-            logger.error("adminMergeAthleteRecords confirmation email request error", {
-              name: mailErr?.name,
-              message: mailErr?.message,
-            });
-          }
-        }
-      }
-
-      return {
-        success: true,
-        sourcePlayerId,
-        targetPlayerId,
-        mergedAt: txResult.mergedAt,
-        auditLogId: txResult.auditLogId,
-        emailSent,
-      };
+      return await executeAdminMergeAthleteRecordsRequest({
+        request,
+        db,
+        resendApiKey: resolvedResendKey,
+        logger,
+        fieldValueDelete: () => admin.firestore.FieldValue.delete(),
+      });
     } catch (err) {
       logger.error("adminMergeAthleteRecords error", {
         code: err?.code || "internal",

@@ -667,7 +667,7 @@ export const AdminClinicCsvUploadCard = ({
               <p className="text-xs font-semibold text-[#007A99] mt-1.5 tabular-nums">
                 Parsed {rowPlans.length} {rowPlans.length === 1 ? 'row' : 'rows'} from {fileName} (
                 {previewSummary.validCount} ready: {previewSummary.createCount} new,{' '}
-                {previewSummary.updateCount} updates
+                {previewSummary.updateCount} updated (returning)
                 {previewSummary.warningCount > 0 ? `, ${previewSummary.warningCount} warning` : ''}
                 {previewSummary.errorCount > 0 ? `, ${previewSummary.errorCount} skipped` : ''})
               </p>
@@ -778,7 +778,7 @@ export const AdminClinicCsvUploadCard = ({
                           </span>
                         ) : plan.action === 'update' ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-[#00E5FF]/15 text-[#007A99] border border-[#00E5FF]/50">
-                            Update
+                            Updated (Returning Athlete)
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -875,7 +875,7 @@ export const AdminClinicCsvUploadCard = ({
               <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-emerald-600" />
               <div>
                 <p className="font-bold tabular-nums">
-                  Imported {result.createdProfiles || 0} new / {result.updatedProfiles || 0} updated{' '}
+                  Imported {result.createdProfiles || 0} new / {result.updatedProfiles || 0} updated (returning){' '}
                   {(result.createdProfiles || 0) + (result.updatedProfiles || 0) === 1
                     ? 'profile'
                     : 'profiles'}{' '}

@@ -415,46 +415,186 @@ export function formatVerticalMetric(val) {
   return `${Number(val.toFixed(1))}"`;
 }
 
+export function normalizeComparableName(raw) {
+  return String(raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseMetricComparableNum(raw, isBroad = false) {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
+  if (isBroad) {
+    const inches = parseBroadJumpInches(raw);
+    return inches !== null && Number.isFinite(inches) && inches > 0 ? inches : null;
+  }
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
+  const str = String(raw).trim();
+  if (!str || /^-/.test(str)) return null;
+  const cleaned = str.replace(/[^0-9.]/g, '');
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+const LOWER_IS_BETTER_METRIC_KEYS = new Set(['sprint', 'shuttle', 'lDrill', 'tenYd', 'twentyYd']);
+
 /**
- * Safely matches an imported row against existing athlete records without colliding siblings.
+ * Merge incoming clinic metrics into existing verified metrics while keeping
+ * all-time best marks per event (lower time for 40-Yd / 5-10-5 / L-Drill,
+ * higher mark for Vertical / Broad Jump / Max Speed) and preserving historical drill %.
+ */
+export function mergeBestVerifiedMetricsForCsv(existingMetrics = {}, incomingMetrics = {}) {
+  const merged = existingMetrics && typeof existingMetrics === 'object' ? { ...existingMetrics } : {};
+  const incoming = incomingMetrics && typeof incomingMetrics === 'object' ? incomingMetrics : {};
+
+  for (const [key, incomingVal] of Object.entries(incoming)) {
+    if (incomingVal === null || incomingVal === undefined || incomingVal === '') continue;
+    const existingVal = merged[key];
+    if (existingVal === null || existingVal === undefined || existingVal === '') {
+      merged[key] = incomingVal;
+      continue;
+    }
+
+    const isBroad = key === 'broad';
+    const existingNum = parseMetricComparableNum(existingVal, isBroad);
+    const incomingNum = parseMetricComparableNum(incomingVal, isBroad);
+
+    if (existingNum === null) {
+      merged[key] = incomingVal;
+      continue;
+    }
+    if (incomingNum === null) {
+      continue;
+    }
+
+    const lowerBetter = LOWER_IS_BETTER_METRIC_KEYS.has(key);
+    if (lowerBetter ? incomingNum < existingNum : incomingNum > existingNum) {
+      merged[key] = incomingVal;
+    }
+  }
+
+  return merged;
+}
+
+function buildUpdatedClinicHistory(existingPlayer, { clinicCohortId, event, date, location }) {
+  const entries = [];
+  const indexByCohort = new Map();
+  const seenNoCohort = new Set();
+
+  const addEntry = (item) => {
+    if (!item) return;
+    const cohort = String(item.clinicCohortId || item.clinicId || item.id || '').trim();
+    const ev = String(item.event || item.name || cohort || '').trim();
+    const dt = String(item.date || '').trim();
+    const loc = String(item.location || '').trim();
+    if (!cohort && !ev && !dt) return;
+
+    if (cohort) {
+      const cohortKey = cohort.toLowerCase();
+      if (indexByCohort.has(cohortKey)) {
+        const existing = entries[indexByCohort.get(cohortKey)];
+        if (!existing.date && dt) existing.date = dt;
+        if (!existing.location && loc) existing.location = loc;
+        if ((!existing.event || existing.event === existing.clinicCohortId) && ev) existing.event = ev;
+        return;
+      }
+      indexByCohort.set(cohortKey, entries.length);
+      entries.push({
+        clinicCohortId: cohort,
+        ...(ev ? { event: ev } : {}),
+        ...(dt ? { date: dt } : {}),
+        ...(loc ? { location: loc } : {}),
+      });
+      return;
+    }
+
+    const fallbackKey = `${ev.toLowerCase()}|${dt.toLowerCase()}`;
+    if (seenNoCohort.has(fallbackKey)) return;
+    seenNoCohort.add(fallbackKey);
+    entries.push({
+      ...(ev ? { event: ev } : {}),
+      ...(dt ? { date: dt } : {}),
+      ...(loc ? { location: loc } : {}),
+    });
+  };
+
+  if (Array.isArray(existingPlayer?.clinicHistory)) {
+    for (const item of existingPlayer.clinicHistory) {
+      if (typeof item === 'string') addEntry({ clinicCohortId: item, event: item });
+      else addEntry(item);
+    }
+  }
+  if (Array.isArray(existingPlayer?.combineHistory)) {
+    for (const item of existingPlayer.combineHistory) {
+      addEntry(item);
+    }
+  }
+  if (existingPlayer?.clinicCohortId || existingPlayer?.combineDate) {
+    addEntry({
+      clinicCohortId: existingPlayer.clinicCohortId || '',
+      event: existingPlayer.verifiedEvent || existingPlayer.clinicCohortId || '',
+      date: existingPlayer.combineDate || existingPlayer.combineEvent?.date || '',
+      location: existingPlayer.combineLocation || existingPlayer.combineEvent?.location || '',
+    });
+  }
+
+  addEntry({ clinicCohortId, event, date, location });
+  return entries;
+}
+
+/**
+ * Safely matches an imported row against existing athlete records without colliding siblings:
+ * 1. Exact match on normalized athleteEmail
+ * 2. Exact match on normalized parentEmail when normalized Athlete Name also matches (sibling-safe)
+ * 3. Fallback match on normalized firstName + lastName (ignoring case/whitespace/punctuation) + gradYear
  */
 export function matchExistingAthlete(parsedFields, players = [], playerPiiById = {}) {
   if (!Array.isArray(players) || players.length === 0) return null;
 
   const cleanAthleteEmail = (parsedFields.athleteEmail || '').trim().toLowerCase();
   const cleanParentEmail = (parsedFields.parentEmail || '').trim().toLowerCase();
-  const cleanName = (parsedFields.athleteName || '').trim().toLowerCase();
+  const normalizedName = normalizeComparableName(parsedFields.athleteName);
   const gradYear = parsedFields.gradYear;
 
+  // 1. Exact match on normalized athleteEmail
   if (cleanAthleteEmail) {
     const byAthleteEmail = players.find((p) => {
       const pii = playerPiiById?.[p.id] || {};
-      const existingEmail = String(pii.athleteEmail || '').trim().toLowerCase();
+      const existingEmail = String(pii.athleteEmail || p.athleteEmail || '').trim().toLowerCase();
       return existingEmail && existingEmail === cleanAthleteEmail;
     });
     if (byAthleteEmail) return byAthleteEmail;
   }
 
-  if (cleanName && gradYear) {
-    const byNameAndGrad = players.find((p) => {
-      const pName = String(p.name || '').trim().toLowerCase();
-      const pGrad = Number(p.gradYear);
-      return pName === cleanName && pGrad === gradYear;
-    });
-    if (byNameAndGrad) return byNameAndGrad;
-  }
-
-  if (cleanName && cleanParentEmail) {
+  // 2. Exact match on normalized parentEmail when Athlete Name also matches (prevents sibling collisions)
+  if (normalizedName && cleanParentEmail) {
     const byNameAndParent = players.find((p) => {
-      const pName = String(p.name || '').trim().toLowerCase();
-      if (pName !== cleanName) return false;
+      const pName = normalizeComparableName(p.name);
+      if (!pName || pName !== normalizedName) return false;
       const pii = playerPiiById?.[p.id] || {};
-      const existingParent = String(pii.guardianEmail || pii.parentEmail || '')
+      const existingParent = String(pii.guardianEmail || pii.parentEmail || p.guardianEmail || p.parentEmail || '')
         .trim()
         .toLowerCase();
       return existingParent && existingParent === cleanParentEmail;
     });
     if (byNameAndParent) return byNameAndParent;
+  }
+
+  // 3. Fallback match on normalized firstName + lastName (ignoring case/whitespace/punctuation) + gradYear
+  if (normalizedName && gradYear) {
+    const byNameAndGrad = players.find((p) => {
+      const pName = normalizeComparableName(p.name);
+      const pGrad = Number(p.gradYear);
+      return pName && pName === normalizedName && pGrad === gradYear;
+    });
+    if (byNameAndGrad) return byNameAndGrad;
   }
 
   return null;
@@ -588,15 +728,15 @@ export function buildClinicImportRowPlan(
 
   const hasAnyIncomingMetric = Object.keys(incomingFormattedMetrics).length > 0;
 
-  // Preserve ALL existing metrics (including historical catching, throwing, flag) when updating
+  // Preserve ALL existing metrics (including historical catching, throwing, flag) and keep
+  // all-time best verified marks per event when updating a returning athlete
   const existingMetrics =
     existingPlayer?.metrics && typeof existingPlayer.metrics === 'object'
       ? { ...existingPlayer.metrics }
       : {};
-  const mergedMetrics = {
-    ...existingMetrics,
-    ...incomingFormattedMetrics,
-  };
+  const mergedMetrics = isUpdate
+    ? mergeBestVerifiedMetricsForCsv(existingMetrics, incomingFormattedMetrics)
+    : { ...incomingFormattedMetrics };
 
   const resolvedPos = primaryPos || existingPlayer?.primaryPos || 'ATH';
   const resolvedGradYear = gradYearRes.value ?? existingPlayer?.gradYear ?? null;
@@ -676,6 +816,13 @@ export function buildClinicImportRowPlan(
     : Boolean(parentEmailRes.email);
   const parentLinkPending = !hasEffectiveParentEmail;
 
+  const nextClinicHistory = buildUpdatedClinicHistory(existingPlayer, {
+    clinicCohortId: cleanCohort,
+    event: resolvedEventName,
+    date: resolvedDate,
+    location: resolvedLocation,
+  });
+
   // Strictly public players/{playerId} payload (ZERO PII keys; never overwrites non-CSV fields with blanks)
   let publicPlayerPayload;
   if (isUpdate) {
@@ -692,6 +839,7 @@ export function buildClinicImportRowPlan(
       speedVerifications,
       metrics: mergedMetrics,
       combineHistory: nextCombineHistory,
+      ...(nextClinicHistory.length > 0 ? { clinicHistory: nextClinicHistory } : {}),
       ...(hasAnyIncomingMetric
         ? {
             combineEvent: { location: resolvedLocation, date: resolvedDate },
@@ -723,6 +871,7 @@ export function buildClinicImportRowPlan(
       speedVerifications,
       metrics: mergedMetrics,
       combineHistory: nextCombineHistory,
+      ...(nextClinicHistory.length > 0 ? { clinicHistory: nextClinicHistory } : {}),
       ...(hasAnyIncomingMetric
         ? {
             combineEvent: { location: resolvedLocation, date: resolvedDate },

@@ -18,6 +18,7 @@ import { AdminCollegeManager } from '../components/admin/AdminCollegeManager';
 import { AdminCampManager } from '../components/admin/AdminCampManager';
 import { AdminNewsManager } from '../components/admin/AdminNewsManager';
 import { AdminClinicCsvUploadCard } from '../components/admin/AdminClinicCsvUploadCard';
+import { AdminMergeProfilesCard } from '../components/admin/AdminMergeProfilesCard';
 import { AdminSelfReportedMetricsModal } from '../components/admin/AdminSelfReportedMetricsModal';
 import { hasVisibleSelfReportedMetrics } from '../components/AthleteSubmittedMetricsSection';
 import { AthleteAvatar } from '../components/AthleteAvatar';
@@ -1455,6 +1456,21 @@ export const AdminPanel = ({ onBack }) => {
                 dbConfigured={dbConfigured}
                 players={players}
                 playerPiiById={playerPiiById}
+              />
+
+              {/* MERGE DUPLICATE ATHLETE RECORDS */}
+              <AdminMergeProfilesCard
+                appId={appId}
+                app={app}
+                functions={functions}
+                dbConfigured={dbConfigured}
+                players={players}
+                playerPiiById={playerPiiById}
+                onMerged={({ sourcePlayerId, targetPlayerId }) => {
+                  if (selectedExistingId === sourcePlayerId) {
+                    setSelectedExistingId(targetPlayerId);
+                  }
+                }}
               />
 
               {/* QUICK AUTO-FILL FROM HUDL / MAXPREPS / PASTE TEXT */}

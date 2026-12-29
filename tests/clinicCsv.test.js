@@ -351,4 +351,124 @@ describe('Admin Upload Clinic CSV — 14-Column Template, Parser, Privacy & Scor
       expect.arrayContaining([expect.stringMatching(/Invalid Parent Email/i)])
     );
   });
+
+  it('matches returning athletes by athleteEmail, sibling-safe parentEmail+name, or normalized name+gradYear, keeping all-time best verified marks and deduplicated clinicHistory', () => {
+    const existingReturning = {
+      id: 'player-returning-1',
+      name: "Maya O'Connor",
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Dover',
+      isVerified: true,
+      clinicCohortId: 'fall-2026-clinic',
+      combineDate: '2026-10-15',
+      metrics: {
+        sprint: '5.20s',   // faster than new 5.44s -> must keep 5.20s
+        shuttle: '4.84s',  // slower than new 4.65s -> must upgrade to 4.65s
+        vertical: '21"',   // lower than new 24"    -> must upgrade to 24"
+        broad: `7'4.5"`,   // higher than new 85"   -> must keep 7'4.5"
+        mph: '18.0 mph',   // lower than new 19.2   -> must upgrade to 19.2 mph
+      },
+      combineHistory: [
+        {
+          date: '2026-10-15',
+          clinicCohortId: 'fall-2026-clinic',
+          event: 'Fall 2026 Clinic',
+          verified: true,
+          metrics: { sprint: '5.20s', shuttle: '4.84s', vertical: '21"', broad: `7'4.5"` },
+        },
+      ],
+      clinicHistory: [
+        { clinicCohortId: 'fall-2026-clinic', event: 'Fall 2026 Clinic', date: '2026-10-15' },
+      ],
+    };
+
+    const existingSibling = {
+      id: 'player-sibling-2',
+      name: "Chloe O'Connor",
+      primaryPos: 'QB',
+      gradYear: 2030,
+      isVerified: true,
+      metrics: { sprint: '5.60s' },
+    };
+
+    const piiById = {
+      'player-returning-1': {
+        guardianEmail: 'oconnor.family@example.com',
+        athleteEmail: 'maya.oconnor@example.com',
+      },
+      'player-sibling-2': {
+        guardianEmail: 'oconnor.family@example.com',
+      },
+    };
+
+    // 1. Fallback match on normalized name (ignoring punctuation/case/extra spaces) + gradYear when email differs/blank
+    const returningPlan = buildClinicImportRowPlan(
+      {
+        athleteName: '  maya   oconnor  ',
+        athleteEmail: '',
+        parentEmail: 'oconnor.new@example.com',
+        gradYear: '2028',
+        primaryPos: 'WR',
+        forty: '5.44',
+        shuttle: '4.65',
+        lDrill: '7.45',
+        mph: '19.2',
+        broadJump: '85',
+        vertical: '24',
+      },
+      1,
+      {
+        players: [existingReturning, existingSibling],
+        playerPiiById: piiById,
+        clinicCohortId: 'spring-2027-combine',
+        clinicDate: '2027-04-10',
+      }
+    );
+
+    expect(returningPlan.valid).toBe(true);
+    expect(returningPlan.action).toBe('update');
+    expect(returningPlan.existingPlayerId).toBe('player-returning-1');
+
+    // All-time best verified marks preserved across clinics (never overwritten by slower new mark)
+    expect(returningPlan.publicPlayerPayload.metrics).toMatchObject({
+      sprint: '5.20s',
+      shuttle: '4.65s',
+      lDrill: '7.45s',
+      vertical: '24"',
+      broad: `7'4.5"`,
+      mph: '19.2 mph',
+    });
+
+    // Deduplicated clinicHistory keeps credit for both attended clinics
+    expect(returningPlan.publicPlayerPayload.clinicHistory).toHaveLength(2);
+    expect(returningPlan.publicPlayerPayload.clinicHistory.map((c) => c.clinicCohortId)).toEqual([
+      'fall-2026-clinic',
+      'spring-2027-combine',
+    ]);
+
+    // 2. Sibling sharing same parentEmail with DIFFERENT name creates a new athlete instead of colliding
+    const newSiblingPlan = buildClinicImportRowPlan(
+      {
+        athleteName: "Emma O'Connor",
+        athleteEmail: '',
+        parentEmail: 'oconnor.family@example.com',
+        gradYear: '2031',
+        primaryPos: 'ATH',
+        forty: '5.80',
+      },
+      2,
+      {
+        players: [existingReturning, existingSibling],
+        playerPiiById: piiById,
+        clinicCohortId: 'spring-2027-combine',
+        clinicDate: '2027-04-10',
+      }
+    );
+
+    expect(newSiblingPlan.valid).toBe(true);
+    expect(newSiblingPlan.action).toBe('create');
+    expect(newSiblingPlan.existingPlayerId).toBeNull();
+  });
 });
