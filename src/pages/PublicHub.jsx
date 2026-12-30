@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import {
   Activity, Megaphone, ExternalLink, Globe,
-  Calendar, ChevronRight, Zap, Search, Lock
+  Calendar, ChevronRight, Zap, Search, Lock, Video
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useColleges } from '../hooks/useColleges';
@@ -29,6 +29,12 @@ import {
   getResolvedRushLineScore,
   formatResolvedRushLineScore,
 } from '../utils/ratingBenchmarks';
+import {
+  PUBLIC_LEADERBOARD_MIN_SCORE,
+  PUBLIC_LEADERBOARD_MAX_ENTRIES,
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from '../utils/scoreVisibility';
 import {
   isAthleteVerified,
   isPreviewUnbackfilled,
@@ -87,6 +93,8 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
     leaderboardPreviewLoading,
     isFirebaseActive,
     authUser,
+    authRole,
+    recruiterData,
   } = useApp();
   const { colleges } = useColleges(db, appId, isFirebaseActive);
   const { collegeCountLabel } = useCollegeCount(colleges.length);
@@ -95,9 +103,19 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
   const [newsFeed, setNewsFeed] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [leaderboardMode, setLeaderboardMode] = useState('top_performers'); // 'top_performers' | 'directory'
   const [divisionTab, setDivisionTab] = useState('HS'); // 'HS' | 'MS'
+  const [dirGradYear, setDirGradYear] = useState('all');
+  const [dirPosition, setDirPosition] = useState('all');
+  const [dirState, setDirState] = useState('all');
 
   const isAuthenticated = Boolean(authUser);
+  const isApprovedCoachOrAdmin =
+    authRole === 'admin' ||
+    Boolean(
+      (authRole === 'recruiter' || authRole === 'scout') &&
+        recruiterData?.approved === true
+    );
   const returnToPath = location.pathname === '/leaderboard' ? '/leaderboard' : '/';
 
   // 1. FETCH APPROVED NEWS STRICTLY FROM FIRESTORE (SORTED BY ORIGINAL publishedAt DESC)
@@ -131,39 +149,105 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
 
   const approvedNewsFeed = useMemo(() => sortApprovedNews(newsFeed, 15), [newsFeed]);
 
-  // 3. AUTHENTICATED FULL LEADERBOARD (HS & MS, EXCLUDING HIDDEN PROFILES, VERIFIED TIE-BREAKER)
+  // 3. AUTHENTICATED TOP PERFORMERS (VERIFIED, 6.0+, PUBLIC SCORE ON, CAPPED AT TOP 25) + FULL ATHLETE DIRECTORY
   const visiblePlayers = useMemo(
     () => (players || []).filter((p) => p.isHidden !== true && p.profileHidden !== true),
     [players]
   );
 
-  const divisionRoster = useMemo(() => {
+  const divisionTopPerformers = useMemo(() => {
     return visiblePlayers
-      .filter((p) => (divisionTab === 'MS' ? isMiddleSchool(p) : !isMiddleSchool(p)))
+      .filter((p) => {
+        if (!isAthleteVerified(p)) return false;
+        if (divisionTab === 'MS' ? !isMiddleSchool(p) : isMiddleSchool(p)) return false;
+        const score = getResolvedRushLineScore(p) ?? 0;
+        if (score < PUBLIC_LEADERBOARD_MIN_SCORE) return false;
+        return resolvePublicScoreVisibility(p, score);
+      })
       .sort((a, b) => {
         const diff = (getResolvedRushLineScore(b) ?? 0) - (getResolvedRushLineScore(a) ?? 0);
         if (diff !== 0) return diff;
-        const verifiedDiff = (isAthleteVerified(b) ? 1 : 0) - (isAthleteVerified(a) ? 1 : 0);
-        if (verifiedDiff !== 0) return verifiedDiff;
         return (a.name || '').localeCompare(b.name || '');
-      });
+      })
+      .slice(0, PUBLIC_LEADERBOARD_MAX_ENTRIES);
   }, [visiblePlayers, divisionTab]);
 
-  const filteredLeaderboard = useMemo(() => {
-    if (!searchTerm.trim()) return divisionRoster;
+  const filteredTopPerformers = useMemo(() => {
+    if (!searchTerm.trim()) return divisionTopPerformers;
     const lower = searchTerm.toLowerCase();
-    return divisionRoster.filter((p) =>
+    return divisionTopPerformers.filter((p) =>
       p.name?.toLowerCase().includes(lower) ||
       p.primaryPos?.toLowerCase().includes(lower) ||
       p.state?.toLowerCase().includes(lower) ||
       String(p.gradYear || '').includes(lower)
     );
-  }, [divisionRoster, searchTerm]);
+  }, [divisionTopPerformers, searchTerm]);
+
+  const directoryFilterOptions = useMemo(() => {
+    const years = new Set();
+    const positions = new Set();
+    const states = new Set();
+    for (const p of visiblePlayers) {
+      const y = Number(p.gradYear);
+      if (Number.isInteger(y) && y >= 2020 && y <= 2040) years.add(String(y));
+      if (p.primaryPos) positions.add(String(p.primaryPos).trim().toUpperCase());
+      if (p.state) states.add(String(p.state).trim().toUpperCase());
+    }
+    return {
+      gradYears: Array.from(years).sort((a, b) => Number(a) - Number(b)),
+      positions: Array.from(positions).sort(),
+      states: Array.from(states).sort(),
+    };
+  }, [visiblePlayers]);
+
+  const filteredDirectory = useMemo(() => {
+    const lower = searchTerm.trim().toLowerCase();
+    return visiblePlayers
+      .filter((p) => {
+        if (dirGradYear !== 'all' && String(p.gradYear || '') !== dirGradYear) return false;
+        if (
+          dirPosition !== 'all' &&
+          String(p.primaryPos || '').trim().toUpperCase() !== dirPosition &&
+          String(p.secondaryPos || '').trim().toUpperCase() !== dirPosition
+        ) {
+          return false;
+        }
+        if (
+          dirState !== 'all' &&
+          String(p.state || '').trim().toUpperCase() !== dirState
+        ) {
+          return false;
+        }
+        if (!lower) return true;
+        return (
+          p.name?.toLowerCase().includes(lower) ||
+          p.primaryPos?.toLowerCase().includes(lower) ||
+          p.state?.toLowerCase().includes(lower) ||
+          p.externalClub?.toLowerCase().includes(lower) ||
+          p.highSchool?.toLowerCase().includes(lower) ||
+          String(p.gradYear || '').includes(lower)
+        );
+      })
+      .sort((a, b) => {
+        const verifiedDiff = (isAthleteVerified(b) ? 1 : 0) - (isAthleteVerified(a) ? 1 : 0);
+        if (verifiedDiff !== 0) return verifiedDiff;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+  }, [visiblePlayers, searchTerm, dirGradYear, dirPosition, dirState]);
 
   // 4. LOGGED-OUT SANITIZED PREVIEW DATA (STRICTLY FROM public_leaderboard/preview)
+  const previewTopPerformers = useMemo(() => {
+    const source = Array.isArray(leaderboardPreview?.topPerformers)
+      ? leaderboardPreview.topPerformers
+      : Array.isArray(leaderboardPreview?.topFive)
+      ? leaderboardPreview.topFive
+      : [];
+    return source.slice(0, PUBLIC_LEADERBOARD_MAX_ENTRIES);
+  }, [leaderboardPreview]);
+
   const previewTopFive = useMemo(
-    () => (Array.isArray(leaderboardPreview?.topFive) ? leaderboardPreview.topFive.slice(0, 5) : []),
-    [leaderboardPreview]
+    () => previewTopPerformers.slice(0, 5),
+    [previewTopPerformers]
   );
   const previewTotalActive = Number(leaderboardPreview?.totalActive) || 0;
   const previewVerifiedCount = isPreviewUnbackfilled(leaderboardPreview)
@@ -275,6 +359,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
           gradClassLabel={gradClassLabel}
           collegeCountLabel={collegeCountLabel}
           isAuthenticated={isAuthenticated}
+          canBypassPublicScore={isApprovedCoachOrAdmin}
           athletesLoading={!isAuthenticated && leaderboardPreviewLoading}
           newsItems={approvedNewsFeed}
           newsLoading={loading}
@@ -292,37 +377,52 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
       <HeroSlideshow onScrollToLeaderboard={scrollToLeaderboard} />
 
       {/* 2. FEATURED ATHLETE SPOTLIGHT (AUTHENTICATED ONLY — ZERO LOGGED-OUT RAW PLAYERS READS) */}
-      {isAuthenticated && <FeaturedAthleteBanner players={visiblePlayers} onSelect={onSelect} />}
+      {isAuthenticated && (
+        <FeaturedAthleteBanner
+          players={visiblePlayers}
+          onSelect={onSelect}
+          canBypassPublicScore={isApprovedCoachOrAdmin}
+        />
+      )}
 
       {/* 3. MAIN CONTENT: LEADERBOARD (LEFT) & LIVE NEWS WIRE (RIGHT) */}
       <div ref={leaderboardRef} className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 md:pb-24 scroll-mt-28">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 items-start">
 
-          {/* LEFT COLUMN: NATIONAL LEADERBOARD */}
+          {/* LEFT COLUMN: TOP PERFORMERS LEADERBOARD & ATHLETE DIRECTORY */}
           <div className="lg:col-span-7 min-w-0">
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
               <div className="p-6 md:p-8 border-b border-slate-200/80 bg-[#F8FAFC]">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase">
-                      {isAuthenticated && divisionTab === 'MS' ? 'Middle School Leaderboard' : 'National Leaderboard'}
+                    <h2
+                      data-testid="leaderboard-section-heading"
+                      className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#0A192F] font-display uppercase"
+                    >
+                      {isAuthenticated && leaderboardMode === 'directory'
+                        ? 'Athlete Directory'
+                        : isAuthenticated && divisionTab === 'MS'
+                        ? 'Middle School Top Performers'
+                        : 'Top Performers'}
                     </h2>
                     <p className="text-sm font-medium text-[#475569] mt-1.5">
-                      {isAuthenticated && divisionRoster.length > 0
-                        ? divisionTab === 'MS'
-                          ? `${divisionRoster.length} grade-adjusted youth prospects (Grades 6–8)`
-                          : `${divisionRoster.length} high school prospects ranked by RushLine Score`
-                        : 'Top national prospects ranked by RushLine Score with RushLine Verified badges'}
+                      {isAuthenticated && leaderboardMode === 'directory'
+                        ? `Browse all ${visiblePlayers.length} verified and athlete-submitted profiles by grad year, position, and state.`
+                        : 'Showcasing verified top-scoring athletes (6.0+ RushLine Score, Top 25). All verified and athlete-submitted profiles remain searchable in the Athlete Directory.'}
                     </p>
                   </div>
 
-                  {/* Quick Search (Authenticated Full Roster) */}
+                  {/* Quick Search (Authenticated Top Performers & Directory) */}
                   {isAuthenticated && (
                     <div className="relative w-full sm:w-64">
                       <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                       <input
                         type="text"
-                        placeholder="Filter name, pos, state..."
+                        placeholder={
+                          leaderboardMode === 'directory'
+                            ? 'Search name, school, state...'
+                            : 'Filter name, pos, state...'
+                        }
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="w-full bg-white border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
@@ -359,7 +459,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                   ) : (
                     <>
                       <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
-                        <span className="font-bold text-[#0A192F]">National Rankings</span>
+                        <span className="font-bold text-[#0A192F]">Top Performers</span>
                       </span>
                       <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#475569]">
                         <span className="font-bold text-[#007A99]">RushLine Verified</span>
@@ -371,33 +471,125 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                   )}
                 </div>
 
-                {/* HIGH SCHOOL vs. MIDDLE SCHOOL TABS (AUTHENTICATED FULL DIRECTORY) */}
+                {/* VIEW SWITCHER: TOP PERFORMERS vs ATHLETE DIRECTORY (AUTHENTICATED) */}
                 {isAuthenticated && (
-                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-slate-700/60">
-                      <button
-                        type="button"
-                        onClick={() => setDivisionTab('HS')}
-                        className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
-                          divisionTab === 'HS'
-                            ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
-                            : 'text-[#B8C4D0] hover:text-white'
-                        }`}
+                  <div className="mt-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div
+                        role="tablist"
+                        aria-label="Leaderboard and Directory View"
+                        className="flex sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-slate-700/60"
                       >
-                        High School (9–12)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDivisionTab('MS')}
-                        className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
-                          divisionTab === 'MS'
-                            ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
-                            : 'text-[#B8C4D0] hover:text-white'
-                        }`}
-                      >
-                        Middle School (6–8)
-                      </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={leaderboardMode === 'top_performers'}
+                          data-testid="public-hub-tab-top-performers"
+                          onClick={() => setLeaderboardMode('top_performers')}
+                          className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                            leaderboardMode === 'top_performers'
+                              ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
+                              : 'text-[#B8C4D0] hover:text-white'
+                          }`}
+                        >
+                          Top Performers
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={leaderboardMode === 'directory'}
+                          data-testid="public-hub-tab-directory"
+                          onClick={() => setLeaderboardMode('directory')}
+                          className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                            leaderboardMode === 'directory'
+                              ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
+                              : 'text-[#B8C4D0] hover:text-white'
+                          }`}
+                        >
+                          Athlete Directory
+                        </button>
+                      </div>
+
+                      {leaderboardMode === 'top_performers' && (
+                        <div className="flex sm:inline-flex w-full sm:w-auto bg-white p-1 rounded-xl border border-slate-200/80">
+                          <button
+                            type="button"
+                            onClick={() => setDivisionTab('HS')}
+                            className={`flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                              divisionTab === 'HS'
+                                ? 'bg-[#0A192F] text-[#00E5FF] shadow-2xs'
+                                : 'text-[#475569] hover:text-[#0A192F]'
+                            }`}
+                          >
+                            High School (9–12)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDivisionTab('MS')}
+                            className={`flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                              divisionTab === 'MS'
+                                ? 'bg-[#0A192F] text-[#00E5FF] shadow-2xs'
+                                : 'text-[#475569] hover:text-[#0A192F]'
+                            }`}
+                          >
+                            Middle School (6–8)
+                          </button>
+                        </div>
+                      )}
                     </div>
+
+                    {/* DIRECTORY FILTERS: GRAD YEAR, POSITION, STATE */}
+                    {leaderboardMode === 'directory' && (
+                      <div
+                        data-testid="directory-filters"
+                        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1"
+                      >
+                        <select
+                          aria-label="Filter by graduation year"
+                          data-testid="directory-filter-grad-year"
+                          value={dirGradYear}
+                          onChange={(e) => setDirGradYear(e.target.value)}
+                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                        >
+                          <option value="all">All Grad Years</option>
+                          {directoryFilterOptions.gradYears.map((yr) => (
+                            <option key={yr} value={yr}>
+                              Class of {yr}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label="Filter by position"
+                          data-testid="directory-filter-position"
+                          value={dirPosition}
+                          onChange={(e) => setDirPosition(e.target.value)}
+                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                        >
+                          <option value="all">All Positions</option>
+                          {directoryFilterOptions.positions.map((pos) => (
+                            <option key={pos} value={pos}>
+                              {pos}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label="Filter by state"
+                          data-testid="directory-filter-state"
+                          value={dirState}
+                          onChange={(e) => setDirState(e.target.value)}
+                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                        >
+                          <option value="all">All States</option>
+                          {directoryFilterOptions.states.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -405,13 +597,13 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                   <div className="mt-5 bg-[#0A192F] border border-slate-700/60 rounded-xl px-4 py-3">
                     <span className="text-sm font-medium text-[#B8C4D0] flex items-center gap-2">
                       <Lock size={14} className="text-[#00E5FF] shrink-0" />
-                      Showing Top 5 preview • Create a free account to view full rankings and combine splits
+                      Showing verified Top Performers (6.0+, Top 25) • Create a free account to search the full Athlete Directory and view combine splits
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* BODY: LOGGED-OUT TEASER PREVIEW vs AUTHENTICATED FULL LIST */}
+              {/* BODY: LOGGED-OUT TOP PERFORMERS PREVIEW vs AUTHENTICATED TOP PERFORMERS / DIRECTORY */}
               {!isAuthenticated ? (
                 <div className="w-full max-w-full overflow-hidden">
                   {leaderboardPreviewLoading ? (
@@ -428,13 +620,13 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         </div>
                       ))}
                     </div>
-                  ) : previewTopFive.length === 0 ? (
+                  ) : previewTopPerformers.length === 0 ? (
                     <div className="p-8 sm:p-12 text-center space-y-4">
                       <p className="text-sm font-bold text-slate-900">
-                        Public leaderboard preview is syncing
+                        Verified Top Performers are syncing
                       </p>
                       <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                        Sign in or create a free family or college coach account to browse the full athlete database and verified combine splits.
+                        Sign in or create a free family or college coach account to browse the full Athlete Directory and verified combine splits.
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                         <button
@@ -473,9 +665,9 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         </div>
                       </div>
 
-                      {/* Ranks #1–5 Preview Rows */}
+                      {/* Verified Top Performers Rows (6.0+, up to Top 25) */}
                       <div className="divide-y divide-slate-200/80">
-                        {previewTopFive.map((entry, idx) => {
+                        {previewTopPerformers.map((entry, idx) => {
                           const rankNum = Number(entry.rank) || idx + 1;
                           return (
                             <div
@@ -591,7 +783,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         })}
                       </div>
 
-                      {/* Ranks #6+ Blurred Placeholder Gate (ZERO Real #6+ Athlete Data in DOM) */}
+                      {/* Athlete Directory & Combine Splits Free Signup Gate (ZERO Unsanitized Athlete Data in DOM) */}
                       <div
                         data-testid="leaderboard-signup-gate"
                         className="relative border-t border-slate-200/80 overflow-hidden bg-white"
@@ -638,10 +830,10 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                               <Lock size={12} aria-hidden="true" /> Free Recruiting Access
                             </span>
                             <h3 className="text-xl font-bold text-[#0A192F] font-display uppercase leading-snug">
-                              Create a free account to view all {previewTotalActive} ranked athletes and verified combine splits
+                              Create a free account to search all {previewTotalActive} athletes and view verified combine splits
                             </h3>
                             <p className="text-sm text-[#475569] leading-relaxed">
-                              Parents, athletes, and verified .edu college coaches get free access to full national leaderboards, laser-timed splits, and compliance-ready profiles.
+                              Parents, athletes, and verified .edu college coaches get free access to the full searchable Athlete Directory, laser-timed splits, and compliance-ready profiles.
                             </p>
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
                               <button
@@ -665,26 +857,36 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                     </>
                   )}
                 </div>
-              ) : (
-                /* AUTHENTICATED FULL SCROLLABLE LIST */
+              ) : leaderboardMode === 'top_performers' ? (
+                /* AUTHENTICATED TOP PERFORMERS LIST (VERIFIED, 6.0+, PUBLIC SCORE ON, TOP 25) */
                 <div className="divide-y divide-slate-100 max-h-[720px] overflow-y-auto">
-                  {filteredLeaderboard.length === 0 ? (
-                    <p className="text-center text-xs font-medium text-slate-500 p-12">
-                      No matching prospects found.
-                    </p>
+                  {filteredTopPerformers.length === 0 ? (
+                    <div className="text-center p-10 space-y-3">
+                      <p className="text-sm font-bold text-[#0A192F]">
+                        No verified Top Performers (6.0+) match this filter.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setLeaderboardMode('directory')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      >
+                        Search Full Athlete Directory
+                      </button>
+                    </div>
                   ) : (
-                    filteredLeaderboard.map((player) => {
-                      const trueRank = divisionRoster.findIndex((p) => p.id === player.id);
+                    filteredTopPerformers.map((player) => {
+                      const trueRank = divisionTopPerformers.findIndex((p) => p.id === player.id);
                       const gradeNum = player.grade ? Number(player.grade) : getGradeFromGradYear(player.gradYear);
                       return (
                         <div
                           key={player.id}
+                          data-testid="top-performer-row"
                           onClick={() => onSelect(player)}
                           className="p-3.5 sm:px-6 sm:py-4 flex items-center gap-3 sm:gap-4 hover:bg-slate-50 cursor-pointer transition-colors group"
                         >
                           {/* RANK NUMBER */}
                           <div className="shrink-0 w-9 text-center">
-                            <span className={`text-base font-bold font-metric ${getRankColorClass(trueRank)}`}>
+                            <span className={`text-base font-bold font-metric tabular-nums ${getRankColorClass(trueRank)}`}>
                               #{trueRank + 1}
                             </span>
                           </div>
@@ -711,7 +913,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                             </div>
                             <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
                               {player.primaryPos} <span className="text-slate-300 mx-1">•</span>
-                              <span className="font-metric">&apos;{String(player.gradYear || '').slice(-2) || 'N/A'}</span>
+                              <span className="font-metric tabular-nums">&apos;{String(player.gradYear || '').slice(-2) || 'N/A'}</span>
                               <span className="text-slate-300 mx-1">•</span> {player.state}
                             </p>
                           </div>
@@ -737,6 +939,125 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                               </span>
                             </div>
                             <ChevronRight size={16} className="text-slate-400 group-hover:text-[#007A99] transition-colors" />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                /* AUTHENTICATED FULL ATHLETE DIRECTORY (RESPECTS resolvePublicScoreVisibility) */
+                <div
+                  data-testid="athlete-directory-list"
+                  className="divide-y divide-slate-100 max-h-[720px] overflow-y-auto"
+                >
+                  {filteredDirectory.length === 0 ? (
+                    <p className="text-center text-xs font-medium text-slate-500 p-12">
+                      No athletes match your selected filters.
+                    </p>
+                  ) : (
+                    filteredDirectory.map((player) => {
+                      const effScore = getResolvedRushLineScore(player);
+                      const isPublicScoreVisible = resolvePublicScoreVisibility(player, effScore ?? 0);
+                      const showNumericScore =
+                        (isApprovedCoachOrAdmin || isPublicScoreVisible) && effScore !== null;
+                      const schoolLabel =
+                        player.highSchool || player.externalClub || player.thirdPartyClub || '';
+                      const hasHighlightFilm = Boolean(
+                        player.hudlLink ||
+                          player.highlightUrl ||
+                          player.videoUrl ||
+                          player.filmLink
+                      );
+                      const hiddenBadgeLabel = getHiddenPublicScoreLabel(player);
+
+                      return (
+                        <div
+                          key={player.id}
+                          data-testid="directory-athlete-row"
+                          onClick={() => onSelect(player)}
+                          className="p-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 sm:gap-4 hover:bg-slate-50 cursor-pointer transition-colors group"
+                        >
+                          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                            <AthleteAvatar
+                              src={player.avatar || player.photo || player.photoUrl}
+                              alt={player.name}
+                              sizeClass="w-11 h-11"
+                              className="shrink-0"
+                            />
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm sm:text-base font-bold text-[#0A192F] truncate group-hover:text-[#007A99] transition-colors">
+                                  {player.name}
+                                </p>
+                                {showNumericScore && (
+                                  <VerificationBadge
+                                    player={player}
+                                    eventLabel={getVerifiedEventAttribution(player)}
+                                    size="sm"
+                                    variant="shield-compact"
+                                  />
+                                )}
+                                {hasHighlightFilm && (
+                                  <span
+                                    data-testid="directory-film-indicator"
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0A192F] text-[#00E5FF]"
+                                  >
+                                    <Video size={10} aria-hidden="true" /> Film
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
+                                {player.primaryPos || 'ATH'}
+                                <span className="text-slate-300 mx-1">•</span>
+                                <span className="font-metric tabular-nums">
+                                  &apos;{String(player.gradYear || '').slice(-2) || 'N/A'}
+                                </span>
+                                {schoolLabel ? (
+                                  <>
+                                    <span className="text-slate-300 mx-1">•</span>
+                                    <span>{schoolLabel}</span>
+                                  </>
+                                ) : null}
+                                {player.state ? (
+                                  <>
+                                    <span className="text-slate-300 mx-1">•</span>
+                                    <span>{player.state}</span>
+                                  </>
+                                ) : null}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* SCORE OR BASELINE STATUS BADGE */}
+                          <div className="text-right shrink-0 flex items-center gap-2.5">
+                            {showNumericScore ? (
+                              <div>
+                                <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                                  RushLine Score
+                                </span>
+                                <span
+                                  data-testid="directory-row-score"
+                                  className="text-lg sm:text-xl font-bold text-[#007A99] font-metric tabular-nums"
+                                >
+                                  {effScore.toFixed(1)}
+                                </span>
+                                {isApprovedCoachOrAdmin && !isPublicScoreVisible && (
+                                  <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                    Coach View
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span
+                                data-testid="directory-hidden-score-badge"
+                                className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#F8FAFC] border border-slate-200/80 text-[11px] font-bold text-[#0A192F] text-right max-w-[170px] sm:max-w-none leading-tight"
+                              >
+                                {hiddenBadgeLabel}
+                              </span>
+                            )}
+                            <ChevronRight size={16} className="text-slate-400 group-hover:text-[#007A99] transition-colors shrink-0" />
                           </div>
                         </div>
                       );

@@ -4,7 +4,9 @@
 const { assertSafeId } = require("./securityHelpers");
 const { calculateDNAScore } = require("./dnaScoreServer");
 
-const MAX_PREVIEW_ENTRIES = 5;
+const MIN_LEADERBOARD_SCORE = 6.0;
+const MAX_PREVIEW_ENTRIES = 25;
+const MAX_TOP_FIVE_ENTRIES = 5;
 
 const PREVIEW_TOP_LEVEL_KEYS = Object.freeze([
   "totalActive",
@@ -12,6 +14,7 @@ const PREVIEW_TOP_LEVEL_KEYS = Object.freeze([
   "gradYears",
   "updatedAt",
   "topFive",
+  "topPerformers",
 ]);
 
 const PREVIEW_ENTRY_KEYS = Object.freeze([
@@ -33,6 +36,21 @@ const PREVIEW_ENTRY_KEYS = Object.freeze([
  */
 function isAthleteVerified(player) {
   return Boolean(player && player.isVerified === true);
+}
+
+/**
+ * Resolve public score visibility matching frontend src/utils/scoreVisibility.js.
+ * - Explicit `player.showPublicScore === true` -> true
+ * - Explicit `player.showPublicScore === false` -> false
+ * - Undefined / null -> defaults to `effectiveScore >= 6.0`
+ */
+function resolvePublicScoreVisibility(player, effectiveScore) {
+  if (player && typeof player === "object") {
+    if (player.showPublicScore === true) return true;
+    if (player.showPublicScore === false) return false;
+  }
+  const num = parseRating(effectiveScore);
+  return num !== null && num >= MIN_LEADERBOARD_SCORE;
 }
 
 /**
@@ -132,6 +150,7 @@ const PREVIEW_RELEVANT_FIELDS = Object.freeze([
   "combineDate",
   "isHidden",
   "profileHidden",
+  "showPublicScore",
 ]);
 
 const MAX_INLINE_DATA_URL_CHARS = 65000;
@@ -279,11 +298,15 @@ function normalizeGradYear(raw) {
 /**
  * Pure aggregation & strict allow-list sanitizer for public_leaderboard/preview.
  * Accepts an array of raw player records ({ id / playerId, ...data }).
- * Strips all PII, combine splits, drill sub-scores, scoutNotes, and ranks #6+.
+ * Scopes public Top Performers strictly to verified athletes (isVerified === true),
+ * !isHidden, !profileHidden, overallRating >= 6.0, and resolved public score visibility === true,
+ * sorted descending and capped at Top 25 (with topFive as the first 5 entries).
+ * Strips all PII, combine splits, drill sub-scores, scoutNotes, and ineligible athletes.
  */
 function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
   const list = Array.isArray(rawPlayers) ? rawPlayers : [];
-  const active = [];
+  let totalActive = 0;
+  const eligibleTopPerformers = [];
   const gradYearSet = new Set();
   let verifiedCount = 0;
 
@@ -294,6 +317,8 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     const playerId = String(raw.id ?? raw.playerId ?? "").trim();
     if (!playerId) continue;
 
+    totalActive += 1;
+
     const displayName =
       typeof raw.name === "string" && raw.name.trim()
         ? raw.name.trim().slice(0, 120)
@@ -301,6 +326,25 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     const gradYear = normalizeGradYear(raw.gradYear);
     if (gradYear !== null) {
       gradYearSet.add(gradYear);
+    }
+
+    const overallRating = extractOverallRating(raw);
+    const isVerified = isAthleteVerified(raw);
+
+    if (isVerified) {
+      verifiedCount += 1;
+    }
+
+    // Top Performers public leaderboard eligibility:
+    // 1) Strictly RushLine Verified (isVerified === true)
+    // 2) RushLine Score >= 6.0
+    // 3) Public score visibility resolved to true (excludes showPublicScore === false)
+    if (
+      !isVerified ||
+      overallRating < MIN_LEADERBOARD_SCORE ||
+      !resolvePublicScoreVisibility(raw, overallRating)
+    ) {
+      continue;
     }
 
     const position =
@@ -312,16 +356,10 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
         ? raw.state.trim().toUpperCase().slice(0, 20)
         : "";
     const photoUrl = sanitizePhotoUrl(raw.avatar || raw.photo || null);
-    const overallRating = extractOverallRating(raw);
-    const isVerified = isAthleteVerified(raw);
     const verifiedEvent = extractVerifiedEvent(raw);
     const spotlightHonor = sanitizeSpotlightHonor(raw.spotlightHonor);
 
-    if (isVerified) {
-      verifiedCount += 1;
-    }
-
-    active.push({
+    eligibleTopPerformers.push({
       playerId,
       displayName,
       gradYear,
@@ -335,34 +373,35 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
     });
   }
 
-  // Sort identically to authenticated leaderboard:
-  // 1) overallRating desc, 2) isVerified === true first on ties, 3) displayName asc, 4) playerId asc
-  active.sort((a, b) => {
+  // Sort identically to Top Performers leaderboard:
+  // 1) overallRating desc, 2) displayName asc, 3) playerId asc
+  eligibleTopPerformers.sort((a, b) => {
     if (b.overallRating !== a.overallRating) {
       return b.overallRating - a.overallRating;
-    }
-    if (a.isVerified !== b.isVerified) {
-      return a.isVerified ? -1 : 1;
     }
     const nameDiff = a.displayName.localeCompare(b.displayName, "en", { sensitivity: "base" });
     if (nameDiff !== 0) return nameDiff;
     return a.playerId.localeCompare(b.playerId);
   });
 
-  // Strict allow-list output (max 5 entries, 11 exact keys each)
-  const topFive = active.slice(0, MAX_PREVIEW_ENTRIES).map((entry, idx) => ({
-    rank: idx + 1,
-    playerId: entry.playerId,
-    displayName: entry.displayName,
-    gradYear: entry.gradYear,
-    position: entry.position,
-    state: entry.state,
-    photoUrl: entry.photoUrl,
-    overallRating: entry.overallRating,
-    isVerified: entry.isVerified,
-    verifiedEvent: entry.verifiedEvent,
-    spotlightHonor: entry.spotlightHonor,
-  }));
+  // Strict allow-list output (max 25 entries, 11 exact keys each)
+  const topPerformers = eligibleTopPerformers
+    .slice(0, MAX_PREVIEW_ENTRIES)
+    .map((entry, idx) => ({
+      rank: idx + 1,
+      playerId: entry.playerId,
+      displayName: entry.displayName,
+      gradYear: entry.gradYear,
+      position: entry.position,
+      state: entry.state,
+      photoUrl: entry.photoUrl,
+      overallRating: entry.overallRating,
+      isVerified: entry.isVerified,
+      verifiedEvent: entry.verifiedEvent,
+      spotlightHonor: entry.spotlightHonor,
+    }));
+
+  const topFive = topPerformers.slice(0, MAX_TOP_FIVE_ENTRIES);
 
   const gradYears = Array.from(gradYearSet).sort((a, b) => a - b);
   const updatedAt =
@@ -371,11 +410,12 @@ function buildLeaderboardPreview(rawPlayers = [], { now = new Date() } = {}) {
       : new Date().toISOString();
 
   return {
-    totalActive: active.length,
+    totalActive,
     verifiedCount,
     gradYears,
     updatedAt,
     topFive,
+    topPerformers,
   };
 }
 
@@ -403,12 +443,15 @@ async function syncLeaderboardPreviewForApp(db, rawAppId, { now = new Date() } =
 }
 
 module.exports = {
+  MIN_LEADERBOARD_SCORE,
   MAX_PREVIEW_ENTRIES,
+  MAX_TOP_FIVE_ENTRIES,
   MAX_INLINE_DATA_URL_CHARS,
   PREVIEW_TOP_LEVEL_KEYS,
   PREVIEW_ENTRY_KEYS,
   PREVIEW_RELEVANT_FIELDS,
   isAthleteVerified,
+  resolvePublicScoreVisibility,
   hasPreviewRelevantChange,
   sanitizePhotoUrl,
   extractOverallRating,

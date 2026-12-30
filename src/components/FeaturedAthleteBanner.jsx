@@ -7,10 +7,14 @@ import {
   getResolvedRushLineScore,
   formatResolvedRushLineScore,
 } from '../utils/ratingBenchmarks';
+import {
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from '../utils/scoreVisibility';
 import { VerificationBadge } from './VerificationBadge';
 import { AthleteAvatar } from './AthleteAvatar';
 
-export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
+export const FeaturedAthleteBanner = ({ players = [], onSelect, canBypassPublicScore = false }) => {
   const navigate = useNavigate();
 
   // Pull ALL visible athletes tagged as featured (sorted by highest RushLine Score)
@@ -81,15 +85,31 @@ export const FeaturedAthleteBanner = ({ players = [], onSelect }) => {
                 )}
               </div>
 
-              {/* Top-Right: Compact RushLine Score Pill */}
-              <div className="absolute top-3 right-3 bg-white/95 backdrop-blur-md rounded-xl px-2.5 py-1.5 text-center shadow-sm border border-white">
-                <span className="block text-[8px] font-extrabold uppercase tracking-wider text-slate-500 leading-none">
-                  RushLine Score
-                </span>
-                <span className="text-lg font-extrabold text-[#007A99] font-metric leading-tight">
-                  {formatResolvedRushLineScore(player, '—')}
-                </span>
-              </div>
+              {/* Top-Right: Compact RushLine Score Pill (respects resolvePublicScoreVisibility) */}
+              {(() => {
+                const effScore = getResolvedRushLineScore(player) ?? 0;
+                const showScore =
+                  canBypassPublicScore || resolvePublicScoreVisibility(player, effScore);
+                if (!showScore) {
+                  return (
+                    <div className="absolute top-3 right-3 bg-white/95 backdrop-blur-md rounded-xl px-2.5 py-1.5 text-center shadow-sm border border-white max-w-[140px]">
+                      <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#0A192F] leading-tight">
+                        {isAthleteVerified(player) ? 'Baseline Recorded' : getHiddenPublicScoreLabel(player)}
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="absolute top-3 right-3 bg-white/95 backdrop-blur-md rounded-xl px-2.5 py-1.5 text-center shadow-sm border border-white">
+                    <span className="block text-[8px] font-extrabold uppercase tracking-wider text-slate-500 leading-none">
+                      RushLine Score
+                    </span>
+                    <span className="text-lg font-extrabold text-[#007A99] font-metric leading-tight">
+                      {formatResolvedRushLineScore(player, '—')}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {/* Bottom Overlay: Large Prominent Name + Position/Class/State */}
               <div className="absolute bottom-0 inset-x-0 p-4 sm:p-5">

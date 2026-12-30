@@ -5,7 +5,14 @@ import { ArrowRight, ExternalLink, Activity, Lock, ChevronRight } from 'lucide-r
 import { safeHttpUrl } from '../../utils/safeUrl';
 import { formatNewsDate } from '../../utils/newsWire';
 import { isAthleteVerified, isPreviewEntryVerified } from '../../config/verification';
-import { formatResolvedRushLineScore } from '../../utils/ratingBenchmarks';
+import {
+  formatResolvedRushLineScore,
+  getResolvedRushLineScore,
+} from '../../utils/ratingBenchmarks';
+import {
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from '../../utils/scoreVisibility';
 import { AthleteAvatar } from '../AthleteAvatar';
 import { VerificationBadge } from '../VerificationBadge';
 
@@ -45,6 +52,7 @@ export const LiveOnRushLineBand = ({
   gradClassLabel = 'All Classes',
   collegeCountLabel = '378+',
   isAuthenticated = false,
+  canBypassPublicScore = false,
   athletesLoading = false,
   newsItems = [],
   newsLoading = false,
@@ -313,6 +321,11 @@ export const LiveOnRushLineBand = ({
                   const displayPos = athlete.primaryPos || athlete.position || 'ATH';
                   const photoSrc = athlete.photoUrl || athlete.avatar || athlete.photo || '';
                   const gradShort = String(athlete.gradYear || '').slice(-2);
+                  const effScore = getResolvedRushLineScore(athlete) ?? 0;
+                  const showScore =
+                    !isAuthenticated ||
+                    canBypassPublicScore ||
+                    resolvePublicScoreVisibility(athlete, effScore);
                   const scoreDisplay = formatResolvedRushLineScore(athlete, '—');
                   const athleteKey =
                     athlete.id || athlete.playerId || athlete.uid || `featured-${displayName}-${idx}`;
@@ -357,14 +370,22 @@ export const LiveOnRushLineBand = ({
                         </div>
                       </div>
 
-                      <div className="shrink-0 text-right bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-1.5">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
-                          Score
-                        </span>
-                        <span className="block text-xl font-bold text-[#007A99] font-metric tabular-nums leading-tight">
-                          {scoreDisplay}
-                        </span>
-                      </div>
+                      {showScore ? (
+                        <div className="shrink-0 text-right bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-1.5">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                            Score
+                          </span>
+                          <span className="block text-xl font-bold text-[#007A99] font-metric tabular-nums leading-tight">
+                            {scoreDisplay}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="shrink-0 text-right bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-2.5 py-1.5 max-w-[130px]">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[#0A192F] leading-tight">
+                            {verified ? 'Baseline Recorded' : getHiddenPublicScoreLabel(athlete)}
+                          </span>
+                        </div>
+                      )}
                     </button>
                   );
                 })}

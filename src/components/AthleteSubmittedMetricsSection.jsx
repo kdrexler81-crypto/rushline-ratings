@@ -51,6 +51,7 @@ export const AthleteSubmittedMetricsSection = ({
   db,
   appId,
   canEdit = false,
+  hideNumericScore = false,
   showVerifiedCtaFooter = false,
   onSaved,
 }) => {
@@ -235,7 +236,7 @@ export const AthleteSubmittedMetricsSection = ({
       )}
 
       {/* Unverified Hand-Timed RushLine Score Preview (unverified athletes only) */}
-      {!isVerifiedProfile && savedScoreResult.isUnverifiedPreview && (
+      {!hideNumericScore && !isVerifiedProfile && savedScoreResult.isUnverifiedPreview && (
         <div
           data-testid="self-reported-score-card"
           className="mb-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"

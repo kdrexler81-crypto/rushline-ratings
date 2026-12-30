@@ -2375,4 +2375,76 @@ describe('DNA Flag Ratings -- Firestore Security Rules Gate', () => {
       }
     });
   });
+
+  // =========================================================================
+  // PASS 1: PUBLIC SCORE VISIBILITY TOGGLE (showPublicScore BOOLEAN ONLY)
+  // =========================================================================
+  describe('Pass 1 -- Athlete/Parent showPublicScore Visibility Toggle', () => {
+    it('ALLOWS linked athlete and linked parent to toggle showPublicScore (boolean) on their own players doc', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+
+      const athletePlayerRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+      const parentPlayerRef = doc(parentDb, ...dataPath('players', 'player-1'));
+
+      await assertSucceeds(updateDoc(athletePlayerRef, { showPublicScore: false }));
+      await assertSucceeds(updateDoc(athletePlayerRef, { showPublicScore: true }));
+      await assertSucceeds(updateDoc(parentPlayerRef, { showPublicScore: false }));
+      await assertSucceeds(updateDoc(parentPlayerRef, { showPublicScore: true }));
+    });
+
+    it('REJECTS non-boolean showPublicScore values and rejects bundling protected fields (dnaScore, isVerified, combineHistory)', async () => {
+      const athleteDb = testEnv
+        .authenticatedContext(USERS.athlete.uid, { email: USERS.athlete.email, email_verified: true })
+        .firestore();
+      const parentDb = testEnv
+        .authenticatedContext(USERS.parent.uid, { email: USERS.parent.email, email_verified: true })
+        .firestore();
+
+      const athletePlayerRef = doc(athleteDb, ...dataPath('players', 'player-1'));
+      const parentPlayerRef = doc(parentDb, ...dataPath('players', 'player-1'));
+
+      // Non-boolean values rejected
+      for (const badVal of ['true', 'false', 1, 0, null, { visible: true }]) {
+        await assertFails(updateDoc(athletePlayerRef, { showPublicScore: badVal }));
+        await assertFails(updateDoc(parentPlayerRef, { showPublicScore: badVal }));
+      }
+
+      // Bundling protected fields rejected
+      await assertFails(updateDoc(athletePlayerRef, { showPublicScore: true, dnaScore: 9.9 }));
+      await assertFails(updateDoc(athletePlayerRef, { showPublicScore: true, isVerified: true }));
+      await assertFails(updateDoc(parentPlayerRef, { showPublicScore: false, dnaScore: 9.8 }));
+      await assertFails(
+        updateDoc(parentPlayerRef, {
+          showPublicScore: false,
+          combineHistory: [{ date: '2026-12-01', dnaScore: 9.9 }],
+        })
+      );
+    });
+
+    it('REJECTS another athlete, unauthenticated visitor, or scout from toggling showPublicScore on another players doc', async () => {
+      const otherAthleteDb = testEnv
+        .authenticatedContext(USERS.otherAthlete.uid, {
+          email: USERS.otherAthlete.email,
+          email_verified: true,
+        })
+        .firestore();
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const scoutDb = testEnv
+        .authenticatedContext(USERS.scoutEdu.uid, {
+          email: USERS.scoutEdu.email,
+          email_verified: true,
+        })
+        .firestore();
+
+      for (const db of [otherAthleteDb, unauthDb, scoutDb]) {
+        await assertFails(updateDoc(doc(db, ...dataPath('players', 'player-1')), { showPublicScore: false }));
+        await assertFails(updateDoc(doc(db, ...dataPath('players', 'player-1')), { showPublicScore: true }));
+      }
+    });
+  });
 });

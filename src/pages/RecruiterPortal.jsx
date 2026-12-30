@@ -28,6 +28,7 @@ import {
   getResolvedRushLineScore,
   formatResolvedRushLineScore,
 } from '../utils/ratingBenchmarks';
+import { resolvePublicScoreVisibility } from '../utils/scoreVisibility';
 import { safeHttpUrl } from '../utils/safeUrl';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
@@ -46,6 +47,8 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
   else if (boardData.pass.includes(player.id)) currentStatus = 'pass';
 
   const best = bestMetrics || getBestEverMetrics(player);
+  const resolvedNumericScore = best.numeric?.dnaScore ?? getResolvedRushLineScore(player) ?? 0;
+  const isPublicScoreVisible = resolvePublicScoreVisibility(player, resolvedNumericScore);
   const rawTwitter = String(player.twitter || '').trim();
   const twitterHref = rawTwitter && !/^(javascript|data|vbscript):/i.test(rawTwitter)
     ? (/^https?:\/\//i.test(rawTwitter)
@@ -88,7 +91,20 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
            </div>
          </div>
       </td>
-      <td className="p-4 md:p-5 text-center"><span className="font-bold text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-200/80 shadow-xs font-metric tabular-nums">{best.dnaScore || '—'}</span></td>
+      <td className="p-4 md:p-5 text-center">
+        <span className="font-bold text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-200/80 shadow-xs font-metric tabular-nums">
+          {best.dnaScore || '—'}
+        </span>
+        {best.dnaScore && !isPublicScoreVisible && (
+          <span
+            data-testid="recruiter-coach-only-score-note"
+            className="block mt-1 text-[9px] font-bold uppercase tracking-wider text-slate-500"
+            title="This athlete has public score display toggled off. Approved college coaches always see the full score."
+          >
+            Coach View Only
+          </span>
+        )}
+      </td>
       <td className="p-4 md:p-5 text-center text-sm font-bold text-[#0A192F] font-metric tabular-nums">{player.primaryPos} / {player.gradYear}</td>
       <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.sprint || '-'}</td>
       <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#0A192F]">{best.shuttle || '-'}</td>

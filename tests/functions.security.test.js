@@ -916,7 +916,7 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
     expect(newsSchedule?.timeZone).toBe('America/New_York');
   });
 
-  it('builds strictly allow-listed topFive (<= 5), accurate counts, Verified tie-breaker sorting, and strips all PII & combine splits', () => {
+  it('builds strictly allow-listed verified Top Performers (6.0+, showPublicScore !== false, <= 25), accurate counts, and strips all PII & combine splits', () => {
     const rawPlayers = [
       {
         id: 'p-hidden',
@@ -985,49 +985,51 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
       },
       { id: 'p-4', name: 'Chloe Four', gradYear: 2028, primaryPos: 'WR', state: 'CA', dnaScore: 8.8, isVerified: true },
       { id: 'p-5', name: 'Sienna Five', gradYear: 2029, primaryPos: 'ATH', state: 'NY', dnaScore: 8.5, isVerified: false },
-      { id: 'p-6', name: 'Rank Six Secret', gradYear: 2029, primaryPos: 'LB', state: 'PA', dnaScore: 8.4, isVerified: true },
-      { id: 'p-7', name: 'Rank Seven Secret', gradYear: 2030, primaryPos: 'WR', state: 'OH', dnaScore: 7.9, isVerified: false },
+      { id: 'p-6', name: 'Verified Six', gradYear: 2029, primaryPos: 'LB', state: 'PA', dnaScore: 8.4, isVerified: true },
+      { id: 'p-7', name: 'Unverified Seven', gradYear: 2030, primaryPos: 'WR', state: 'OH', dnaScore: 7.9, isVerified: false },
+      { id: 'p-below-6', name: 'Baseline Five Four', gradYear: 2029, primaryPos: 'WR', state: 'NJ', dnaScore: 5.4, isVerified: true },
+      { id: 'p-opted-out', name: 'Private Score High', gradYear: 2028, primaryPos: 'QB', state: 'FL', dnaScore: 9.4, isVerified: true, showPublicScore: false },
     ];
 
     const preview = buildLeaderboardPreview(rawPlayers, { now: new Date('2026-12-13T12:00:00.000Z') });
 
     // Top-level strict allow-list
     expect(Object.keys(preview).sort()).toEqual([...PREVIEW_TOP_LEVEL_KEYS].sort());
-    expect(preview.totalActive).toBe(7); // excludes hidden athlete
-    expect(preview.verifiedCount).toBe(4); // Maya, Zoe, Chloe, Rank Six (excludes Hidden)
+    expect(preview.totalActive).toBe(9); // excludes hidden athlete
+    expect(preview.verifiedCount).toBe(6); // Maya, Zoe, Chloe, Verified Six, Baseline Five Four, Private Score High (excludes Hidden)
     expect(preview.gradYears).toEqual([2026, 2027, 2028, 2029, 2030]);
     expect(preview.updatedAt).toBe('2026-12-13T12:00:00.000Z');
-    expect(preview.topFive).toHaveLength(5);
+    // Only verified >= 6.0 with public score ON enter topPerformers / topFive
+    expect(preview.topPerformers).toHaveLength(4);
+    expect(preview.topFive).toHaveLength(4);
 
-    // Sorting + Verified tie-breaker: Maya (9.5) -> Zoe Verified (9.1) -> Avery Unverified (9.1) -> Chloe (8.8) -> Sienna (8.5)
-    expect(preview.topFive.map((e) => e.playerId)).toEqual([
+    // Sorting: Maya (9.5) -> Zoe Verified (9.1) -> Chloe (8.8) -> Verified Six (8.4)
+    expect(preview.topPerformers.map((e) => e.playerId)).toEqual([
       'p-top',
       'p-verified-tie',
-      'p-unverified-tie',
       'p-4',
-      'p-5',
+      'p-6',
     ]);
-    expect(preview.topFive.map((e) => e.rank)).toEqual([1, 2, 3, 4, 5]);
+    expect(preview.topPerformers.map((e) => e.rank)).toEqual([1, 2, 3, 4]);
 
-    // Unsafe javascript: photoUrl stripped to null; verifiedEvent preserved only for verified athletes
-    expect(preview.topFive[0].photoUrl).toBeNull();
-    expect(preview.topFive[1].photoUrl).toBe('https://cdn.example.com/zoe.jpg');
-    expect(preview.topFive[1].verifiedEvent).toBe('Nov 2026 Combine');
-    expect(preview.topFive[2].verifiedEvent).toBeNull();
+    // Unsafe javascript: photoUrl stripped to null; verifiedEvent preserved
+    expect(preview.topPerformers[0].photoUrl).toBeNull();
+    expect(preview.topPerformers[1].photoUrl).toBe('https://cdn.example.com/zoe.jpg');
+    expect(preview.topPerformers[1].verifiedEvent).toBe('Nov 2026 Combine');
     // spotlightHonor strictly allow-lists { label, reason, awardedAt } and strips injected PII keys
-    expect(preview.topFive[1].spotlightHonor).toEqual({
+    expect(preview.topPerformers[1].spotlightHonor).toEqual({
       label: 'Player of the Week',
       reason: 'Fastest verified shuttle in NJ',
       awardedAt: '2026-12-19',
     });
-    expect(Object.keys(preview.topFive[1].spotlightHonor).sort()).toEqual([
+    expect(Object.keys(preview.topPerformers[1].spotlightHonor).sort()).toEqual([
       'awardedAt',
       'label',
       'reason',
     ]);
-    expect(preview.topFive[0].spotlightHonor).toBeNull();
+    expect(preview.topPerformers[0].spotlightHonor).toBeNull();
 
-    // Strict allow-list keys per entry & zero PII / combine-split / #6+ leaks
+    // Strict allow-list keys per entry & zero PII / combine-split / unverified / < 6.0 / showPublicScore:false leaks
     const forbiddenKeys = [
       'athleteEmail',
       'guardianEmail',
@@ -1049,7 +1051,7 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
       'combineHistory',
       'speedVerifications',
     ];
-    for (const entry of preview.topFive) {
+    for (const entry of preview.topPerformers) {
       expect(Object.keys(entry).sort()).toEqual([...PREVIEW_ENTRY_KEYS].sort());
       for (const badKey of forbiddenKeys) {
         expect(entry).not.toHaveProperty(badKey);
@@ -1057,13 +1059,64 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
     }
 
     const serialized = JSON.stringify(preview);
-    expect(serialized).not.toContain('Rank Six Secret');
-    expect(serialized).not.toContain('Rank Seven Secret');
+    expect(serialized).not.toContain('Avery Unverified Tie');
+    expect(serialized).not.toContain('Sienna Five');
+    expect(serialized).not.toContain('Unverified Seven');
+    expect(serialized).not.toContain('Baseline Five Four');
+    expect(serialized).not.toContain('Private Score High');
     expect(serialized).not.toContain('Hidden Prospect');
     expect(serialized).not.toContain('zoe@secret.com');
     expect(serialized).not.toContain('ZOE999');
     expect(serialized).not.toContain('Confidential evaluation note');
     expect(serialized).not.toContain('4.88s');
+  });
+
+  it('syncPublicLeaderboardPreview / buildLeaderboardPreview includes verified >= 6.0, excludes < 6.0, excludes showPublicScore: false, and caps strictly at Top 25', () => {
+    const rawPlayers = [];
+    // Seed 30 verified athletes with scores 9.9 down to 7.0 (all >= 6.0)
+    for (let i = 0; i < 30; i += 1) {
+      rawPlayers.push({
+        id: `verified-top-${String(i + 1).padStart(2, '0')}`,
+        name: `Top Athlete ${String(i + 1).padStart(2, '0')}`,
+        gradYear: 2028,
+        primaryPos: 'WR',
+        state: 'NJ',
+        isVerified: true,
+        isHidden: false,
+        dnaScore: Number((9.9 - i * 0.1).toFixed(1)),
+      });
+    }
+    // Add edge-case athletes: exact 6.0 verified, 5.9 verified (even with showPublicScore: true), 9.95 verified with showPublicScore: false, 9.95 unverified
+    rawPlayers.push(
+      { id: 'exact-6', name: 'Exact Six', gradYear: 2028, primaryPos: 'DB', state: 'FL', isVerified: true, dnaScore: 6.0 },
+      { id: 'below-6-optin', name: 'Below Six OptIn', gradYear: 2028, primaryPos: 'DB', state: 'FL', isVerified: true, dnaScore: 5.9, showPublicScore: true },
+      { id: 'hidden-score-elite', name: 'Hidden Score Elite', gradYear: 2027, primaryPos: 'QB', state: 'TX', isVerified: true, dnaScore: 9.95, showPublicScore: false },
+      { id: 'unverified-elite', name: 'Unverified Elite', gradYear: 2027, primaryPos: 'QB', state: 'TX', isVerified: false, dnaScore: 9.95 }
+    );
+
+    const preview = buildLeaderboardPreview(rawPlayers);
+
+    // Strictly capped at Top 25 (with topFive holding top 5)
+    expect(preview.topPerformers).toHaveLength(25);
+    expect(preview.topFive).toHaveLength(5);
+    expect(preview.topPerformers[0].playerId).toBe('verified-top-01');
+    expect(preview.topPerformers[24].playerId).toBe('verified-top-25');
+    expect(preview.topPerformers[24].rank).toBe(25);
+
+    const serialized = JSON.stringify(preview);
+    expect(serialized).not.toContain('verified-top-26');
+    expect(serialized).not.toContain('Below Six OptIn');
+    expect(serialized).not.toContain('Hidden Score Elite');
+    expect(serialized).not.toContain('Unverified Elite');
+
+    // Verify exact 6.0 verified athlete IS included when fewer than 25 higher-ranked athletes exist
+    const smallPreview = buildLeaderboardPreview([
+      { id: 'exact-6', name: 'Exact Six', gradYear: 2028, primaryPos: 'DB', state: 'FL', isVerified: true, dnaScore: 6.0 },
+      { id: 'below-6', name: 'Below Six', gradYear: 2028, primaryPos: 'DB', state: 'FL', isVerified: true, dnaScore: 5.9 },
+      { id: 'opted-out', name: 'Opted Out', gradYear: 2028, primaryPos: 'QB', state: 'NJ', isVerified: true, dnaScore: 8.8, showPublicScore: false },
+    ]);
+    expect(smallPreview.topPerformers.map((e) => e.playerId)).toEqual(['exact-6']);
+    expect(smallPreview.topFive.map((e) => e.playerId)).toEqual(['exact-6']);
   });
 
   it('isAthleteVerified strictly requires boolean isVerified === true', () => {
@@ -1125,6 +1178,7 @@ describe('Public Leaderboard Preview Sanitizer & Cloud Function Security', () =>
     expect(hasPreviewRelevantChange(base, { ...base, dnaScore: 8.8 })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, isVerified: false })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, isHidden: true })).toBe(true);
+    expect(hasPreviewRelevantChange(base, { ...base, showPublicScore: false })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, name: 'Taylor Updated' })).toBe(true);
     expect(hasPreviewRelevantChange(base, { ...base, avatar: 'https://cdn.example.com/new.jpg' })).toBe(true);
     expect(

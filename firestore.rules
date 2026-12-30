@@ -9,7 +9,7 @@ rules_version = '2';
 // Fields:
 //   - name, primaryPos, secondaryPos, gradYear, city, state, height, weight
 //   - gpa, sat, satAct, externalClub, social/film links, offers, coachReferences
-//   - awards, yearlyStats, targetSchools, recruitingChecklist, profileHidden
+//   - awards, yearlyStats, targetSchools, recruitingChecklist, profileHidden, showPublicScore
 //   - selfReportedMetrics (map of strictly allowlisted nullable bounded numbers:
 //     sprint, shuttle, lDrill, mph, tenYd, twentyYd, broad, vertical, catching, throwing, flag)
 //   - Admin-only verified/linking fields: dnaScore, dnaScoreVersion, isVerified,
@@ -332,7 +332,7 @@ service cloud.firestore {
           'gpa', 'sat', 'satAct', 'twitter', 'instagram', 'youtube', 'tiktok',
           'hudlLink', 'hudlProfileUrl', 'maxPrepsUrl', 'ncsaUrl', 'instagramReelsUrl',
           'offers', 'coachReferences', 'awards', 'yearlyStats', 'seasonStats',
-          'targetSchools', 'recruitingChecklist', 'profileHidden', 'updatedAt'
+          'targetSchools', 'recruitingChecklist', 'profileHidden', 'showPublicScore', 'updatedAt'
         ];
         return areImmutableFieldsUnchanged(protectedFields) &&
                request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedSelfFields) &&
@@ -357,6 +357,7 @@ service cloud.firestore {
                isValidOptionalSafeHandle(request.resource.data, 'tiktok', 200) &&
                isValidOptionalString(request.resource.data, 'avatar', 500000) &&
                (!('profileHidden' in request.resource.data) || request.resource.data.profileHidden is bool) &&
+               (!('showPublicScore' in request.resource.data) || request.resource.data.showPublicScore is bool) &&
                (!('gradYear' in request.resource.data) || request.resource.data.gradYear == null || request.resource.data.gradYear is int || (request.resource.data.gradYear is string && request.resource.data.gradYear.size() <= 10)) &&
                (!('weight' in request.resource.data) || request.resource.data.weight == null || request.resource.data.weight is int || request.resource.data.weight is float || (request.resource.data.weight is string && request.resource.data.weight.size() <= 20)) &&
                isValidOptionalList(request.resource.data, 'offers', 50) &&

@@ -2292,9 +2292,11 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(okBackfill.ok).toBe(true);
     expect(okBackfill.body?.result?.totalActive).toBe(7);
     expect(okBackfill.body?.result?.verifiedCount).toBe(3);
-    expect(okBackfill.body?.result?.topFiveCount).toBe(5);
+    // Top Performers public preview includes strictly verified >= 6.0 athletes with public score ON (3 verified: Maya 9.5, Zoe 9.1, Taylor 8.6)
+    expect(okBackfill.body?.result?.topFiveCount).toBe(3);
+    expect(okBackfill.body?.result?.topPerformersCount).toBe(3);
 
-    // 2. Logged-out teaser-gated leaderboard: real counts, exactly 5 rows, Verified tie-breaker, locked splits, blurred #6+ gate, zero #6+ leaks
+    // 2. Logged-out Top Performers preview: real counts, strictly verified >= 6.0 rows, locked splits, zero unverified leaks
     const consoleErrors = [];
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
@@ -2319,12 +2321,12 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(headerStats).toContainText('Verified');
 
     const previewRows = page.getByTestId('leaderboard-preview-row');
-    await expect(previewRows).toHaveCount(5);
+    await expect(previewRows).toHaveCount(3);
 
-    // Rank #1 Maya -> #2 Zoe Verified Tie -> #3 Avery Unverified Tie
+    // Rank #1 Maya (9.5) -> #2 Zoe Verified Tie (9.1) -> #3 Taylor Athlete (8.6) — unverified athletes excluded
     await expect(previewRows.nth(0)).toContainText('Maya Top Verified');
     await expect(previewRows.nth(1)).toContainText('Zoe Verified Tie');
-    await expect(previewRows.nth(2)).toContainText('Avery Unverified Tie');
+    await expect(previewRows.nth(2)).toContainText(CREDENTIALS.athlete.name);
     await expect(page.getByTestId('locked-metric-cell').first()).toBeVisible();
 
     const signupGate = page.getByTestId('leaderboard-signup-gate');
@@ -2332,6 +2334,7 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(signupGate).toContainText(/Create a free account to view all 7 ranked athletes/i);
 
     const bodyText = await page.evaluate(() => document.body.innerText || '');
+    expect(bodyText).not.toContain('Avery Unverified Tie');
     expect(bodyText).not.toContain('Rank Six Secret Prospect');
     expect(bodyText).not.toContain('4.75s');
 
@@ -3774,6 +3777,196 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(clinicAfter.data?.isVerified).toBe(true);
     expect(clinicAfter.data?.dnaScore).toBe(8.9);
     expect(clinicAfter.data?.gpa).toBe('3.96');
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Pass 1 Public Score Visibility & Top Performers (6.0+): < 6.0 toggle defaults OFF, public visitor sees Baseline Recorded with no numeric score, approved .edu scout sees exact score, toggling ON persists across reload & reveals score publicly (desktop 1280x800 & mobile 390x844)', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const assertNoHorizontalOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(dims.scrollWidth, `Horizontal overflow at ${label}`).toBeLessThanOrEqual(dims.innerWidth);
+    };
+
+    // Seed a verified < 6.0 athlete (showPublicScore unset -> defaults OFF)
+    const devEmail = 'baseline.athlete@test.com';
+    const devPass = 'BaselinePass123!';
+    const devUser = await createAuthUser({
+      email: devEmail,
+      password: devPass,
+      name: 'Morgan Baseline',
+      emailVerified: true,
+    });
+
+    await setFirestoreDoc('players', 'player-baseline-54', {
+      name: 'Morgan Baseline',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Morristown',
+      state: 'NJ',
+      gpa: '3.92',
+      externalClub: 'Morristown HS',
+      hudlLink: 'https://www.hudl.com/video/3/777777',
+      dnaScore: 5.4,
+      isVerified: true,
+      verifiedEvent: 'Nov 2026 Combine',
+      isHidden: false,
+      athleteUid: devUser.uid,
+      ownerUid: devUser.uid,
+      metrics: {
+        sprint: '5.88s',
+        shuttle: '5.12s',
+        lDrill: '8.20s',
+      },
+      verifiedMetrics: {
+        sprint: '5.88s',
+        shuttle: '5.12s',
+        lDrill: '8.20s',
+      },
+      createdAt: Date.now() - 86400000,
+    });
+    await setPlayerPiiDoc('player-baseline-54', {
+      athleteUid: devUser.uid,
+      ownerUid: devUser.uid,
+      athleteEmail: devEmail,
+    });
+    await setFirestoreDoc('athletes', devUser.uid, {
+      uid: devUser.uid,
+      email: devEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-baseline-54',
+    });
+    await setFirestoreDoc('families', devUser.uid, {
+      uid: devUser.uid,
+      email: devEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-baseline-54',
+    });
+
+    // Backfill public_leaderboard/preview -> confirm < 6.0 athlete is excluded from Top Performers preview
+    const adminSignIn = await signInWithPasswordEmulator(CREDENTIALS.admin);
+    const backfillRes = await invokeCallable('backfillLeaderboardPreview', { appId: APP_ID }, adminSignIn.idToken);
+    expect(backfillRes.ok).toBe(true);
+    const previewDoc = await getFirestoreDoc('public_leaderboard', 'preview');
+    expect(JSON.stringify(previewDoc.data)).not.toContain('Morgan Baseline');
+    expect(JSON.stringify(previewDoc.data)).not.toContain('player-baseline-54');
+
+    // 1. Logged-out public visitor on /player/player-baseline-54 (Desktop 1280x800 & Mobile 390x844):
+    //    MUST see "RushLine Verified — Baseline Recorded" + Position, Grad Year, GPA, Film — NO numeric score (5.4) or /100 index
+    for (const vp of [
+      { width: 1280, height: 800, label: 'desktop logged-out baseline profile' },
+      { width: 390, height: 844, label: 'mobile logged-out baseline profile' },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/player/player-baseline-54', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByRole('heading', { name: 'Morgan Baseline' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('profile-public-score-hidden-badge')).toContainText(
+        /RushLine Verified — Baseline Recorded/i
+      );
+      await expect(page.getByTestId('profile-header-score-value')).toHaveCount(0);
+      await expect(page.getByText('GPA 3.92')).toBeVisible();
+      await expect(page.getByText(/Class of 2028/i)).toBeVisible();
+      const publicBody = await page.evaluate(() => document.body.innerText || '');
+      expect(publicBody).not.toMatch(/\b5\.4\b/);
+      expect(publicBody).not.toMatch(/\/100/);
+      await assertNoHorizontalOverflow(vp.label);
+    }
+
+    // 2. Approved .edu Scout views RecruiterPortal (/scout) & /player/player-baseline-54:
+    //    MUST always see exact score (5.4) and coach-only note
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'College Scout Login',
+      email: CREDENTIALS.scout.email,
+      password: CREDENTIALS.scout.password,
+    });
+    await expect(page).toHaveURL(/\/scout(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByText('Morgan Baseline').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('5.4').first()).toBeVisible();
+    await expect(page.getByTestId('recruiter-coach-only-score-note').first()).toBeVisible();
+
+    await page.goto('/player/player-baseline-54', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('5.4', { timeout: 15000 });
+    await expect(page.getByTestId('coach-only-hidden-score-note')).toBeVisible();
+    await expect(page.getByText('5.88s').first()).toBeVisible();
+
+    // 3. Another athlete checks /leaderboard Top Performers (excludes < 6.0) & Athlete Directory (shows Baseline Recorded, NO 5.4)
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: CREDENTIALS.athlete.email,
+      password: CREDENTIALS.athlete.password,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('leaderboard-section-heading')).toContainText(/Top Performers/i, { timeout: 15000 });
+    await expect(page.getByText('Morgan Baseline')).toHaveCount(0);
+
+    await page.getByTestId('public-hub-tab-directory').click();
+    await expect(page.getByTestId('directory-filters')).toBeVisible();
+    await page.getByTestId('directory-filter-position').selectOption('WR');
+    const dirRow = page.getByTestId('directory-athlete-row').filter({ hasText: 'Morgan Baseline' }).first();
+    await expect(dirRow).toBeVisible({ timeout: 10000 });
+    await expect(dirRow).toContainText(/RushLine Verified — Baseline Recorded/i);
+    await expect(dirRow).not.toContainText('5.4');
+    await expect(dirRow.getByTestId('directory-film-indicator')).toBeVisible();
+    await assertNoHorizontalOverflow('desktop leaderboard directory');
+
+    // 4. < 6.0 Athlete logs into FamilyDashboard -> My Profile -> toggle defaults OFF -> toggle ON -> persists across reload
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: devEmail,
+      password: devPass,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    await page.getByTestId('athlete-tab-profile').click();
+    const toggleBtn = page.getByTestId('public-score-visibility-toggle');
+    await expect(toggleBtn).toBeVisible({ timeout: 15000 });
+    await expect(toggleBtn).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('public-score-visibility-card')).toContainText(
+      /Display RushLine Score on Public Profile/i
+    );
+    await assertNoHorizontalOverflow('desktop family dashboard visibility toggle');
+
+    // Check mobile viewport (390x844) zero overflow before toggling ON
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow('mobile family dashboard visibility toggle');
+
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-checked', 'true', { timeout: 10000 });
+    await expect(page.getByTestId('public-score-toggle-feedback')).toBeVisible();
+
+    // Reload and verify persistence
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissTutorialIfOpen(page);
+    await page.getByTestId('athlete-tab-profile').click();
+    await expect(page.getByTestId('public-score-visibility-toggle')).toHaveAttribute('aria-checked', 'true', {
+      timeout: 15000,
+    });
+
+    // 5. Public visitor (logged out) now sees the numeric score (5.4) revealed on /player/player-baseline-54
+    await logoutViaNavbar(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/player/player-baseline-54', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('profile-header-score-value')).toHaveText('5.4', { timeout: 15000 });
+    await expect(page.getByTestId('profile-public-score-hidden-badge')).toHaveCount(0);
+    await assertNoHorizontalOverflow('desktop public profile after toggle ON');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow('mobile public profile after toggle ON');
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });

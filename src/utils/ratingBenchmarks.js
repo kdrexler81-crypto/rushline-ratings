@@ -867,3 +867,12 @@ export function formatOrdinalPercentile(percentile) {
   if (mod10 === 3) return `${rounded}rd`;
   return `${rounded}th`;
 }
+
+export {
+  PUBLIC_LEADERBOARD_MIN_SCORE,
+  PUBLIC_LEADERBOARD_MAX_ENTRIES,
+  VERIFIED_BASELINE_LABEL,
+  ATHLETE_SUBMITTED_LABEL,
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from './scoreVisibility';

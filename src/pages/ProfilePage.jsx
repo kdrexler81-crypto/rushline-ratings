@@ -33,6 +33,10 @@ import {
   resolveAthleteRatingForDisplay,
   getPositiveTierLabel,
 } from '../utils/ratingBenchmarks';
+import {
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from '../utils/scoreVisibility';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { SpotlightBadge } from '../components/SpotlightBadge';
 import {
@@ -223,8 +227,66 @@ const normalizePreviewPlayer = (entry, preview = null) => {
     isVerified: isPreviewEntryVerified(entry, preview),
     verifiedEvent: entry.verifiedEvent || null,
     spotlightHonor: entry.spotlightHonor || null,
+    showPublicScore: true,
     _isSanitizedPreview: true,
     _previewRank: Number(entry.rank) || null,
+  };
+};
+
+/**
+ * Strips raw combine splits, drill sub-scores, scout notes, coach references,
+ * and hidden numeric scores for logged-out visitors while keeping public profile
+ * vitals (name, position, grad year, state, GPA, film, verified badge) intact.
+ */
+const sanitizePublicProfileDoc = (rawDoc, previewEntry = null) => {
+  if (!rawDoc || typeof rawDoc !== 'object') return null;
+  const rating = resolveAthleteRatingForDisplay(rawDoc);
+  const effectiveScore =
+    rating.score ?? (Number(rawDoc.dnaScore) > 0 ? Number(rawDoc.dnaScore) : 0);
+  const publicScoreVisible = resolvePublicScoreVisibility(rawDoc, effectiveScore);
+
+  const safeCombineEvent =
+    rawDoc.combineEvent && typeof rawDoc.combineEvent === 'object'
+      ? {
+          name: rawDoc.combineEvent.name || '',
+          location: rawDoc.combineEvent.location || '',
+          date: rawDoc.combineEvent.date || '',
+        }
+      : null;
+
+  return {
+    id: String(rawDoc.id),
+    name: rawDoc.name || 'Athlete',
+    primaryPos: rawDoc.primaryPos || 'ATH',
+    secondaryPos: rawDoc.secondaryPos || '',
+    gradYear: rawDoc.gradYear ?? null,
+    grade: rawDoc.grade ?? null,
+    city: rawDoc.city || '',
+    state: rawDoc.state || '',
+    height: rawDoc.height || '',
+    weight: rawDoc.weight || '',
+    gpa: rawDoc.gpa || '',
+    avatar: rawDoc.avatar || rawDoc.photo || rawDoc.photoUrl || '',
+    dnaTeam: rawDoc.dnaTeam || '',
+    externalClub: rawDoc.externalClub || rawDoc.thirdPartyClub || '',
+    hudlLink: rawDoc.hudlLink || rawDoc.highlightUrl || rawDoc.videoUrl || rawDoc.filmLink || '',
+    instagramReelsUrl: rawDoc.instagramReelsUrl || '',
+    offers: Array.isArray(rawDoc.offers) ? rawDoc.offers : [],
+    awards: Array.isArray(rawDoc.awards) ? rawDoc.awards : [],
+    isVerified: isAthleteVerified(rawDoc),
+    verifiedEvent: rawDoc.verifiedEvent || null,
+    combineEvent: safeCombineEvent,
+    combineLocation: rawDoc.combineLocation || '',
+    combineDate: rawDoc.combineDate || '',
+    spotlightHonor: rawDoc.spotlightHonor || null,
+    isHidden: rawDoc.isHidden === true,
+    profileHidden: rawDoc.profileHidden === true,
+    showPublicScore: rawDoc.showPublicScore,
+    dnaScore: publicScoreVisible ? effectiveScore : null,
+    athleteUid: rawDoc.athleteUid ? true : null,
+    guardianUid: rawDoc.guardianUid ? true : null,
+    _isSanitizedPreview: true,
+    _previewRank: publicScoreVisible && previewEntry?.rank ? Number(previewEntry.rank) : null,
   };
 };
 
@@ -248,6 +310,7 @@ export const ProfilePage = ({
     authUser,
     authLoading,
     authRole,
+    recruiterData,
     familyData,
     players,
     leaderboardPreview,
@@ -292,7 +355,7 @@ export const ProfilePage = ({
         return;
       }
 
-      // Logged-out visitor flow: serve strictly from sanitized topFive preview (zero raw players/{id} reads)
+      // Logged-out visitor flow: read public non-PII profile doc and sanitize all combine splits & hidden scores
       if (!authUser && !isEmbedded) {
         if (authLoading) {
           return;
@@ -300,11 +363,34 @@ export const ProfilePage = ({
         const routePreview = location.state?.previewPlayer;
         const routeMatches =
           routePreview && String(routePreview.playerId || routePreview.id) === String(id);
-        const topFiveEntry = Array.isArray(leaderboardPreview?.topFive)
-          ? leaderboardPreview.topFive.find((e) => String(e.playerId) === String(id))
-          : null;
+        const previewPool = Array.isArray(leaderboardPreview?.topPerformers)
+          ? leaderboardPreview.topPerformers
+          : Array.isArray(leaderboardPreview?.topFive)
+          ? leaderboardPreview.topFive
+          : [];
+        const previewEntry =
+          previewPool.find((e) => String(e.playerId) === String(id)) || null;
+
+        if (isFirebaseActive && db && appId) {
+          try {
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'players', String(id));
+            const docSnap = await getDoc(docRef);
+            if (cancelled) return;
+            if (docSnap.exists()) {
+              setPlayer(
+                sanitizePublicProfileDoc({ id: docSnap.id, ...docSnap.data() }, previewEntry)
+              );
+              setError('');
+              setLoading(false);
+              return;
+            }
+          } catch (err) {
+            console.error('Public profile load error:', err?.code, err?.message, err);
+          }
+        }
+
         const resolved = normalizePreviewPlayer(
-          routeMatches ? routePreview : topFiveEntry,
+          routeMatches ? routePreview : previewEntry,
           leaderboardPreview
         );
 
@@ -317,7 +403,7 @@ export const ProfilePage = ({
           return;
         }
 
-        if (leaderboardPreviewLoading) {
+        if (!firebaseInitDone || leaderboardPreviewLoading) {
           return;
         }
 
@@ -471,6 +557,13 @@ export const ProfilePage = ({
       ((authRole === 'parent' || authRole === 'athlete') && Boolean(playerPii))
     )
   );
+  const isApprovedRecruiter = Boolean(
+    (authRole === 'recruiter' || authRole === 'scout') &&
+      recruiterData?.approved === true
+  );
+  const isPrivilegedCoachOrAdmin = authRole === 'admin' || isApprovedRecruiter;
+  const canAlwaysViewScore =
+    !forceBlurPreview && (isEmbedded || isOwner || isPrivilegedCoachOrAdmin);
   const canCustomize = authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
   const canEditSelfMetrics = Boolean(!isLocked && (authRole === 'parent' || authRole === 'athlete') && isOwner);
   const canViewHidden = isEmbedded || authRole === 'admin' || ((authRole === 'parent' || authRole === 'athlete') && isOwner);
@@ -886,6 +979,19 @@ export const ProfilePage = ({
     ? positiveHeaderTier
     : 'Attend a camp to verify';
 
+  const effectiveScoreForVisibility =
+    resolvedHeaderRating.score ??
+    (showUnverifiedHeaderScore ? selfReportedScore?.score : null) ??
+    (Number(player.dnaScore) > 0 ? Number(player.dnaScore) : 0);
+  const isPublicScoreVisible = resolvePublicScoreVisibility(
+    player,
+    effectiveScoreForVisibility
+  );
+  const hidePublicScore = !canAlwaysViewScore && !isPublicScoreVisible;
+  const showCoachHiddenNote =
+    !forceBlurPreview && isPrivilegedCoachOrAdmin && !isPublicScoreVisible;
+  const hiddenPublicScoreLabel = getHiddenPublicScoreLabel(player);
+
   const hasVerifiedClinicMetrics = Boolean(
     bestMetrics.sprint ||
       bestMetrics.shuttle ||
@@ -1113,7 +1219,28 @@ export const ProfilePage = ({
               </div>
             </div>
 
-            {/* Right: RushLine Score + National & State Rank Boxes */}
+            {/* Right: RushLine Score + National & State Rank Boxes (or Private Baseline Status Card) */}
+            {hidePublicScore ? (
+              <div
+                data-testid="profile-public-score-hidden-badge"
+                className="w-full lg:w-auto lg:min-w-[280px] lg:max-w-[340px] lg:shrink-0 bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-5 py-4 text-center sm:text-left shadow-xs"
+              >
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#007A99]">
+                  {isVerifiedProfile ? 'Verification Status' : 'Profile Status'}
+                </span>
+                <p className="text-base font-extrabold text-[#0A192F] leading-snug mt-1">
+                  {hiddenPublicScoreLabel}
+                </p>
+                {isVerifiedProfile && getVerifiedEventAttribution(player) && (
+                  <p className="text-xs font-semibold text-[#007A99] mt-1">
+                    {getVerifiedEventAttribution(player)}
+                  </p>
+                )}
+                <p className="text-xs font-medium text-[#475569] mt-1.5 leading-relaxed">
+                  Verified college coaches can view full combine results in the Scout Portal.
+                </p>
+              </div>
+            ) : (
             <div
               data-testid="profile-score-summary-grid"
               className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full lg:w-auto lg:shrink-0 min-w-0"
@@ -1151,6 +1278,15 @@ export const ProfilePage = ({
                     title="Unverified / Athlete Submitted score with hand-timed adjustments applied"
                   >
                     Unverified &bull; Hand-Timed
+                  </span>
+                )}
+                {showCoachHiddenNote && (
+                  <span
+                    data-testid="coach-only-hidden-score-note"
+                    className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#132F4C] border border-[#00E5FF]/40 text-[9px] font-bold uppercase tracking-wider text-[#00E5FF]"
+                    title="This athlete has public score display toggled off. Approved college coaches always see the full score."
+                  >
+                    Coach View &bull; Public Score Off
                   </span>
                 )}
                 <span
@@ -1194,6 +1330,7 @@ export const ProfilePage = ({
                 </span>
               </div>
             </div>
+            )}
           </div>
 
           {/* PRIMARY PROFILE ACTION BAR (PROMINENT ABOVE-THE-FOLD CTAS) */}
@@ -1569,6 +1706,7 @@ export const ProfilePage = ({
                     db={db}
                     appId={appId}
                     canEdit={canEditSelfMetrics}
+                    hideNumericScore={hidePublicScore}
                     showVerifiedCtaFooter={!hasVerifiedClinicMetrics}
                     onSaved={(nextMetrics) =>
                       setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
@@ -1725,6 +1863,7 @@ export const ProfilePage = ({
                     db={db}
                     appId={appId}
                     canEdit={canEditSelfMetrics}
+                    hideNumericScore={hidePublicScore}
                     showVerifiedCtaFooter={!hasVerifiedClinicMetrics}
                     onSaved={(nextMetrics) =>
                       setPlayer((prev) => (prev ? { ...prev, selfReportedMetrics: nextMetrics } : prev))
@@ -1786,7 +1925,9 @@ export const ProfilePage = ({
                             <tr key={i} className="hover:bg-slate-50/70">
                               <td className="px-5 py-3.5 font-metric font-semibold text-slate-700 whitespace-nowrap">{ev.date || '—'}</td>
                               <td className="px-5 py-3.5 font-bold text-slate-900">{ev.location || 'RushLine Verified Clinic'}</td>
-                              <td className="px-4 py-3.5 text-center font-metric font-extrabold text-[#007A99]">{evScore > 0 ? evScore : '—'}</td>
+                              <td className="px-4 py-3.5 text-center font-metric font-extrabold text-[#007A99]">
+                                {hidePublicScore ? '—' : evScore > 0 ? evScore : '—'}
+                              </td>
                               <td className="px-4 py-3.5 text-center font-metric font-semibold text-slate-800">{ev.metrics?.sprint || '—'}</td>
                               <td className="px-4 py-3.5 text-center font-metric font-semibold text-slate-800">{ev.metrics?.shuttle || '—'}</td>
                               <td className="px-4 py-3.5 text-center font-metric font-semibold text-slate-800">

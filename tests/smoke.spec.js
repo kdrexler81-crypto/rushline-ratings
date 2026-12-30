@@ -41,7 +41,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
 
     // Confirm full leaderboard hydrates cleanly on /leaderboard
     await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/National Leaderboard/i).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Top Performers/i }).first()).toBeVisible();
     await expect(page.getByText('#1', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
     const bodyText = await page.evaluate(() => document.body.innerText || '');
@@ -61,7 +61,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     });
 
     await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Top Performers/i })).toBeVisible();
 
     // Wait up to 15s for sanitized public_leaderboard/preview hydration
     await expect(page.getByText('#1', { exact: true }).first()).toBeVisible({ timeout: 15000 });
@@ -76,7 +76,9 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     await expect(headerStats).toContainText(/[1-9]\d*\s*Active Athletes/i);
 
     const previewRows = page.getByTestId('leaderboard-preview-row');
-    await expect(previewRows).toHaveCount(5);
+    const previewCount = await previewRows.count();
+    expect(previewCount).toBeGreaterThan(0);
+    expect(previewCount).toBeLessThanOrEqual(25);
     await expect(page.getByTestId('locked-metric-cell').first()).toBeVisible();
 
     const signupGate = page.getByTestId('leaderboard-signup-gate');
@@ -378,7 +380,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     // Click Leaderboard in desktop sticky header -> navigates directly to /leaderboard and renders heading & rows
     await desktopNav.getByTestId('desktop-nav-leaderboard').click();
     await expect(page).toHaveURL(/\/leaderboard$/);
-    await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Top Performers/i })).toBeVisible();
     await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
     const desktopLeaderboardOverflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -396,7 +398,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
     await mobileDrawer.getByTestId('mobile-nav-leaderboard').click();
     await expect(mobileDrawer).toBeHidden();
     await expect(page).toHaveURL(/\/leaderboard$/);
-    await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Top Performers/i })).toBeVisible();
     await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
     const mobileLeaderboardCheck = await page.evaluate(() => ({
       scrollY: window.scrollY,
@@ -1839,7 +1841,7 @@ test.describe('RushLine Ratings — Production Build QC Gate', () => {
       await page.getByTestId('live-pulse-leaderboard-cta').scrollIntoViewIfNeeded();
       await page.getByTestId('live-pulse-leaderboard-cta').click();
       await expect(page).toHaveURL(/\/leaderboard$/);
-      await expect(page.getByRole('heading', { name: /National Leaderboard/i })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Top Performers/i })).toBeVisible();
       await expect(page.getByTestId('leaderboard-preview-row').first()).toBeVisible({ timeout: 15000 });
       await page.getByTestId('leaderboard-signup-gate').scrollIntoViewIfNeeded();
       await expect

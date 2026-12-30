@@ -33,6 +33,7 @@ import {
 } from '../utils/ratingBenchmarks';
 import { TierProgressSection } from '../components/TierProgressSection';
 import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
+import { PublicScoreVisibilityToggle } from '../components/PublicScoreVisibilityToggle';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
 import { getConferenceSlug, findStateByCode } from '../utils/pseo';
 import { buildFriendlyIntroTemplate } from '../utils/outreachTemplates';
@@ -1118,6 +1119,14 @@ export const FamilyDashboard = ({ viewMode }) => {
             </div>
           )}
 
+          {myLinkedAthlete && (
+            <PublicScoreVisibilityToggle
+              player={ratingCardPublicPlayer || myLinkedAthlete}
+              db={db}
+              appId={appId}
+            />
+          )}
+
           {/* QUEUE 1: INBOUND FROM SCOUTS */}
           <div
             data-tour="family-messages"
@@ -1861,6 +1870,12 @@ export const FamilyDashboard = ({ viewMode }) => {
                       </button>
                     </div>
                   </div>
+
+                  <PublicScoreVisibilityToggle
+                    player={ratingCardPublicPlayer || activeAthlete}
+                    db={db}
+                    appId={appId}
+                  />
 
                   <div className={isWelcomeArrival && !welcomeDismissed ? 'rounded-2xl ring-2 ring-[#00E5FF] ring-offset-2' : ''}>
                     <SocialBioToolkit

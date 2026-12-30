@@ -1712,6 +1712,7 @@ exports.backfillLeaderboardPreview = onCall(
         verifiedCount: preview.verifiedCount,
         gradYears: preview.gradYears,
         topFiveCount: preview.topFive.length,
+        topPerformersCount: preview.topPerformers.length,
         updatedAt: preview.updatedAt,
       };
     } catch (err) {
