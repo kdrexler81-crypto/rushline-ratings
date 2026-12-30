@@ -8,6 +8,7 @@ import {
   TIER_DEFINITIONS,
   getAgeGradeBand,
   resolveAthleteRatingForDisplay,
+  computeNextMilestoneHint,
 } from '../utils/ratingBenchmarks';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import { getVerifiedEventAttribution } from '../config/verification';
@@ -109,8 +110,12 @@ export function extractPublicCardData(
   const rating = resolveAthleteRatingForDisplay(safePlayer);
   const hasScore = rating.score !== null && rating.score > 0;
   const numericRawScore = hasScore ? rating.score : null;
+  const isBelowSix = Boolean(hasScore && numericRawScore < 6.0);
   const benchmarkScore = rating.benchmarkScore;
   const tierProgress = rating.tierProgress;
+  const nextMilestoneHint = isBelowSix
+    ? computeNextMilestoneHint(safePlayer, numericRawScore)
+    : null;
 
   const verified = rating.isVerified;
   const ratingSource = rating.source;
@@ -178,6 +183,8 @@ export function extractPublicCardData(
     stateCode,
     rawScoreDisplay: hasScore ? numericRawScore.toFixed(1) : '—',
     isTenPointScale: hasScore && numericRawScore <= 10,
+    isBelowSix,
+    nextMilestoneHint,
     hasScore,
     benchmarkScore,
     tierProgress,
@@ -506,10 +513,13 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   if (data.benchmarkScore !== null) {
     ctx.fillStyle = SILVER;
     ctx.font = `700 21px ${bodyFont}`;
-    const indexCaption =
-      data.ratingSource === 'self_reported' && data.timingNote
-        ? `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100  •  ${data.timingNote.toUpperCase()}`
-        : `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100`;
+    const indexCaption = data.isBelowSix
+      ? data.ratingSource === 'self_reported' && data.timingNote
+        ? `FOUNDATION STAGE  •  ${data.timingNote.toUpperCase()}`
+        : 'FOUNDATION STAGE  •  BASELINE ESTABLISHED'
+      : data.ratingSource === 'self_reported' && data.timingNote
+      ? `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100  •  ${data.timingNote.toUpperCase()}`
+      : `Tier Index: ${data.benchmarkScore.toFixed(1)} / 100`;
     ctx.fillText(truncateToWidth(ctx, indexCaption, dividerX - heroX - 60), heroX + 44, heroY + 236);
   } else {
     ctx.fillStyle = SILVER;
@@ -544,12 +554,22 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
   // Next tier caption
   ctx.font = `700 22px ${bodyFont}`;
   ctx.fillStyle = CYAN_ELECTRIC;
-  const nextLine = data.tierProgress.nextTier
+  const nextLine = data.isBelowSix
+    ? `Next Target: ${data.tierProgress.nextTier || 'Good'} (6.0+)`
+    : data.tierProgress.nextTier
     ? `${data.tierProgress.pointsToNext.toFixed(1)} pts to ${data.tierProgress.nextTier}`
     : 'Top Tier Achieved (90+)';
   ctx.fillText(nextLine, rightColX, heroY + 194);
 
-  if (data.spotlightHonor?.reason) {
+  if (data.isBelowSix && data.nextMilestoneHint) {
+    ctx.font = `600 18px ${bodyFont}`;
+    ctx.fillStyle = SILVER;
+    ctx.fillText(
+      truncateToWidth(ctx, data.nextMilestoneHint, heroX + heroW - rightColX - 32),
+      rightColX,
+      heroY + 234
+    );
+  } else if (data.spotlightHonor?.reason) {
     ctx.font = `600 18px ${bodyFont}`;
     ctx.fillStyle = SILVER;
     ctx.fillText(
@@ -649,14 +669,21 @@ function renderRatingCardCanvas(canvas, data, avatarImg = null) {
     ctx.font = `${isCurrent ? '900' : '700'} 22px ${displayFont}`;
     ctx.fillText(tier.name.toUpperCase(), sx + segW / 2, trackY + 66);
 
-    const rangeLabel =
-      tier.name === 'Developing'
-        ? '< 60'
+    const rangeLabel = data.isBelowSix
+      ? tier.name === 'Developing'
+        ? '< 6.0'
         : tier.name === 'Good'
-        ? '60–74'
+        ? '6.0–7.4'
         : tier.name === 'Excellent'
-        ? '75–89'
-        : '90+';
+        ? '7.5–8.9'
+        : '9.0+'
+      : tier.name === 'Developing'
+      ? '< 60'
+      : tier.name === 'Good'
+      ? '60–74'
+      : tier.name === 'Excellent'
+      ? '75–89'
+      : '90+';
     ctx.fillStyle = 'rgba(184, 196, 208, 0.78)';
     ctx.font = `600 17px ${metricFont}`;
     ctx.fillText(rangeLabel, sx + segW / 2, trackY + 96);

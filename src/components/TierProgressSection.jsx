@@ -7,6 +7,8 @@ import React from 'react';
 import {
   TIER_DEFINITIONS,
   resolveAthleteRatingForDisplay,
+  computeScoreDelta,
+  computeNextMilestoneHint,
 } from '../utils/ratingBenchmarks';
 import { SpotlightBadge } from './SpotlightBadge';
 import { usePercentileRankState, PercentileRankBody } from './PercentileRankCard';
@@ -28,10 +30,19 @@ export const TierProgressSection = ({
 
   const rating = resolveAthleteRatingForDisplay(player);
   const hasScore = rating.score !== null && rating.score > 0;
+  const isBelowSix = hasScore && rating.score < 6.0;
   const benchmarkScore = rating.benchmarkScore;
   const progress = rating.tierProgress;
   const isSelfReported = rating.source === 'self_reported';
   const activeTierIdx = TIER_DEFINITIONS.findIndex((t) => t.name === progress.currentTier);
+  const scoreDelta = computeScoreDelta(player.combineHistory, rating.score);
+  const showBaselineEstablished =
+    hasScore &&
+    !scoreDelta.improved &&
+    (!scoreDelta.hasHistory || (Array.isArray(player.combineHistory) && player.combineHistory.length <= 1));
+  const nextMilestoneHint = isBelowSix
+    ? computeNextMilestoneHint(player, rating.score)
+    : null;
 
   const activeTopPercent = rankState.rankResult?.topPercent ?? null;
 
@@ -54,6 +65,22 @@ export const TierProgressSection = ({
             >
               {progress.currentTier}
             </span>
+            {showBaselineEstablished && (
+              <span
+                data-testid="tier-baseline-established-badge"
+                className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F8FAFC] text-[#0A192F] border border-[#0A192F]/20"
+              >
+                Baseline Established
+              </span>
+            )}
+            {scoreDelta.improved && (
+              <span
+                data-testid="tier-score-delta-pill"
+                className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#00E5FF] text-[#0A192F] font-metric tabular-nums"
+              >
+                +{scoreDelta.delta.toFixed(1)} Improvement
+              </span>
+            )}
             {isSelfReported && (
               <span
                 data-testid="tier-progress-source-badge"
@@ -64,7 +91,7 @@ export const TierProgressSection = ({
             )}
           </div>
 
-          {activeTopPercent !== null && (
+          {!isBelowSix && activeTopPercent !== null && (
             <span
               data-testid="header-top-percent-pill"
               className={`text-xs font-bold uppercase tracking-wider px-3 py-0.5 rounded-full font-metric tabular-nums shrink-0 ${
@@ -85,18 +112,31 @@ export const TierProgressSection = ({
         )}
       </div>
 
-      {/* Compact Tier Bar: Score & Index on left, X.X pts to Next on right */}
+      {/* Compact Tier Bar: Score & Index on left (softened when < 6.0), target on right */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-sm font-semibold text-[#475569]">
             {benchmarkScore !== null ? (
-              <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-metric tabular-nums text-[#0A192F] font-bold">
-                <span data-testid="tier-progress-score-value">{rating.score.toFixed(1)}</span>
-                <span className="text-slate-300 font-normal">&middot;</span>
-                <span data-testid="tier-progress-index-value" className="text-[#475569] font-semibold">
-                  Index {benchmarkScore.toFixed(1)} / 100
+              isBelowSix ? (
+                <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-metric tabular-nums text-[#0A192F] font-bold">
+                  <span data-testid="tier-progress-score-value">{rating.score.toFixed(1)}</span>
+                  <span className="text-slate-300 font-normal">&middot;</span>
+                  <span
+                    data-testid="tier-progress-foundation-label"
+                    className="text-[#475569] font-semibold"
+                  >
+                    {progress.currentTier} &mdash; Foundation Stage
+                  </span>
                 </span>
-              </span>
+              ) : (
+                <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-metric tabular-nums text-[#0A192F] font-bold">
+                  <span data-testid="tier-progress-score-value">{rating.score.toFixed(1)}</span>
+                  <span className="text-slate-300 font-normal">&middot;</span>
+                  <span data-testid="tier-progress-index-value" className="text-[#475569] font-semibold">
+                    Index {benchmarkScore.toFixed(1)} / 100
+                  </span>
+                </span>
+              )
             ) : (
               'Tier Progress'
             )}
@@ -105,7 +145,9 @@ export const TierProgressSection = ({
             data-testid="tier-points-to-next"
             className="text-sm font-bold text-[#007A99] font-metric tabular-nums"
           >
-            {progress.nextTier
+            {isBelowSix
+              ? `Building toward ${progress.nextTier || 'Good'} (6.0+)`
+              : progress.nextTier
               ? `${progress.pointsToNext.toFixed(1)} pts to ${progress.nextTier}`
               : 'Elite Tier Achieved (90+)'}
           </span>
@@ -151,6 +193,16 @@ export const TierProgressSection = ({
             );
           })}
         </div>
+
+        {nextMilestoneHint && (
+          <div
+            data-testid="tier-next-milestone-callout"
+            className="mt-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 border-l-4 border-l-[#00E5FF] px-4 py-3 text-xs sm:text-sm font-medium text-[#0A192F] leading-relaxed"
+          >
+            <span className="font-extrabold text-[#007A99]">Next Milestone:</span>{' '}
+            <span>{nextMilestoneHint}</span>
+          </div>
+        )}
       </div>
 
       {/* Embedded Compact Percentile Standing + Ladder + Filters + Inline Compare */}

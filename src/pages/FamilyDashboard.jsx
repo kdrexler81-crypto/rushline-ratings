@@ -30,6 +30,9 @@ import { getBestEverMetrics } from '../utils/bestMetrics';
 import {
   getResolvedRushLineScore,
   formatResolvedRushLineScore,
+  resolveAthleteRatingForDisplay,
+  computeScoreDelta,
+  computeNextMilestoneHint,
 } from '../utils/ratingBenchmarks';
 import { TierProgressSection } from '../components/TierProgressSection';
 import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
@@ -55,6 +58,92 @@ const getRegion = (stateCode) => {
     if (states.includes(clean)) return region;
   }
   return 'Other';
+};
+
+const GrowthScoreSummaryCard = ({ player }) => {
+  if (!player) return null;
+  const rating = resolveAthleteRatingForDisplay(player);
+  if (rating.score === null || rating.score <= 0) return null;
+
+  const isBelowSix = rating.score < 6.0;
+  const scoreDelta = computeScoreDelta(player.combineHistory, rating.score);
+  const showBaselineEstablished =
+    !scoreDelta.improved &&
+    (!scoreDelta.hasHistory ||
+      (Array.isArray(player.combineHistory) && player.combineHistory.length <= 1));
+  const nextMilestoneHint = isBelowSix
+    ? computeNextMilestoneHint(player, rating.score)
+    : null;
+
+  return (
+    <section
+      data-testid="family-growth-score-card"
+      className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-3"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
+          <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#007A99]">
+            RushLine Score &amp; Progress
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              data-testid="family-growth-score-value"
+              className="text-3xl font-extrabold text-[#0A192F] font-metric tabular-nums leading-none"
+            >
+              {rating.score.toFixed(1)}
+            </span>
+            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#F8FAFC] text-[#0A192F] border border-slate-200/80">
+              {rating.tier || 'Developing'}
+            </span>
+            {showBaselineEstablished && (
+              <span
+                data-testid="baseline-established-badge"
+                className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#F8FAFC] text-[#0A192F] border border-[#0A192F]/20"
+              >
+                Baseline Established
+              </span>
+            )}
+            {scoreDelta.improved && (
+              <span
+                data-testid="score-delta-pill"
+                className="text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#00E5FF] text-[#0A192F] font-metric tabular-nums"
+              >
+                +{scoreDelta.delta.toFixed(1)} Improvement
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="text-left sm:text-right shrink-0">
+          {isBelowSix ? (
+            <span
+              data-testid="family-growth-stage-label"
+              className="inline-block text-xs font-bold text-[#007A99]"
+            >
+              Foundation Stage &bull; Building toward Good (6.0+)
+            </span>
+          ) : (
+            <span
+              data-testid="family-growth-index-label"
+              className="inline-block text-xs font-bold text-[#475569] font-metric tabular-nums"
+            >
+              Index {rating.benchmarkScore.toFixed(1)} / 100
+            </span>
+          )}
+        </div>
+      </div>
+
+      {nextMilestoneHint && (
+        <div
+          data-testid="next-milestone-callout"
+          className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 border-l-4 border-l-[#00E5FF] px-4 py-3 text-xs sm:text-sm font-medium text-[#0A192F] leading-relaxed"
+        >
+          <span className="font-extrabold text-[#007A99]">Next Milestone:</span>{' '}
+          <span>{nextMilestoneHint}</span>
+        </div>
+      )}
+    </section>
+  );
 };
 
 export const FamilyDashboard = ({ viewMode }) => {
@@ -1098,6 +1187,10 @@ export const FamilyDashboard = ({ viewMode }) => {
           )}
 
           {myLinkedAthlete && (
+            <GrowthScoreSummaryCard player={ratingCardPublicPlayer || myLinkedAthlete} />
+          )}
+
+          {myLinkedAthlete && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               <div className="lg:col-span-5 min-w-0 flex">
                 <RatingCardThumbnail
@@ -1347,9 +1440,11 @@ export const FamilyDashboard = ({ viewMode }) => {
                 </div>
               </nav>
 
-              {/* TAB 1: HOME (ONBOARDING BAR + CONNECT A PARENT + QUICK ACTIONS + WHO VIEWED ME + ROADMAP) */}
+              {/* TAB 1: HOME (GROWTH SCORE + ONBOARDING BAR + CONNECT A PARENT + QUICK ACTIONS + WHO VIEWED ME + ROADMAP) */}
               {athleteTab === 'home' && (
                 <div className="w-full max-w-full min-w-0 space-y-6 animate-in fade-in">
+                  <GrowthScoreSummaryCard player={ratingCardPublicPlayer || activeAthlete} />
+
                   {/* CONNECT A PARENT CARD (SHOWN WHEN NO PARENT/GUARDIAN IS LINKED YET) */}
                   {!hasLinkedParent && (
                     <section

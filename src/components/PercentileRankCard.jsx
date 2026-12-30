@@ -15,6 +15,8 @@ import {
   getDefaultGradeFilterForPlayer,
   getFilteredMetricCohort,
   buildSelectedGroupLabel,
+  resolveAthleteRatingForDisplay,
+  computeNextMilestoneHint,
 } from '../utils/ratingBenchmarks';
 
 function getFirstName(name) {
@@ -248,7 +250,22 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false, isSelf
   }
 
   const firstName = getFirstName(player.name);
-  const headlineText = rankResult
+  const resolvedRating = resolveAthleteRatingForDisplay(player);
+  const isDevelopingBelowSix =
+    resolvedRating.score !== null && resolvedRating.score > 0 && resolvedRating.score < 6.0;
+  const softenDnaScoreDisplay = isDevelopingBelowSix && activeMetric.key === 'dnaScore';
+  const formatDisplayMetric = (val) => {
+    if (softenDnaScoreDisplay) {
+      const n = Number(val);
+      if (Number.isFinite(n) && n > 10) return (n / 10).toFixed(1);
+    }
+    return formatBenchmarkMetricValue(activeMetric.key, val);
+  };
+  const headlineText = softenDnaScoreDisplay
+    ? isWhatIfMode
+      ? `Target RushLine Score: ${formatDisplayMetric(state.activeNumericValue)}`
+      : `${resolvedRating.tier || 'Developing'} — Building Toward Good (6.0+)`
+    : rankResult
     ? isWhatIfMode
       ? `Target puts you in the top ${rankResult.topPercent}%`
       : isOwnProfile
@@ -273,7 +290,18 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false, isSelf
             </span>
           )}
         </div>
-        {rankResult ? (
+        {softenDnaScoreDisplay ? (
+          <p
+            data-testid="percentile-rank-summary"
+            className="text-sm font-medium text-[#475569] leading-relaxed"
+          >
+            Current RushLine Score:{' '}
+            <strong className="font-metric tabular-nums text-[#0A192F]">
+              {resolvedRating.score.toFixed(1)}
+            </strong>{' '}
+            &mdash; {computeNextMilestoneHint(player, resolvedRating.score)}
+          </p>
+        ) : rankResult ? (
           <p
             data-testid="percentile-rank-summary"
             className="text-sm font-medium text-[#475569] leading-relaxed"
@@ -325,7 +353,7 @@ export const PercentileRankBody = ({ player, state, isOwnProfile = false, isSelf
                     )}
                   </td>
                   <td className="px-4 py-2 text-right font-metric tabular-nums whitespace-nowrap">
-                    {formatBenchmarkMetricValue(activeMetric.key, row.value)}
+                    {formatDisplayMetric(row.value)}
                   </td>
                 </tr>
               ))}

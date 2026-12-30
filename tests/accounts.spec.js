@@ -3970,4 +3970,208 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Pass 2 Growth-First Dashboard Framing: < 6.0 athlete sees Baseline Established, +0.5 Improvement delta pill, Next Milestone hint & softened index (no /100), while 6.0+ keeps standard /100 index (desktop 1280x800 & mobile 390x844)', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const assertNoHorizontalOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(dims.scrollWidth, `Horizontal overflow at ${label}`).toBeLessThanOrEqual(dims.innerWidth);
+    };
+
+    // Seed a verified < 6.0 athlete with a single combine session (Baseline Established)
+    const growthEmail = 'growth.athlete@test.com';
+    const growthPass = 'GrowthPass123!';
+    const growthUser = await createAuthUser({
+      email: growthEmail,
+      password: growthPass,
+      name: 'Riley Growth',
+      emailVerified: true,
+    });
+
+    await setFirestoreDoc('players', 'player-growth-55', {
+      name: 'Riley Growth',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Wayne',
+      state: 'NJ',
+      gpa: '3.85',
+      dnaScore: 5.5,
+      isVerified: true,
+      verifiedEvent: 'Oct 2026 Combine',
+      isHidden: false,
+      athleteUid: growthUser.uid,
+      ownerUid: growthUser.uid,
+      metrics: {
+        sprint: '5.88s',
+        shuttle: '5.12s',
+        lDrill: '8.20s',
+        vertical: '17.5',
+        broad: '75',
+      },
+      verifiedMetrics: {
+        sprint: '5.88s',
+        shuttle: '5.12s',
+        lDrill: '8.20s',
+        vertical: '17.5',
+        broad: '75',
+      },
+      combineHistory: [
+        {
+          date: '2026-10-15',
+          location: 'Wayne Combine',
+          dnaScore: 5.5,
+          metrics: { sprint: '5.88s', shuttle: '5.12s', lDrill: '8.20s' },
+        },
+      ],
+      createdAt: Date.now() - 86400000,
+    });
+    await setPlayerPiiDoc('player-growth-55', {
+      athleteUid: growthUser.uid,
+      ownerUid: growthUser.uid,
+      athleteEmail: growthEmail,
+    });
+    await setFirestoreDoc('athletes', growthUser.uid, {
+      uid: growthUser.uid,
+      email: growthEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-growth-55',
+    });
+    await setFirestoreDoc('families', growthUser.uid, {
+      uid: growthUser.uid,
+      email: growthEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-growth-55',
+    });
+
+    // 1. Log in as < 6.0 single-session athlete -> Desktop (1280x800) & Mobile (390x844)
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: growthEmail,
+      password: growthPass,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    // Home tab Growth Card: Baseline Established + Next Milestone + zero /100 readout
+    const growthCard = page.getByTestId('family-growth-score-card');
+    await expect(growthCard).toBeVisible({ timeout: 15000 });
+    await expect(growthCard.getByTestId('baseline-established-badge')).toHaveText(/Baseline Established/i);
+    await expect(growthCard.getByTestId('next-milestone-callout')).toContainText(/Next Milestone:/i);
+    await expect(growthCard.getByTestId('next-milestone-callout')).toContainText(/Good tier/i);
+    await expect(growthCard.getByTestId('family-growth-index-label')).toHaveCount(0);
+    const growthCardText = await growthCard.innerText();
+    expect(growthCardText).not.toMatch(/\/\s*100/);
+    await assertNoHorizontalOverflow('desktop <6.0 family home growth card');
+
+    // My Profile tab -> TierProgressSection: Baseline Established + Next Milestone + softened index (no /100)
+    await page.getByTestId('athlete-tab-profile').click();
+    const tierSection = page.getByTestId('tier-progress-section');
+    await tierSection.scrollIntoViewIfNeeded();
+    await expect(tierSection).toBeVisible({ timeout: 15000 });
+    await expect(tierSection.getByTestId('tier-baseline-established-badge')).toHaveText(/Baseline Established/i);
+    await expect(tierSection.getByTestId('tier-progress-foundation-label')).toContainText(/Developing/i);
+    await expect(tierSection.getByTestId('tier-next-milestone-callout')).toContainText(/Next Milestone:/i);
+    await expect(tierSection.getByTestId('tier-progress-index-value')).toHaveCount(0);
+    const tierText = await tierSection.innerText();
+    expect(tierText).not.toMatch(/\/\s*100/);
+    await assertNoHorizontalOverflow('desktop <6.0 tier progress section');
+
+    // Mobile (390x844) overflow check on < 6.0 TierProgressSection & Home
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow('mobile <6.0 tier progress section');
+    await page.getByTestId('athlete-tab-home').click();
+    await expect(page.getByTestId('family-growth-score-card')).toBeVisible();
+    await assertNoHorizontalOverflow('mobile <6.0 family home growth card');
+
+    // 2. Add a second combine session (+0.5 improvement: 5.3 -> 5.8) -> verify "+0.5 Improvement" pill renders
+    await setFirestoreDoc('players', 'player-growth-55', {
+      name: 'Riley Growth',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      grade: 10,
+      city: 'Wayne',
+      state: 'NJ',
+      gpa: '3.85',
+      dnaScore: 5.8,
+      isVerified: true,
+      verifiedEvent: 'Nov 2026 Combine',
+      isHidden: false,
+      athleteUid: growthUser.uid,
+      ownerUid: growthUser.uid,
+      metrics: {
+        sprint: '5.84s',
+        shuttle: '5.10s',
+        lDrill: '8.15s',
+        vertical: '18.0',
+        broad: '76',
+      },
+      verifiedMetrics: {
+        sprint: '5.84s',
+        shuttle: '5.10s',
+        lDrill: '8.15s',
+        vertical: '18.0',
+        broad: '76',
+      },
+      combineHistory: [
+        {
+          date: '2026-10-15',
+          location: 'Wayne Combine',
+          dnaScore: 5.3,
+          metrics: { sprint: '5.92s', shuttle: '5.18s', lDrill: '8.28s' },
+        },
+        {
+          date: '2026-11-18',
+          location: 'Nov Combine',
+          dnaScore: 5.8,
+          metrics: { sprint: '5.84s', shuttle: '5.10s', lDrill: '8.15s' },
+        },
+      ],
+      createdAt: Date.now() - 86400000,
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('score-delta-pill')).toHaveText('+0.5 Improvement', { timeout: 15000 });
+    await expect(page.getByTestId('next-milestone-callout')).toContainText(/Next Milestone:/i);
+
+    await page.getByTestId('athlete-tab-profile').click();
+    await expect(page.getByTestId('tier-score-delta-pill')).toHaveText('+0.5 Improvement', { timeout: 15000 });
+    await expect(page.getByTestId('tier-progress-index-value')).toHaveCount(0);
+
+    // 3. 6.0+ athlete (Taylor Athlete, dnaScore: 8.6) STILL sees standard /100 index unchanged on desktop & mobile
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: CREDENTIALS.athlete.email,
+      password: CREDENTIALS.athlete.password,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    await expect(page.getByTestId('family-growth-index-label')).toContainText('Index 86.0 / 100', {
+      timeout: 15000,
+    });
+    await expect(page.getByTestId('next-milestone-callout')).toHaveCount(0);
+
+    await page.getByTestId('athlete-tab-profile').click();
+    const aboveSixTier = page.getByTestId('tier-progress-section');
+    await aboveSixTier.scrollIntoViewIfNeeded();
+    await expect(aboveSixTier.getByTestId('tier-progress-score-value')).toHaveText('8.6', { timeout: 15000 });
+    await expect(aboveSixTier.getByTestId('tier-progress-index-value')).toContainText('Index 86.0 / 100');
+    await assertNoHorizontalOverflow('desktop 6.0+ tier progress section');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow('mobile 6.0+ tier progress section');
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
 });

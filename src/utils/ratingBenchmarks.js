@@ -2,7 +2,12 @@
 // Pure, deterministic benchmark helpers for Tier Progress and MileSplit-style Percentile Rankings.
 // Never mutates inputs, performs no Firestore reads/writes, and keeps Max Speed excluded from dnaScore/tier math.
 
-import { calculateDNAScore, getGradeFromGradYear, isMiddleSchool } from './dnaScore';
+import {
+  calculateDNAScore,
+  extractMetricsFromPlayer,
+  getGradeFromGradYear,
+  isMiddleSchool,
+} from './dnaScore';
 import { getBestEverMetrics, parsePositiveNumber, parseBroadJumpInches } from './bestMetrics';
 import {
   calculateSelfReportedDNAScore,
@@ -866,6 +871,314 @@ export function formatOrdinalPercentile(percentile) {
   if (mod10 === 2) return `${rounded}nd`;
   if (mod10 === 3) return `${rounded}rd`;
   return `${rounded}th`;
+}
+
+function extractCombineSessionScore(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const raw =
+    entry.dnaScore ??
+    entry.overallRating ??
+    entry.score ??
+    entry.metrics?.dnaScore ??
+    entry.metrics?.overallRating ??
+    entry.metrics?.score ??
+    null;
+  const parsed = parseFiniteNumber(raw);
+  return parsed !== null && parsed > 0 ? Number(parsed.toFixed(1)) : null;
+}
+
+function parseSessionTimestamp(entry, fallbackIdx) {
+  if (!entry || typeof entry !== 'object') return { valid: false, ts: fallbackIdx };
+  const raw = entry.date ?? entry.timestamp ?? entry.combineDate ?? null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return { valid: true, ts: raw };
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const t = Date.parse(raw.trim());
+    if (!Number.isNaN(t)) {
+      return { valid: true, ts: t };
+    }
+  }
+  return { valid: false, ts: fallbackIdx };
+}
+
+/**
+ * Compares the latest verified/recorded score against the earliest session in `combineHistory`.
+ * Handles missing, empty, or single-entry histories safely without NaN.
+ */
+export function computeScoreDelta(combineHistory, currentScore) {
+  const currentParsed = parseFiniteNumber(currentScore);
+  const cleanCurrent =
+    currentParsed !== null && currentParsed > 0 ? Number(currentParsed.toFixed(1)) : null;
+
+  const entries = Array.isArray(combineHistory)
+    ? combineHistory
+        .map((entry, idx) => ({
+          score: extractCombineSessionScore(entry),
+          idx,
+          time: parseSessionTimestamp(entry, idx),
+        }))
+        .filter((item) => item.score !== null)
+    : [];
+
+  if (entries.length >= 2 && entries.every((e) => e.time.valid)) {
+    entries.sort((a, b) => a.time.ts - b.time.ts || a.idx - b.idx);
+  }
+
+  if (entries.length === 0) {
+    return {
+      hasHistory: false,
+      delta: 0,
+      previousScore: null,
+      latestScore: cleanCurrent,
+      improved: false,
+    };
+  }
+
+  if (entries.length === 1) {
+    const firstScore = entries[0].score;
+    // If currentScore differs from the single recorded history entry (e.g. newer top-level update),
+    // treat the single history entry as previousScore; otherwise it is a single-session baseline.
+    if (cleanCurrent !== null && cleanCurrent !== firstScore) {
+      const rawDelta = Number((cleanCurrent - firstScore).toFixed(1));
+      const delta = rawDelta === 0 ? 0 : rawDelta;
+      return {
+        hasHistory: true,
+        delta,
+        previousScore: firstScore,
+        latestScore: cleanCurrent,
+        improved: delta > 0,
+      };
+    }
+
+    return {
+      hasHistory: false,
+      delta: 0,
+      previousScore: null,
+      latestScore: cleanCurrent ?? firstScore,
+      improved: false,
+    };
+  }
+
+  const previousScore = entries[0].score;
+  const latestHistoryScore = entries[entries.length - 1].score;
+  const latestScore = cleanCurrent !== null ? cleanCurrent : latestHistoryScore;
+  const rawDelta = Number((latestScore - previousScore).toFixed(1));
+  const delta = rawDelta === 0 ? 0 : rawDelta;
+
+  return {
+    hasHistory: true,
+    delta,
+    previousScore,
+    latestScore,
+    improved: delta > 0,
+  };
+}
+
+const MILESTONE_STATIONS = [
+  {
+    key: 'forty',
+    selfKey: 'sprint',
+    label: '40-yd dash',
+    lowerIsBetter: true,
+    step: 0.01,
+    realisticStep: 0.20,
+    maxDelta: 1.50,
+    scaleUnit: 0.20,
+  },
+  {
+    key: 'shuttle',
+    selfKey: 'shuttle',
+    label: '5-10-5',
+    lowerIsBetter: true,
+    step: 0.01,
+    realisticStep: 0.15,
+    maxDelta: 1.20,
+    scaleUnit: 0.15,
+  },
+  {
+    key: 'threeCone',
+    selfKey: 'lDrill',
+    label: 'L-drill',
+    lowerIsBetter: true,
+    step: 0.01,
+    realisticStep: 0.20,
+    maxDelta: 1.80,
+    scaleUnit: 0.20,
+  },
+  {
+    key: 'vertical',
+    selfKey: 'vertical',
+    label: 'vertical jump',
+    lowerIsBetter: false,
+    step: 0.5,
+    realisticStep: 2.0,
+    maxDelta: 12.0,
+    scaleUnit: 2.0,
+  },
+  {
+    key: 'broad',
+    selfKey: 'broad',
+    label: 'broad jump',
+    lowerIsBetter: false,
+    step: 1.0,
+    realisticStep: 4.0,
+    maxDelta: 24.0,
+    scaleUnit: 4.0,
+  },
+];
+
+function formatJumpDeltaInches(delta) {
+  const rounded = Number(delta.toFixed(1));
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function buildMilestoneMetrics(player) {
+  const verified = isAthleteVerified(player);
+  const mergedBaseMetrics = {
+    ...(player.metrics && typeof player.metrics === 'object' ? player.metrics : {}),
+    ...(player.verifiedMetrics && typeof player.verifiedMetrics === 'object'
+      ? player.verifiedMetrics
+      : {}),
+  };
+
+  const extracted = extractMetricsFromPlayer({
+    ...player,
+    metrics: mergedBaseMetrics,
+  });
+
+  let usedSelfReported = false;
+  if (
+    (!verified || !hasVerifiedCombineMetrics(player)) &&
+    player.selfReportedMetrics &&
+    typeof player.selfReportedMetrics === 'object'
+  ) {
+    for (const station of MILESTONE_STATIONS) {
+      if (extracted[station.key] === '' || extracted[station.key] === undefined) {
+        const selfVal = parseFiniteNumber(player.selfReportedMetrics[station.selfKey]);
+        if (selfVal !== null && selfVal > 0) {
+          extracted[station.key] = selfVal;
+          usedSelfReported = true;
+        }
+      }
+    }
+  }
+
+  return { metrics: extracted, isUnverified: !verified || usedSelfReported };
+}
+
+/**
+ * Computes the smallest realistic single-station improvement (across recorded 40-yd, 5-10-5,
+ * L-drill, vertical jump, and broad jump) needed to reach the next RushLine tier using
+ * read-only dnaScore.js / ratingBenchmarks.js logic.
+ */
+export function computeNextMilestoneHint(player, effectiveScore) {
+  const fallbackNoMetrics =
+    'Record combine measurables at an upcoming camp to see your personalized next-tier target.';
+
+  if (!player || typeof player !== 'object') {
+    return fallbackNoMetrics;
+  }
+
+  const parsedInput = parseFiniteNumber(effectiveScore);
+  const resolvedScore =
+    parsedInput !== null && parsedInput > 0
+      ? parsedInput > 10
+        ? Number((parsedInput / 10).toFixed(1))
+        : Number(parsedInput.toFixed(1))
+      : resolveAthleteRatingForDisplay(player).score;
+
+  const benchmarkScore = toBenchmarkScore(resolvedScore);
+  const tierProgress = getTierProgress(benchmarkScore ?? 0);
+
+  if (!tierProgress.nextTier || tierProgress.nextThreshold === null) {
+    return "You've reached the Elite tier — keep sharpening your verified laser marks.";
+  }
+
+  const targetTenPoint = Number((tierProgress.nextThreshold / 10).toFixed(1));
+  const { metrics, isUnverified } = buildMilestoneMetrics(player);
+
+  const recordedStations = MILESTONE_STATIONS.filter((st) => {
+    const val = parseFiniteNumber(metrics[st.key]);
+    return val !== null && val > 0;
+  });
+
+  if (recordedStations.length === 0) {
+    return fallbackNoMetrics;
+  }
+
+  const position = player.primaryPos || player.pos || 'ATH';
+  const grade = getPlayerGrade(player);
+  const scoreWith = (overrideMetrics) =>
+    calculateDNAScore({
+      metrics: overrideMetrics,
+      position,
+      grade,
+      gradYear: player.gradYear,
+      speedVerifications: isUnverified ? undefined : player.speedVerifications,
+      isUnverified,
+    }).score;
+
+  const baseScore = scoreWith(metrics);
+
+  let bestReaching = null;
+  let bestImpact = null;
+
+  for (const station of recordedStations) {
+    const baseVal = parseFiniteNumber(metrics[station.key]);
+    if (baseVal === null || baseVal <= 0) continue;
+
+    // 1. Check if a single-station improvement within maxDelta reaches targetTenPoint
+    const stepsCount = Math.round(station.maxDelta / station.step);
+    let reachedDelta = null;
+    for (let i = 1; i <= stepsCount; i += 1) {
+      const candidateDelta = Number((i * station.step).toFixed(2));
+      const candidateVal = station.lowerIsBetter
+        ? Number((baseVal - candidateDelta).toFixed(2))
+        : Number((baseVal + candidateDelta).toFixed(2));
+      if (candidateVal <= 0) break;
+
+      const candidateScore = scoreWith({ ...metrics, [station.key]: candidateVal });
+      if (candidateScore >= targetTenPoint) {
+        reachedDelta = candidateDelta;
+        break;
+      }
+    }
+
+    if (reachedDelta !== null) {
+      const normalizedEffort = reachedDelta / station.scaleUnit;
+      if (!bestReaching || normalizedEffort < bestReaching.normalizedEffort) {
+        bestReaching = { station, delta: reachedDelta, normalizedEffort };
+      }
+    }
+
+    // 2. Track best single-station gain from one realistic training step as fallback
+    const stepVal = station.lowerIsBetter
+      ? Math.max(0.5, Number((baseVal - station.realisticStep).toFixed(2)))
+      : Number((baseVal + station.realisticStep).toFixed(2));
+    const gain = Number((scoreWith({ ...metrics, [station.key]: stepVal }) - baseScore).toFixed(2));
+    if (!bestImpact || gain > bestImpact.gain) {
+      bestImpact = { station, delta: station.realisticStep, gain };
+    }
+  }
+
+  if (bestReaching) {
+    const { station, delta } = bestReaching;
+    if (station.lowerIsBetter) {
+      return `Dropping ${delta.toFixed(2)}s on your ${station.label} moves you into the ${tierProgress.nextTier} tier`;
+    }
+    return `Adding ${formatJumpDeltaInches(delta)} in to your ${station.label} moves you into the ${tierProgress.nextTier} tier`;
+  }
+
+  if (bestImpact) {
+    const { station, delta } = bestImpact;
+    if (station.lowerIsBetter) {
+      return `Dropping ${delta.toFixed(2)}s on your ${station.label} is your fastest step toward the ${tierProgress.nextTier} tier`;
+    }
+    return `Adding ${formatJumpDeltaInches(delta)} in to your ${station.label} is your fastest step toward the ${tierProgress.nextTier} tier`;
+  }
+
+  return fallbackNoMetrics;
 }
 
 export {
