@@ -7,7 +7,11 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-export const AutoClaimProfileBanner = ({ isAlreadyVerified = false, onClaimed }) => {
+export const AutoClaimProfileBanner = ({
+  isAlreadyVerified = false,
+  onClaimed,
+  onCheckStatusChange,
+}) => {
   const { app, appId, authUser, syncLinkedFamilyProfile } = useApp();
   const [checking, setChecking] = useState(false);
   const [match, setMatch] = useState(null);
@@ -18,11 +22,23 @@ export const AutoClaimProfileBanner = ({ isAlreadyVerified = false, onClaimed })
   useEffect(() => {
     let active = true;
     const runCheck = async () => {
-      if (!app || !appId || !authUser?.uid || authUser.emailVerified !== true || isAlreadyVerified) {
+      if (isAlreadyVerified) {
         setMatch(null);
+        onCheckStatusChange?.('verified');
+        return;
+      }
+      if (!app || !appId || !authUser?.uid) {
+        setMatch(null);
+        onCheckStatusChange?.('idle');
+        return;
+      }
+      if (authUser.emailVerified !== true) {
+        setMatch(null);
+        onCheckStatusChange?.('not_found');
         return;
       }
       setChecking(true);
+      onCheckStatusChange?.('checking');
       try {
         const checkFn = httpsCallable(getFunctions(app), 'checkUnclaimedProfileByEmail');
         const res = await checkFn({ appId });
@@ -30,11 +46,16 @@ export const AutoClaimProfileBanner = ({ isAlreadyVerified = false, onClaimed })
         const data = res?.data || {};
         if (data.found && data.playerId) {
           setMatch(data);
+          onCheckStatusChange?.('found');
         } else {
           setMatch(null);
+          onCheckStatusChange?.('not_found');
         }
       } catch {
-        if (active) setMatch(null);
+        if (active) {
+          setMatch(null);
+          onCheckStatusChange?.('not_found');
+        }
       } finally {
         if (active) setChecking(false);
       }
@@ -44,7 +65,7 @@ export const AutoClaimProfileBanner = ({ isAlreadyVerified = false, onClaimed })
     return () => {
       active = false;
     };
-  }, [app, appId, authUser?.uid, authUser?.emailVerified, isAlreadyVerified]);
+  }, [app, appId, authUser?.uid, authUser?.emailVerified, isAlreadyVerified, onCheckStatusChange]);
 
   if (checking || (!match && !claimedSuccess)) {
     return null;
@@ -68,6 +89,7 @@ export const AutoClaimProfileBanner = ({ isAlreadyVerified = false, onClaimed })
         `Verified combine profile linked for ${data.athleteName || match.athleteName}. Your official laser times and RushLine Verified badge are now active.`
       );
       setMatch(null);
+      onCheckStatusChange?.('claimed');
       if (typeof onClaimed === 'function') {
         onClaimed(data);
       }

@@ -26,6 +26,7 @@ import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { AutoClaimProfileBanner } from '../components/AutoClaimProfileBanner';
 import { ConnectParentModal } from '../components/ConnectParentModal';
+import { RequestProfileClaimModal } from '../components/RequestProfileClaimModal';
 import { getBestEverMetrics } from '../utils/bestMetrics';
 import {
   getResolvedRushLineScore,
@@ -203,6 +204,8 @@ export const FamilyDashboard = ({ viewMode }) => {
   // --- CONNECT A PARENT MODAL STATE (ATHLETE PORTAL) ---
   const [isConnectParentOpen, setIsConnectParentOpen] = useState(false);
   const [parentInviteSentInfo, setParentInviteSentInfo] = useState(null);
+  const [autoClaimStatus, setAutoClaimStatus] = useState('idle');
+  const [isStandaloneClaimModalOpen, setIsStandaloneClaimModalOpen] = useState(false);
 
   // --- ATHLETE STATE ---
   const activeAthlete = useMemo(() => {
@@ -1092,7 +1095,30 @@ export const FamilyDashboard = ({ viewMode }) => {
 
       <EmailVerificationBanner />
 
-      <AutoClaimProfileBanner isAlreadyVerified={isAthleteVerified(headerAthlete)} />
+      <AutoClaimProfileBanner
+        isAlreadyVerified={isAthleteVerified(headerAthlete)}
+        onCheckStatusChange={setAutoClaimStatus}
+      />
+
+      {!isAthleteVerified(headerAthlete) && autoClaimStatus === 'not_found' && (
+        <section
+          data-testid="family-standalone-claim-banner"
+          aria-label="Request to link verified clinic profile"
+          className="mb-6 w-full max-w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed min-w-0">
+            Attended a DNA / RushLine clinic? Request to link your verified profile.
+          </p>
+          <button
+            type="button"
+            data-testid="family-open-standalone-claim-btn"
+            onClick={() => setIsStandaloneClaimModalOpen(true)}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#0A192F] hover:text-[#00E5FF] border border-slate-300 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors"
+          >
+            Request Verified Profile
+          </button>
+        </section>
+      )}
 
       {isClaimedArrival && !claimedToastDismissed && (
         <div
@@ -2583,6 +2609,20 @@ export const FamilyDashboard = ({ viewMode }) => {
         onClose={() => setIsConnectParentOpen(false)}
         playerId={activeAthlete?.id}
         onInviteSent={(info) => setParentInviteSentInfo(info)}
+      />
+
+      <RequestProfileClaimModal
+        isOpen={isStandaloneClaimModalOpen}
+        onClose={() => setIsStandaloneClaimModalOpen(false)}
+        initialRole={viewMode === 'parent' ? 'parent' : 'athlete'}
+        initialEmail={authUser?.email || user?.email || ''}
+        initialRequesterName={
+          viewMode === 'parent'
+            ? authUser?.displayName || user?.fullName || ''
+            : headerAthlete?.name || authUser?.displayName || ''
+        }
+        initialAthleteName={headerAthlete?.name || ''}
+        initialGradYear={headerAthlete?.gradYear ? String(headerAthlete.gradYear) : ''}
       />
 
       <CoachEmailModal

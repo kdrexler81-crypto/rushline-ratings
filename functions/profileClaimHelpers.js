@@ -71,6 +71,15 @@ function isBlankValue(v) {
   return v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 }
 
+function parseValidGradYear(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const str = String(raw).trim();
+  if (!/^\d{4}$/.test(str)) return null;
+  const num = Number(str);
+  if (!Number.isInteger(num) || num < 2020 || num > 2045) return null;
+  return String(num);
+}
+
 /**
  * Shared Pass 1 / Pass 2 helper:
  * Backfill non-verified profile fields from a caller's unverified free-signup profile
@@ -1266,6 +1275,7 @@ function buildProfileClaimInviteEmailPayload({
 /**
  * Pass 2 — Callable 1: requestProfileClaim
  * Public or authenticated request to claim an unclaimed profile (or link as parent).
+ * Supports BOTH profile-bound (`playerId` provided) and standalone (`playerId` omitted/null) modes.
  * - Branch A (email matches private playerPii): immediately creates a single-use 72h profileInvites
  *   doc and emails `/claim?token=...` + backup code via Resend (ZERO pendingClaims created).
  * - Branch B (unmatched email): creates deduplicated `private/data/pendingClaims` doc for Admin review.
@@ -1285,25 +1295,56 @@ async function executeRequestProfileClaim({
 } = {}) {
   const data = request?.data || {};
   const cleanAppId = assertSafeId(data.appId, "appId");
-  const cleanPlayerId = assertSafeId(data.playerId, "playerId");
+  const hasPlayerId = isNonEmptyString(data.playerId);
+  const cleanPlayerId = hasPlayerId ? assertSafeId(data.playerId, "playerId") : null;
+
   const requesterEmail = validateEmailInput(data.requesterEmail || data.email);
   if (!requesterEmail) {
     throw new HttpsError("invalid-argument", "Please enter a valid email address.");
   }
 
-  const requesterName = String(data.requesterName || data.name || "")
-    .replace(/[\r\n]+/g, " ")
+  const rawRole = String(data.requestedRole || data.requesterRole || data.role || "")
     .trim()
-    .slice(0, 120);
+    .toLowerCase();
+  if (rawRole !== "athlete" && rawRole !== "parent") {
+    throw new HttpsError(
+      "invalid-argument",
+      "Please select whether you are the Athlete or Parent/Guardian."
+    );
+  }
+  const requestedRole = rawRole;
+
+  const rawAthleteName = String(data.requestedAthleteName || data.athleteName || "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+  if (rawAthleteName.length > 120) {
+    throw new HttpsError("invalid-argument", "Athlete name must be 120 characters or fewer.");
+  }
+  const requestedAthleteName = rawAthleteName;
+  const requestedGradYear = parseValidGradYear(
+    data.requestedGradYear !== undefined ? data.requestedGradYear : data.gradYear
+  );
+
+  if (!cleanPlayerId) {
+    if (!requestedAthleteName) {
+      throw new HttpsError("invalid-argument", "Please enter the athlete's full name.");
+    }
+    if (!requestedGradYear) {
+      throw new HttpsError("invalid-argument", "Please enter a valid 4-digit graduation year.");
+    }
+  }
+
+  const rawRequesterName = String(data.requesterName || data.name || "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+  if (rawRequesterName.length > 120) {
+    throw new HttpsError("invalid-argument", "Your name must be 120 characters or fewer.");
+  }
+  const requesterName =
+    rawRequesterName || (!cleanPlayerId && requestedRole === "athlete" ? requestedAthleteName : "");
   if (!requesterName) {
     throw new HttpsError("invalid-argument", "Please enter your name.");
   }
-
-  const rawRole = String(data.requestedRole || data.role || "").trim().toLowerCase();
-  if (rawRole !== "athlete" && rawRole !== "parent") {
-    throw new HttpsError("invalid-argument", "Please select whether you are the Athlete or Parent/Guardian.");
-  }
-  const requestedRole = rawRole;
 
   const note = String(data.note || "")
     .replace(/\r/g, "")
@@ -1319,8 +1360,7 @@ async function executeRequestProfileClaim({
 
   const clientRateRef = db.doc(`artifacts/${cleanAppId}/public/data/rateLimits/${clientBucketId}`);
   const emailRateRef = db.doc(`artifacts/${cleanAppId}/public/data/rateLimits/${emailBucketId}`);
-  const playerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${cleanPlayerId}`);
-  const playerPiiRef = db.doc(`artifacts/${cleanAppId}/private/data/playerPii/${cleanPlayerId}`);
+  const piiCol = db.collection(`artifacts/${cleanAppId}/private/data/playerPii`);
   const pendingClaimsCol = db.collection(`artifacts/${cleanAppId}/private/data/pendingClaims`);
   const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
 
@@ -1333,16 +1373,6 @@ async function executeRequestProfileClaim({
   const txResult = await db.runTransaction(async (tx) => {
     const now = nowFn();
 
-    // --- PHASE 1: ALL READS BEFORE WRITES ---
-    const [clientRateSnap, emailRateSnap, playerSnap, playerPiiSnap, existingClaimsSnap] =
-      await Promise.all([
-        tx.get(clientRateRef),
-        tx.get(emailRateRef),
-        tx.get(playerRef),
-        tx.get(playerPiiRef),
-        tx.get(pendingClaimsCol.where("playerId", "==", cleanPlayerId)),
-      ]);
-
     const pruneWindow = (snap) => {
       const raw = snap?.exists ? snap.data() || {} : {};
       return Array.isArray(raw.timestamps)
@@ -1351,6 +1381,170 @@ async function executeRequestProfileClaim({
           )
         : [];
     };
+
+    if (cleanPlayerId) {
+      const playerRef = db.doc(`artifacts/${cleanAppId}/public/data/players/${cleanPlayerId}`);
+      const playerPiiRef = db.doc(`artifacts/${cleanAppId}/private/data/playerPii/${cleanPlayerId}`);
+
+      // --- PHASE 1: ALL READS BEFORE WRITES ---
+      const [clientRateSnap, emailRateSnap, playerSnap, playerPiiSnap, existingClaimsSnap] =
+        await Promise.all([
+          tx.get(clientRateRef),
+          tx.get(emailRateRef),
+          tx.get(playerRef),
+          tx.get(playerPiiRef),
+          tx.get(pendingClaimsCol.where("playerId", "==", cleanPlayerId)),
+        ]);
+
+      const clientTs = pruneWindow(clientRateSnap);
+      const emailTs = pruneWindow(emailRateSnap);
+      if (
+        clientTs.length >= PROFILE_CLAIM_REQ_MAX_1H ||
+        emailTs.length >= PROFILE_CLAIM_REQ_MAX_1H
+      ) {
+        throw new HttpsError(
+          "resource-exhausted",
+          "Too many claim requests right now. Please wait an hour and try again."
+        );
+      }
+
+      const recordRateLimit = () => {
+        tx.set(clientRateRef, { timestamps: [...clientTs, now], updatedAt: now });
+        tx.set(emailRateRef, { timestamps: [...emailTs, now], updatedAt: now });
+      };
+
+      if (!playerSnap.exists) {
+        recordRateLimit();
+        return { branch: "noop" };
+      }
+      const playerData = playerSnap.data() || {};
+      if (playerData.isHidden === true || isNonEmptyString(playerData.mergedIntoId)) {
+        recordRateLimit();
+        return { branch: "noop" };
+      }
+
+      const roleAlreadyClaimed =
+        requestedRole === "athlete"
+          ? isNonEmptyString(playerData.athleteUid)
+          : isNonEmptyString(playerData.guardianUid);
+      if (roleAlreadyClaimed) {
+        recordRateLimit();
+        return { branch: "already_claimed" };
+      }
+
+      const piiData = playerPiiSnap.exists ? playerPiiSnap.data() || {} : {};
+      const piiAthleteEmail = validateEmailInput(piiData.athleteEmail) || "";
+      const piiGuardianEmail =
+        validateEmailInput(piiData.guardianEmail) ||
+        validateEmailInput(piiData.parentEmail) ||
+        "";
+      const athleteName = String(playerData.name || "Athlete").trim().slice(0, 120);
+
+      const emailMatchesPii =
+        requestedRole === "athlete"
+          ? piiAthleteEmail === requesterEmail
+          : piiGuardianEmail === requesterEmail;
+
+      // --- PHASE 2: WRITES ---
+      recordRateLimit();
+
+      if (emailMatchesPii) {
+        const expiresAt = now + PARENT_INVITE_TTL_MS;
+        tx.set(inviteRef, {
+          playerId: cleanPlayerId,
+          athleteUid: playerData.athleteUid || null,
+          athleteName,
+          targetEmail: requesterEmail,
+          targetParentEmail: requestedRole === "parent" ? requesterEmail : null,
+          targetRole: requestedRole,
+          inviteType: "profile_claim",
+          tokenHash,
+          fallbackCodeHash,
+          status: "pending",
+          expiresAt,
+          createdAt: now,
+          updatedAt: now,
+        });
+        tx.set(auditRef, {
+          action: "requestProfileClaim_autoInvite",
+          actorUid: createdByUid,
+          playerId: cleanPlayerId,
+          requestedRole,
+          inviteIdPrefix: tokenHash.slice(0, 12),
+          createdAt: now,
+        });
+        return {
+          branch: "auto_invite",
+          playerId: cleanPlayerId,
+          athleteName,
+          expiresAt,
+        };
+      }
+
+      const duplicatePending = (existingClaimsSnap?.docs || []).find((d) => {
+        const c = d.data() || {};
+        return (
+          c.status === "pending" &&
+          String(c.requesterEmail || "").trim().toLowerCase() === requesterEmail
+        );
+      });
+
+      if (duplicatePending) {
+        tx.update(duplicatePending.ref, {
+          requesterName,
+          requestedRole,
+          requesterRole: requestedRole,
+          ...(note ? { note } : {}),
+          updatedAt: now,
+        });
+        return { branch: "deduplicated" };
+      }
+
+      const claimRef = pendingClaimsCol.doc();
+      tx.set(claimRef, {
+        playerId: cleanPlayerId,
+        athleteDisplayName: athleteName,
+        requestedAthleteName: athleteName,
+        requestedGradYear: parseValidGradYear(playerData.gradYear),
+        requesterEmail,
+        requesterName,
+        requestedRole,
+        requesterRole: requestedRole,
+        note,
+        status: "pending",
+        createdByUid,
+        createdAt: now,
+        updatedAt: now,
+      });
+      tx.set(auditRef, {
+        action: "requestProfileClaim_queued",
+        actorUid: createdByUid,
+        playerId: cleanPlayerId,
+        requestedRole,
+        claimId: claimRef.id,
+        createdAt: now,
+      });
+
+      return { branch: "queued" };
+    }
+
+    // --- STANDALONE MODE (`playerId: null`) ---
+    // PHASE 1: ALL READS BEFORE WRITES
+    const piiQueries =
+      requestedRole === "athlete"
+        ? [tx.get(piiCol.where("athleteEmail", "==", requesterEmail))]
+        : [
+            tx.get(piiCol.where("guardianEmail", "==", requesterEmail)),
+            tx.get(piiCol.where("parentEmail", "==", requesterEmail)),
+          ];
+
+    const [clientRateSnap, emailRateSnap, existingEmailClaimsSnap, ...piiSnaps] =
+      await Promise.all([
+        tx.get(clientRateRef),
+        tx.get(emailRateRef),
+        tx.get(pendingClaimsCol.where("requesterEmail", "==", requesterEmail)),
+        ...piiQueries,
+      ]);
 
     const clientTs = pruneWindow(clientRateSnap);
     const emailTs = pruneWindow(emailRateSnap);
@@ -1364,55 +1558,85 @@ async function executeRequestProfileClaim({
       );
     }
 
-    // Record rate-limit hit on both buckets
-    const recordRateLimit = () => {
-      tx.set(clientRateRef, { timestamps: [...clientTs, now], updatedAt: now });
-      tx.set(emailRateRef, { timestamps: [...emailTs, now], updatedAt: now });
-    };
-
-    if (!playerSnap.exists) {
-      recordRateLimit();
-      return { branch: "noop" };
-    }
-    const playerData = playerSnap.data() || {};
-    if (playerData.isHidden === true || isNonEmptyString(playerData.mergedIntoId)) {
-      recordRateLimit();
-      return { branch: "noop" };
+    // Collect candidate playerIds from private playerPii email matches
+    const candidateIds = [];
+    const seenCandidateIds = new Set();
+    for (const snap of piiSnaps) {
+      for (const docSnap of snap?.docs || []) {
+        if (!docSnap?.id || seenCandidateIds.has(docSnap.id)) continue;
+        seenCandidateIds.add(docSnap.id);
+        candidateIds.push(docSnap.id);
+        if (candidateIds.length >= 10) break;
+      }
+      if (candidateIds.length >= 10) break;
     }
 
-    // Check if the requested role slot is already claimed
-    const roleAlreadyClaimed =
-      requestedRole === "athlete"
-        ? isNonEmptyString(playerData.athleteUid)
-        : isNonEmptyString(playerData.guardianUid);
-    if (roleAlreadyClaimed) {
-      recordRateLimit();
-      return { branch: "already_claimed" };
+    // Still Phase 1: read candidate player docs before ANY writes
+    const candidatePlayerSnaps =
+      candidateIds.length > 0
+        ? await Promise.all(
+            candidateIds.map((cid) =>
+              tx.get(db.doc(`artifacts/${cleanAppId}/public/data/players/${cid}`))
+            )
+          )
+        : [];
+
+    const unclaimedCandidates = [];
+    const claimedMatchingCandidates = [];
+    const targetNameLower = requestedAthleteName.toLowerCase();
+
+    for (const pSnap of candidatePlayerSnaps) {
+      if (!pSnap?.exists) continue;
+      const pData = pSnap.data() || {};
+      if (pData.isVerified !== true || isNonEmptyString(pData.mergedIntoId)) continue;
+
+      const roleAlreadyClaimed =
+        requestedRole === "athlete"
+          ? isNonEmptyString(pData.athleteUid)
+          : isNonEmptyString(pData.guardianUid);
+      const pName = String(pData.name || "Athlete").trim().slice(0, 120);
+
+      if (roleAlreadyClaimed) {
+        if (pName.toLowerCase() === targetNameLower) {
+          claimedMatchingCandidates.push({ playerId: pSnap.id, playerData: pData, athleteName: pName });
+        }
+        continue;
+      }
+      unclaimedCandidates.push({ playerId: pSnap.id, playerData: pData, athleteName: pName });
     }
 
-    const piiData = playerPiiSnap.exists ? playerPiiSnap.data() || {} : {};
-    const piiAthleteEmail = validateEmailInput(piiData.athleteEmail) || "";
-    const piiGuardianEmail =
-      validateEmailInput(piiData.guardianEmail) ||
-      validateEmailInput(piiData.parentEmail) ||
-      "";
-    const athleteName = String(playerData.name || "Athlete").trim().slice(0, 120);
-
-    const emailMatchesPii =
-      requestedRole === "athlete"
-        ? piiAthleteEmail === requesterEmail
-        : piiGuardianEmail === requesterEmail;
+    let matchedCandidate = null;
+    if (unclaimedCandidates.length === 1) {
+      matchedCandidate = unclaimedCandidates[0];
+    } else if (unclaimedCandidates.length > 1) {
+      const exactMatches = unclaimedCandidates.filter(
+        (c) =>
+          c.athleteName.toLowerCase() === targetNameLower &&
+          String(c.playerData.gradYear || "").trim() === requestedGradYear
+      );
+      if (exactMatches.length === 1) {
+        matchedCandidate = exactMatches[0];
+      } else {
+        const nameMatches = unclaimedCandidates.filter(
+          (c) => c.athleteName.toLowerCase() === targetNameLower
+        );
+        if (nameMatches.length === 1) {
+          matchedCandidate = nameMatches[0];
+        }
+      }
+    }
 
     // --- PHASE 2: WRITES ---
-    recordRateLimit();
+    tx.set(clientRateRef, { timestamps: [...clientTs, now], updatedAt: now });
+    tx.set(emailRateRef, { timestamps: [...emailTs, now], updatedAt: now });
 
-    if (emailMatchesPii) {
-      // Branch A: Matched clinic email -> issue single-use 72h profileInvites doc immediately
+    // Branch A: Silent Email Match -> immediately issue single-use 72h invite, ZERO pendingClaims
+    if (matchedCandidate) {
       const expiresAt = now + PARENT_INVITE_TTL_MS;
       tx.set(inviteRef, {
-        playerId: cleanPlayerId,
-        athleteUid: playerData.athleteUid || null,
-        athleteName,
+        playerId: matchedCandidate.playerId,
+        athleteUid: matchedCandidate.playerData.athleteUid || null,
+        athleteName: matchedCandidate.athleteName,
         targetEmail: requesterEmail,
         targetParentEmail: requestedRole === "parent" ? requesterEmail : null,
         targetRole: requestedRole,
@@ -1427,31 +1651,47 @@ async function executeRequestProfileClaim({
       tx.set(auditRef, {
         action: "requestProfileClaim_autoInvite",
         actorUid: createdByUid,
-        playerId: cleanPlayerId,
+        playerId: matchedCandidate.playerId,
+        standalone: true,
         requestedRole,
         inviteIdPrefix: tokenHash.slice(0, 12),
         createdAt: now,
       });
       return {
         branch: "auto_invite",
-        athleteName,
+        playerId: matchedCandidate.playerId,
+        athleteName: matchedCandidate.athleteName,
         expiresAt,
       };
     }
 
-    // Branch B: Unmatched email -> deduplicate pendingClaims for (playerId, requesterEmail)
-    const duplicatePending = (existingClaimsSnap?.docs || []).find((d) => {
+    // Matched email on an already-claimed profile for the exact requested athlete -> neutral noop
+    if (claimedMatchingCandidates.length > 0) {
+      return { branch: "already_claimed" };
+    }
+
+    // Branch B: No Email Match -> deduplicated standalone pendingClaim (`playerId: null`)
+    const duplicateStandalone = (existingEmailClaimsSnap?.docs || []).find((d) => {
       const c = d.data() || {};
+      const existingName = String(c.requestedAthleteName || c.athleteDisplayName || "")
+        .trim()
+        .toLowerCase();
       return (
         c.status === "pending" &&
-        String(c.requesterEmail || "").trim().toLowerCase() === requesterEmail
+        !isNonEmptyString(c.playerId) &&
+        String(c.requesterEmail || "").trim().toLowerCase() === requesterEmail &&
+        existingName === targetNameLower
       );
     });
 
-    if (duplicatePending) {
-      tx.update(duplicatePending.ref, {
+    if (duplicateStandalone) {
+      tx.update(duplicateStandalone.ref, {
+        requestedAthleteName,
+        athleteDisplayName: requestedAthleteName,
+        requestedGradYear,
         requesterName,
         requestedRole,
+        requesterRole: requestedRole,
         ...(note ? { note } : {}),
         updatedAt: now,
       });
@@ -1460,11 +1700,14 @@ async function executeRequestProfileClaim({
 
     const claimRef = pendingClaimsCol.doc();
     tx.set(claimRef, {
-      playerId: cleanPlayerId,
-      athleteDisplayName: athleteName,
+      playerId: null,
+      athleteDisplayName: requestedAthleteName,
+      requestedAthleteName,
+      requestedGradYear,
       requesterEmail,
       requesterName,
       requestedRole,
+      requesterRole: requestedRole,
       note,
       status: "pending",
       createdByUid,
@@ -1474,7 +1717,8 @@ async function executeRequestProfileClaim({
     tx.set(auditRef, {
       action: "requestProfileClaim_queued",
       actorUid: createdByUid,
-      playerId: cleanPlayerId,
+      playerId: null,
+      standalone: true,
       requestedRole,
       claimId: claimRef.id,
       createdAt: now,
@@ -1519,7 +1763,8 @@ async function executeRequestProfileClaim({
   }
 
   logger?.info?.("requestProfileClaim processed", {
-    playerId: cleanPlayerId,
+    playerId: txResult.playerId || cleanPlayerId || null,
+    standalone: !cleanPlayerId,
     branch: txResult.branch,
   });
 
@@ -1541,14 +1786,19 @@ async function executeAdminListPendingClaims({ request, db } = {}) {
 
   const allClaims = (snap?.docs || []).map((d) => {
     const c = d.data() || {};
+    const resolvedRole = (c.requestedRole || c.requesterRole) === "parent" ? "parent" : "athlete";
+    const resolvedPlayerId = isNonEmptyString(c.playerId) ? c.playerId : null;
     return {
       id: d.id,
       claimId: d.id,
-      playerId: c.playerId || "",
-      athleteDisplayName: c.athleteDisplayName || "Athlete",
+      playerId: resolvedPlayerId,
+      athleteDisplayName: c.athleteDisplayName || c.requestedAthleteName || "Athlete",
+      requestedAthleteName: c.requestedAthleteName || c.athleteDisplayName || "",
+      requestedGradYear: c.requestedGradYear ?? null,
       requesterEmail: c.requesterEmail || "",
       requesterName: c.requesterName || "",
-      requestedRole: c.requestedRole === "parent" ? "parent" : "athlete",
+      requestedRole: resolvedRole,
+      requesterRole: resolvedRole,
       note: c.note || "",
       createdAt: typeof c.createdAt === "number" ? c.createdAt : 0,
       status: c.status || "pending",
@@ -1577,6 +1827,7 @@ async function executeAdminListPendingClaims({ request, db } = {}) {
  * Strictly requires verified admin (admins/{uid} or admin === true custom claim).
  * Approves a pending claim by generating a single-use 72h profileInvites doc + Resend email,
  * or rejects it with an optional rejectionNote inside a Firestore transaction.
+ * Supports standalone (`playerId: null`) claims by accepting `targetPlayerId` or `playerId` on approval.
  */
 async function executeAdminResolveProfileClaim({
   request,
@@ -1601,6 +1852,12 @@ async function executeAdminResolveProfileClaim({
     .trim()
     .slice(0, 500);
 
+  const rawSelectedPlayerId =
+    data.targetPlayerId !== undefined ? data.targetPlayerId : data.playerId;
+  const adminSelectedPlayerId = isNonEmptyString(rawSelectedPlayerId)
+    ? assertSafeId(rawSelectedPlayerId, "playerId")
+    : "";
+
   const claimRef = db.doc(`artifacts/${cleanAppId}/private/data/pendingClaims/${cleanClaimId}`);
   const auditRef = db.collection(`artifacts/${cleanAppId}/public/data/auditLogs`).doc();
 
@@ -1623,9 +1880,18 @@ async function executeAdminResolveProfileClaim({
       throw new HttpsError("failed-precondition", "This claim request has already been resolved.");
     }
 
-    const targetPlayerId = isNonEmptyString(claimData.playerId)
+    const existingClaimPlayerId = isNonEmptyString(claimData.playerId)
       ? assertSafeId(claimData.playerId, "playerId")
       : "";
+    const targetPlayerId = existingClaimPlayerId || adminSelectedPlayerId;
+
+    if (action === "approve" && !targetPlayerId) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Please select a matching athlete profile before approving this claim."
+      );
+    }
+
     const playerRef = targetPlayerId
       ? db.doc(`artifacts/${cleanAppId}/public/data/players/${targetPlayerId}`)
       : null;
@@ -1644,7 +1910,7 @@ async function executeAdminResolveProfileClaim({
         action: "adminResolveProfileClaim_reject",
         actorUid: adminUid,
         claimId: cleanClaimId,
-        playerId: targetPlayerId,
+        playerId: targetPlayerId || null,
         createdAt: now,
       });
       return { status: "rejected" };
@@ -1655,7 +1921,14 @@ async function executeAdminResolveProfileClaim({
       throw new HttpsError("not-found", "Target athlete profile no longer exists.");
     }
     const playerData = playerSnap.data() || {};
-    const targetRole = claimData.requestedRole === "parent" ? "parent" : "athlete";
+    if (isNonEmptyString(playerData.mergedIntoId)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This athlete profile has already been merged into another record."
+      );
+    }
+    const targetRole =
+      (claimData.requestedRole || claimData.requesterRole) === "parent" ? "parent" : "athlete";
     const targetEmail = validateEmailInput(claimData.requesterEmail);
     if (!targetEmail) {
       throw new HttpsError("failed-precondition", "Claim request has an invalid email address.");
@@ -1667,8 +1940,20 @@ async function executeAdminResolveProfileClaim({
         "This athlete profile has already been claimed by an athlete account."
       );
     }
+    if (
+      targetRole === "parent" &&
+      isNonEmptyString(claimData.createdByUid) &&
+      playerData.athleteUid === claimData.createdByUid
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This athlete account cannot claim a parent slot on its own profile."
+      );
+    }
 
-    const athleteName = String(playerData.name || claimData.athleteDisplayName || "Athlete")
+    const athleteName = String(
+      playerData.name || claimData.requestedAthleteName || claimData.athleteDisplayName || "Athlete"
+    )
       .trim()
       .slice(0, 120);
     const expiresAt = now + PARENT_INVITE_TTL_MS;
@@ -1693,6 +1978,8 @@ async function executeAdminResolveProfileClaim({
     });
 
     tx.update(claimRef, {
+      playerId: targetPlayerId,
+      athleteDisplayName: athleteName,
       status: "approved",
       resolvedByUid: adminUid,
       resolvedAt: now,

@@ -2163,6 +2163,7 @@ export const AdminPanel = ({ onBack }) => {
             app={app}
             appId={appId}
             functionsInstance={functions}
+            players={players}
             onPendingCountChange={setPendingClaimsCount}
           />
         )}

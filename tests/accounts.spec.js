@@ -4174,4 +4174,244 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Standalone Profile Claim Request Flow: /leaderboard link, FamilyDashboard unverified banner, /claim?mode=request auto-open, Admin athlete picker + 1-click approve, and /claim?token=... zero-duplicate upgrade (desktop 1280x800 & mobile 390x844)', async ({ page }) => {
+    test.setTimeout(90000);
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const sha256 = (val) => createHash('sha256').update(String(val), 'utf8').digest('hex');
+    const assertNoHorizontalOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(dims.scrollWidth, `Horizontal overflow at ${label}`).toBeLessThanOrEqual(dims.innerWidth);
+    };
+
+    const standaloneEmail = 'casey.standalone@test.com';
+    const standalonePass = 'CaseyStandPass123!';
+    const standaloneUser = await createAuthUser({
+      email: standaloneEmail,
+      password: standalonePass,
+      name: 'Casey Standalone',
+      emailVerified: true,
+    });
+
+    // Seed a hidden < 6.0 verified clinic profile with a different clinic email (not visible on Top Performers)
+    await setFirestoreDoc('players', 'player-hidden-standalone', {
+      name: 'Casey Standalone',
+      primaryPos: 'WR',
+      gradYear: 2029,
+      grade: 9,
+      city: 'Roxbury',
+      state: 'NJ',
+      isVerified: true,
+      isHidden: true,
+      dnaScore: 5.6,
+      metrics: { sprint: '5.80s', shuttle: '5.05s', lDrill: '8.10s' },
+      verifiedMetrics: { sprint: '5.80s', shuttle: '5.05s', lDrill: '8.10s' },
+      createdAt: Date.now() - 86400000,
+    });
+    await setPlayerPiiDoc('player-hidden-standalone', {
+      athleteEmail: 'old.roxbury.clinic@test.com',
+      parentEmail: null,
+      guardianEmail: null,
+    });
+
+    // Seed user's unverified free-signup profile (no automatic Flow 1 email match)
+    await setFirestoreDoc('players', 'player-free-standalone', {
+      name: 'Casey Standalone',
+      primaryPos: 'WR',
+      gradYear: 2029,
+      grade: 9,
+      city: 'Roxbury',
+      state: 'NJ',
+      gpa: '3.91',
+      isVerified: false,
+      isHidden: false,
+      athleteUid: standaloneUser.uid,
+      ownerUid: standaloneUser.uid,
+      metrics: {},
+      createdAt: Date.now() - 43200000,
+    });
+    await setPlayerPiiDoc('player-free-standalone', {
+      athleteUid: standaloneUser.uid,
+      ownerUid: standaloneUser.uid,
+      athleteEmail: standaloneEmail,
+    });
+    await setFirestoreDoc('athletes', standaloneUser.uid, {
+      uid: standaloneUser.uid,
+      email: standaloneEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-standalone',
+    });
+    await setFirestoreDoc('families', standaloneUser.uid, {
+      uid: standaloneUser.uid,
+      email: standaloneEmail,
+      role: 'athlete',
+      linkedAthleteId: 'player-free-standalone',
+    });
+
+    // --- 1. /leaderboard ENTRY POINT (MOBILE 390x844 & DESKTOP 1280x800) ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+    const leaderboardClaimLink = page.getByTestId('leaderboard-claim-profile-link');
+    await expect(leaderboardClaimLink).toBeVisible({ timeout: 15000 });
+    await expect(leaderboardClaimLink).toHaveAttribute('href', '/claim?mode=request');
+    await assertNoHorizontalOverflow('mobile /leaderboard claim link');
+
+    // Click through to /claim?mode=request -> modal auto-opens in standalone mode
+    await leaderboardClaimLink.click();
+    await expect(page).toHaveURL(/\/claim\?mode=request/, { timeout: 15000 });
+    const claimModal = page.getByTestId('request-profile-claim-modal');
+    await expect(claimModal).toBeVisible({ timeout: 15000 });
+    await assertNoHorizontalOverflow('mobile /claim?mode=request modal');
+
+    // Submit standalone claim request (Athlete Full Name + Grad Year + Email + Note)
+    await claimModal.getByTestId('request-claim-athlete-name-input').fill('Casey Standalone');
+    await claimModal.getByTestId('request-claim-grad-year-input').fill('2029');
+    await claimModal.getByTestId('request-claim-role-athlete').click();
+    await claimModal.getByTestId('request-claim-name-input').fill('Casey Standalone');
+    await claimModal.getByTestId('request-claim-email-input').fill(standaloneEmail);
+    await claimModal
+      .getByTestId('request-claim-note-input')
+      .fill('Attended Nov 29 Roxbury clinic');
+    await claimModal.getByTestId('request-claim-submit-btn').click();
+
+    await expect(claimModal.getByTestId('request-claim-success')).toContainText(
+      "If your email matches our clinic records, you'll receive an invite right away. Otherwise, our team will review your request and follow up.",
+      { timeout: 15000 }
+    );
+    await claimModal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(claimModal).toBeHidden();
+    await expect(page.getByTestId('claim-page-request-btn')).toBeVisible();
+    await assertNoHorizontalOverflow('mobile /claim standalone request card');
+
+    // --- 2. FAMILY DASHBOARD ENTRY POINT FOR UNVERIFIED ACCOUNT (NO FLOW 1 MATCH) ---
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Athlete Login',
+      email: standaloneEmail,
+      password: standalonePass,
+    });
+    await expect(page).toHaveURL(/\/athlete(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    const familyBanner = page.getByTestId('family-standalone-claim-banner');
+    await expect(familyBanner).toBeVisible({ timeout: 15000 });
+    await expect(familyBanner).toContainText(
+      /Attended a DNA \/ RushLine clinic\? Request to link your verified profile\./i
+    );
+    await assertNoHorizontalOverflow('desktop /athlete standalone claim banner');
+
+    await page.getByTestId('family-open-standalone-claim-btn').click();
+    await expect(claimModal).toBeVisible();
+    await expect(claimModal.getByTestId('request-claim-email-input')).toHaveValue(standaloneEmail);
+    await claimModal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(claimModal).toBeHidden();
+
+    // --- 3. ADMIN SELECTS MATCHING HIDDEN ATHLETE & APPROVES IN 1 CLICK ---
+    await logoutViaNavbar(page);
+    await loginViaModal(page, {
+      roleMenuLabel: 'Coach / Admin Login',
+      email: CREDENTIALS.admin.email,
+      password: CREDENTIALS.admin.password,
+    });
+    await expect(page).toHaveURL(/\/admin(\?.*)?$/, { timeout: 15000 });
+
+    const claimsTab = page.getByTestId('admin-tab-claims');
+    await expect(claimsTab).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('admin-tab-claims-badge')).toHaveText('1', { timeout: 15000 });
+    await claimsTab.click();
+
+    const claimsQueue = page.getByTestId('admin-pending-claims-queue');
+    await expect(claimsQueue).toBeVisible();
+    await expect(claimsQueue).toContainText('Casey Standalone');
+    await expect(claimsQueue).toContainText('Class of 2029');
+    await expect(claimsQueue).toContainText('Attended Nov 29 Roxbury clinic');
+
+    const approveBtn = claimsQueue.locator('[data-testid^="approve-claim-btn-"]').first();
+    // Approve button MUST be disabled on standalone row until an athlete is selected
+    await expect(approveBtn).toBeDisabled();
+
+    // Search & select the hidden clinic athlete
+    const searchInput = claimsQueue.locator('[data-testid^="claim-athlete-search-"]').first();
+    await searchInput.fill('Casey Standalone');
+    const athleteSelect = claimsQueue.locator('[data-testid^="claim-athlete-select-"]').first();
+    await athleteSelect.selectOption('player-hidden-standalone');
+    await expect(approveBtn).toBeEnabled();
+    await assertNoHorizontalOverflow('desktop /admin standalone claim picker');
+
+    await approveBtn.click();
+    await expect(page.getByTestId('admin-claim-resolve-toast')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('admin-pending-claims-empty')).toBeVisible({ timeout: 15000 });
+
+    // Confirm server created a single-use profile_claim invite for player-hidden-standalone
+    const invitesAfterApprove = await listPublicFirestoreDocs('profileInvites');
+    expect(
+      invitesAfterApprove.some(
+        (inv) =>
+          inv.data?.playerId === 'player-hidden-standalone' &&
+          inv.data?.inviteType === 'profile_claim' &&
+          inv.data?.targetEmail === standaloneEmail &&
+          inv.data?.targetRole === 'athlete' &&
+          inv.data?.status === 'pending'
+      )
+    ).toBe(true);
+
+    // --- 4. CLAIM VIA /claim?token=... -> ZERO-DUPLICATE UPGRADE (MOBILE & DESKTOP) ---
+    await logoutViaNavbar(page);
+    const knownStandaloneToken = 'e2e-standalone-approved-claim-token-445566';
+    const knownStandaloneHash = sha256(knownStandaloneToken);
+    await setFirestoreDoc('profileInvites', knownStandaloneHash, {
+      playerId: 'player-hidden-standalone',
+      athleteUid: null,
+      athleteName: 'Casey Standalone',
+      targetEmail: standaloneEmail,
+      targetParentEmail: null,
+      targetRole: 'athlete',
+      inviteType: 'profile_claim',
+      tokenHash: knownStandaloneHash,
+      fallbackCodeHash: sha256('PR-CASE-2345'),
+      status: 'pending',
+      expiresAt: Date.now() + 72 * 60 * 60 * 1000,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/claim?token=${encodeURIComponent(knownStandaloneToken)}`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(page.getByTestId('claim-logged-out-prompt')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('claim-signin-btn').click();
+    await expect(page.locator('input[placeholder="Enter email"]')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Athlete', exact: true }).click();
+    await page.locator('input[placeholder="Enter email"]').fill(standaloneEmail);
+    await page.locator('input[placeholder="Enter password"]').fill(standalonePass);
+    await page.getByRole('button', { name: /Authenticate & Enter/i }).click();
+
+    await expect(page).toHaveURL(/\/athlete\?claimed=1/, { timeout: 20000 });
+    await dismissTutorialIfOpen(page);
+    await expect(page.getByTestId('parent-invite-claimed-toast')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('family-standalone-claim-banner')).toHaveCount(0);
+    await assertNoHorizontalOverflow('mobile /athlete?claimed=1 standalone');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await assertNoHorizontalOverflow('desktop /athlete?claimed=1 standalone');
+
+    const freeAfter = await getFirestoreDoc('players', 'player-free-standalone');
+    expect(freeAfter.exists).toBe(false);
+    const clinicAfter = await getFirestoreDoc('players', 'player-hidden-standalone');
+    expect(clinicAfter.exists).toBe(true);
+    expect(clinicAfter.data?.athleteUid).toBe(standaloneUser.uid);
+    expect(clinicAfter.data?.isVerified).toBe(true);
+    expect(clinicAfter.data?.isHidden).toBe(false);
+    expect(clinicAfter.data?.dnaScore).toBe(5.6);
+    expect(clinicAfter.data?.gpa).toBe('3.91');
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
 });

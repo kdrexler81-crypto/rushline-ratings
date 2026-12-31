@@ -4196,4 +4196,392 @@ describe('Pass 2 (Flow 3) -- Public Profile Claim Requests, Admin Review Queue &
     });
     expect(directSecond).toEqual({ purgedClaimsCount: 0 });
   });
+
+  it('Standalone requestProfileClaim (playerId: null): validates athlete name & grad year, silently matches hidden/<6.0 clinic email (Branch A, zero pendingClaims), queues deduplicated standalone pendingClaim (Branch B), and returns identical neutral message', async () => {
+    const db = createInMemoryFirestore({
+      // Hidden / <6.0 verified clinic profile not visible on Top Performers leaderboard
+      [`artifacts/${APP_ID}/public/data/players/hidden-clinic-p1`]: {
+        name: 'Jordan Hidden',
+        gradYear: 2029,
+        primaryPos: 'WR',
+        dnaScore: 5.5,
+        isVerified: true,
+        isHidden: true,
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/hidden-clinic-p1`]: {
+        athleteEmail: 'jordan.clinic@example.com',
+        guardianEmail: 'parent.jordan@example.com',
+      },
+      // Already-claimed verified clinic profile
+      [`artifacts/${APP_ID}/public/data/players/claimed-clinic-p2`]: {
+        name: 'Taylor Claimed',
+        gradYear: 2028,
+        primaryPos: 'QB',
+        dnaScore: 8.4,
+        isVerified: true,
+        isHidden: false,
+        athleteUid: 'uid-existing-taylor',
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/claimed-clinic-p2`]: {
+        athleteEmail: 'taylor.claimed@example.com',
+      },
+    });
+
+    const sentEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_url, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_standalone' }) };
+    });
+
+    const expectedNeutral = { ok: true, message: PROFILE_CLAIM_NEUTRAL_MESSAGE };
+
+    // 0. Validation: missing athlete name, oversized athlete name, or invalid grad year rejected
+    await expect(
+      executeRequestProfileClaim({
+        request: {
+          auth: null,
+          data: {
+            appId: APP_ID,
+            playerId: null,
+            requestedAthleteName: '   ',
+            requestedGradYear: '2029',
+            requestedRole: 'athlete',
+            requesterName: 'Jordan Hidden',
+            requesterEmail: 'jordan.clinic@example.com',
+          },
+        },
+        db,
+      })
+    ).rejects.toThrow(/athlete's full name/i);
+
+    await expect(
+      executeRequestProfileClaim({
+        request: {
+          auth: null,
+          data: {
+            appId: APP_ID,
+            playerId: null,
+            requestedAthleteName: 'A'.repeat(121),
+            requestedGradYear: '2029',
+            requestedRole: 'athlete',
+            requesterName: 'Jordan Hidden',
+            requesterEmail: 'jordan.clinic@example.com',
+          },
+        },
+        db,
+      })
+    ).rejects.toThrow(/120 characters/i);
+
+    await expect(
+      executeRequestProfileClaim({
+        request: {
+          auth: null,
+          data: {
+            appId: APP_ID,
+            playerId: null,
+            requestedAthleteName: 'Jordan Hidden',
+            requestedGradYear: '29',
+            requestedRole: 'athlete',
+            requesterName: 'Jordan Hidden',
+            requesterEmail: 'jordan.clinic@example.com',
+          },
+        },
+        db,
+      })
+    ).rejects.toThrow(/4-digit graduation year/i);
+
+    // 1. Branch A (Silent Email Match on hidden < 6.0 clinic profile) -> invites immediately, ZERO pendingClaims
+    const branchA = await executeRequestProfileClaim({
+      request: {
+        auth: null,
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.50' } },
+        data: {
+          appId: APP_ID,
+          playerId: null,
+          requestedAthleteName: 'Jordan Hidden',
+          requestedGradYear: 2029,
+          requesterRole: 'athlete',
+          requesterName: 'Jordan Hidden',
+          requesterEmail: '  JORDAN.CLINIC@Example.COM ',
+          note: 'Attended Nov 29 Roxbury clinic',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776200000000,
+    });
+    expect(branchA).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toEqual(['jordan.clinic@example.com']);
+
+    const invitesAfterA = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/profileInvites/')
+    );
+    const claimsAfterA = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/pendingClaims/')
+    );
+    expect(invitesAfterA).toHaveLength(1);
+    expect(invitesAfterA[0][1]).toMatchObject({
+      playerId: 'hidden-clinic-p1',
+      targetEmail: 'jordan.clinic@example.com',
+      targetRole: 'athlete',
+      inviteType: 'profile_claim',
+      status: 'pending',
+    });
+    expect(claimsAfterA).toHaveLength(0);
+
+    // 2. Branch B (No Email Match) -> creates deduplicated pendingClaims with playerId: null + athlete name/grad year
+    const branchB1 = await executeRequestProfileClaim({
+      request: {
+        auth: { uid: 'uid-standalone-parent' },
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.51' } },
+        data: {
+          appId: APP_ID,
+          playerId: null,
+          requestedAthleteName: 'Jordan Hidden',
+          requestedGradYear: '2029',
+          requesterRole: 'parent',
+          requesterName: 'Pat Hidden',
+          requesterEmail: 'different.email@example.com',
+          note: 'Used work email at clinic',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776200005000,
+    });
+    expect(branchB1).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1); // No Resend sent on unmatched email
+
+    // Repeat submission for same email + athlete name deduplicates to 1 pendingClaims doc
+    const branchB2 = await executeRequestProfileClaim({
+      request: {
+        auth: { uid: 'uid-standalone-parent' },
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.51' } },
+        data: {
+          appId: APP_ID,
+          playerId: null,
+          requestedAthleteName: '  Jordan Hidden ',
+          requestedGradYear: '2029',
+          requesterRole: 'parent',
+          requesterName: 'Pat Hidden',
+          requesterEmail: 'DIFFERENT.EMAIL@example.com',
+          note: 'Updated Roxbury clinic note',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776200010000,
+    });
+    expect(branchB2).toEqual(expectedNeutral);
+
+    const claimsAfterB = Array.from(db._store.entries()).filter(([k]) =>
+      k.includes('/pendingClaims/')
+    );
+    expect(claimsAfterB).toHaveLength(1);
+    expect(claimsAfterB[0][1]).toMatchObject({
+      playerId: null,
+      requestedAthleteName: 'Jordan Hidden',
+      requestedGradYear: '2029',
+      requesterRole: 'parent',
+      requestedRole: 'parent',
+      requesterName: 'Pat Hidden',
+      requesterEmail: 'different.email@example.com',
+      note: 'Updated Roxbury clinic note',
+      status: 'pending',
+    });
+
+    // 3. Already-claimed profile matching email + athlete name -> IDENTICAL neutral response, zero new invites or pendingClaims
+    const alreadyClaimed = await executeRequestProfileClaim({
+      request: {
+        auth: null,
+        rawRequest: { headers: { 'x-forwarded-for': '203.0.113.52' } },
+        data: {
+          appId: APP_ID,
+          playerId: null,
+          requestedAthleteName: 'Taylor Claimed',
+          requestedGradYear: '2028',
+          requesterRole: 'athlete',
+          requesterName: 'Taylor Claimed',
+          requesterEmail: 'taylor.claimed@example.com',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => 1776200020000,
+    });
+    expect(alreadyClaimed).toEqual(expectedNeutral);
+    expect(sentEmails).toHaveLength(1);
+    expect(
+      Array.from(db._store.entries()).filter(([k]) => k.includes('/pendingClaims/'))
+    ).toHaveLength(1);
+  });
+
+  it('executeAdminResolveProfileClaim approves standalone (playerId: null) claim with admin-selected playerId, rejects approval if playerId missing, and supports clean rejection', async () => {
+    const baseNow = 1776300000000;
+    const db = createInMemoryFirestore({
+      [`artifacts/${APP_ID}/public/data/admins/uid-admin-standalone`]: { role: 'admin' },
+      [`artifacts/${APP_ID}/public/data/players/clinic-hidden-55`]: {
+        name: 'Casey Roxbury',
+        gradYear: 2029,
+        primaryPos: 'DB',
+        dnaScore: 5.7,
+        isVerified: true,
+        isHidden: true,
+        metrics: { sprint: '5.75s' },
+      },
+      [`artifacts/${APP_ID}/private/data/playerPii/clinic-hidden-55`]: {
+        athleteEmail: 'old.roxbury@example.com',
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/standalone-claim-1`]: {
+        playerId: null,
+        athleteDisplayName: 'Casey Roxbury',
+        requestedAthleteName: 'Casey Roxbury',
+        requestedGradYear: '2029',
+        requesterEmail: 'casey.new@example.com',
+        requesterName: 'Casey Roxbury',
+        requestedRole: 'athlete',
+        requesterRole: 'athlete',
+        note: 'Attended Nov 29 Roxbury clinic',
+        status: 'pending',
+        createdByUid: 'uid-casey',
+        createdAt: baseNow,
+        updatedAt: baseNow,
+      },
+      [`artifacts/${APP_ID}/private/data/pendingClaims/standalone-claim-reject`]: {
+        playerId: null,
+        athleteDisplayName: 'Unknown Person',
+        requestedAthleteName: 'Unknown Person',
+        requestedGradYear: '2028',
+        requesterEmail: 'unknown@example.com',
+        requesterName: 'Unknown Person',
+        requestedRole: 'athlete',
+        requesterRole: 'athlete',
+        note: '',
+        status: 'pending',
+        createdByUid: null,
+        createdAt: baseNow + 1000,
+        updatedAt: baseNow + 1000,
+      },
+    });
+
+    const adminAuth = {
+      uid: 'uid-admin-standalone',
+      token: { email: 'admin@test.com', email_verified: true },
+    };
+
+    // 1. Listing returns playerId: null plus requestedAthleteName & requestedGradYear
+    const listRes = await executeAdminListPendingClaims({
+      request: { auth: adminAuth, data: { appId: APP_ID } },
+      db,
+    });
+    expect(listRes.pendingCount).toBe(2);
+    const listedStandalone = listRes.pending.find((c) => c.claimId === 'standalone-claim-1');
+    expect(listedStandalone).toMatchObject({
+      playerId: null,
+      requestedAthleteName: 'Casey Roxbury',
+      requestedGradYear: '2029',
+    });
+
+    // 2. Approving a standalone claim WITHOUT targetPlayerId / playerId MUST fail
+    await expect(
+      executeAdminResolveProfileClaim({
+        request: {
+          auth: adminAuth,
+          data: { appId: APP_ID, claimId: 'standalone-claim-1', action: 'approve' },
+        },
+        db,
+        nowFn: () => baseNow + 2000,
+      })
+    ).rejects.toThrow(/select a matching athlete profile/i);
+
+    // 3. Approving with admin-selected playerId succeeds, stores playerId on claim, sends single-use 72h invite
+    const sentEmails = [];
+    const mockFetch = vi.fn().mockImplementation(async (_u, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'em_st_app' }) };
+    });
+
+    const approveRes = await executeAdminResolveProfileClaim({
+      request: {
+        auth: adminAuth,
+        data: {
+          appId: APP_ID,
+          claimId: 'standalone-claim-1',
+          action: 'approve',
+          targetPlayerId: 'clinic-hidden-55',
+        },
+      },
+      db,
+      resendApiKey: 're_test_key',
+      fetchFn: mockFetch,
+      nowFn: () => baseNow + 3000,
+    });
+    expect(approveRes).toEqual({ ok: true, status: 'approved', inviteSent: true });
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toEqual(['casey.new@example.com']);
+
+    expect(
+      db._store.get(`artifacts/${APP_ID}/private/data/pendingClaims/standalone-claim-1`)
+    ).toMatchObject({
+      playerId: 'clinic-hidden-55',
+      athleteDisplayName: 'Casey Roxbury',
+      status: 'approved',
+      resolvedByUid: 'uid-admin-standalone',
+    });
+
+    const magicToken = sentEmails[0].text.match(/\/claim\?token=([A-Za-z0-9_-]+)/)?.[1];
+    expect(magicToken).toBeTruthy();
+
+    // Accepting the invite links & unhides the verified clinic profile cleanly
+    const acceptRes = await executeAcceptParentInvite({
+      request: {
+        auth: {
+          uid: 'uid-casey',
+          token: { email: 'casey.new@example.com', email_verified: true },
+        },
+        data: { appId: APP_ID, token: magicToken },
+      },
+      db,
+      nowFn: () => baseNow + 4000,
+    });
+    expect(acceptRes).toMatchObject({
+      success: true,
+      playerId: 'clinic-hidden-55',
+      role: 'athlete',
+    });
+    expect(db._store.get(`artifacts/${APP_ID}/public/data/players/clinic-hidden-55`)).toMatchObject({
+      athleteUid: 'uid-casey',
+      isVerified: true,
+      isHidden: false,
+      dnaScore: 5.7,
+    });
+
+    // 4. Rejecting a standalone (playerId: null) claim works cleanly with optional rejectionNote
+    const rejectRes = await executeAdminResolveProfileClaim({
+      request: {
+        auth: adminAuth,
+        data: {
+          appId: APP_ID,
+          claimId: 'standalone-claim-reject',
+          action: 'reject',
+          rejectionNote: 'No clinic record on file',
+        },
+      },
+      db,
+      nowFn: () => baseNow + 5000,
+    });
+    expect(rejectRes).toEqual({ ok: true, status: 'rejected', inviteSent: false });
+    expect(
+      db._store.get(`artifacts/${APP_ID}/private/data/pendingClaims/standalone-claim-reject`)
+    ).toMatchObject({
+      playerId: null,
+      status: 'rejected',
+      rejectionNote: 'No clinic record on file',
+    });
+  });
 });

@@ -1,6 +1,6 @@
 // src/pages/PublicHub.jsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import {
   Activity, Megaphone, ExternalLink, Globe,
@@ -409,6 +409,16 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       {isAuthenticated && leaderboardMode === 'directory'
                         ? `Browse all ${visiblePlayers.length} verified and athlete-submitted profiles by grad year, position, and state.`
                         : 'Showcasing verified top-scoring athletes (6.0+ RushLine Score, Top 25). All verified and athlete-submitted profiles remain searchable in the Athlete Directory.'}
+                    </p>
+                    <p className="text-xs sm:text-sm font-medium text-slate-600 mt-2">
+                      Attended a clinic and don&apos;t see your profile?{' '}
+                      <Link
+                        to="/claim?mode=request"
+                        data-testid="leaderboard-claim-profile-link"
+                        className="font-bold text-[#007A99] hover:text-[#0A192F] hover:underline"
+                      >
+                        Claim it here &rarr;
+                      </Link>
                     </p>
                   </div>
 

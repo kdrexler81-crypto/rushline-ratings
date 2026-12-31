@@ -1,9 +1,9 @@
 // src/components/RequestProfileClaimModal.jsx
 // Plainspoken light-mode modal allowing an athlete or parent/guardian to request
-// access to an unclaimed RushLine Ratings profile (`requestProfileClaim`).
+// access to a RushLine Ratings profile (`requestProfileClaim`), either bound to a
+// specific `playerId` or in standalone mode (`playerId: null`) with Athlete Full Name + Grad Year.
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { X, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -13,12 +13,22 @@ export const RequestProfileClaimModal = ({
   onClose,
   playerId = '',
   athleteName = '',
-  selectablePlayers = [],
+  initialRole = 'athlete',
+  initialEmail = '',
+  initialRequesterName = '',
+  initialAthleteName = '',
+  initialGradYear = '',
 }) => {
   const { app, appId, authUser } = useApp();
 
-  const [selectedPlayerId, setSelectedPlayerId] = useState(playerId || '');
-  const [requestedRole, setRequestedRole] = useState('athlete');
+  const normalizedPlayerId = String(playerId || '').trim();
+  const isStandalone = !normalizedPlayerId;
+
+  const [requestedAthleteName, setRequestedAthleteName] = useState('');
+  const [requestedGradYear, setRequestedGradYear] = useState('');
+  const [requestedRole, setRequestedRole] = useState(
+    initialRole === 'parent' ? 'parent' : 'athlete'
+  );
   const [requesterName, setRequesterName] = useState('');
   const [requesterEmail, setRequesterEmail] = useState('');
   const [note, setNote] = useState('');
@@ -28,11 +38,24 @@ export const RequestProfileClaimModal = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedPlayerId(playerId || '');
-    setRequesterEmail((prev) => prev || authUser?.email || '');
+    setRequestedRole(initialRole === 'parent' ? 'parent' : 'athlete');
+    setRequestedAthleteName(initialAthleteName || '');
+    setRequestedGradYear(initialGradYear ? String(initialGradYear) : '');
+    setRequesterName(initialRequesterName || '');
+    setRequesterEmail(initialEmail || authUser?.email || '');
+    setNote('');
     setErrorMsg('');
     setSuccessMsg('');
-  }, [isOpen, playerId, authUser?.email]);
+  }, [
+    isOpen,
+    normalizedPlayerId,
+    initialRole,
+    initialEmail,
+    initialRequesterName,
+    initialAthleteName,
+    initialGradYear,
+    authUser?.email,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -43,36 +66,39 @@ export const RequestProfileClaimModal = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, submitting, onClose]);
 
-  const sortedSelectablePlayers = useMemo(() => {
-    if (!Array.isArray(selectablePlayers) || selectablePlayers.length === 0) return [];
-    return selectablePlayers
-      .filter((p) => (p?.id || p?.playerId) && (p?.name || p?.displayName))
-      .map((p) => ({
-        id: p.id || p.playerId,
-        name: p.name || p.displayName,
-        gradYear: p.gradYear || '',
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [selectablePlayers]);
-
   if (!isOpen) return null;
-
-  const effectivePlayerId = (playerId || selectedPlayerId || '').trim();
-  const displayAthleteName =
-    athleteName ||
-    sortedSelectablePlayers.find((p) => p.id === effectivePlayerId)?.name ||
-    '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!effectivePlayerId) {
-      setErrorMsg('Please select the athlete profile you want to claim.');
-      return;
+    const cleanAthleteName = requestedAthleteName.trim();
+    const cleanGradYear = requestedGradYear.trim();
+
+    if (isStandalone) {
+      if (!cleanAthleteName) {
+        setErrorMsg("Please enter the athlete's full name.");
+        return;
+      }
+      if (cleanAthleteName.length > 120) {
+        setErrorMsg('Athlete full name must be 120 characters or fewer.');
+        return;
+      }
+      if (!/^\d{4}$/.test(cleanGradYear)) {
+        setErrorMsg('Please enter a valid 4-digit graduation year (for example: 2028).');
+        return;
+      }
+      const gradNum = Number(cleanGradYear);
+      if (!Number.isInteger(gradNum) || gradNum < 2020 || gradNum > 2045) {
+        setErrorMsg('Please enter a valid 4-digit graduation year.');
+        return;
+      }
     }
-    const cleanName = requesterName.trim();
+
+    const cleanName =
+      requesterName.trim() ||
+      (isStandalone && requestedRole === 'athlete' ? cleanAthleteName : '');
     if (!cleanName) {
       setErrorMsg('Please enter your full name.');
       return;
@@ -90,14 +116,21 @@ export const RequestProfileClaimModal = ({
     setSubmitting(true);
     try {
       const requestFn = httpsCallable(getFunctions(app), 'requestProfileClaim');
-      const res = await requestFn({
+      const payload = {
         appId,
-        playerId: effectivePlayerId,
+        playerId: isStandalone ? null : normalizedPlayerId,
         requesterName: cleanName,
         requesterEmail: cleanEmail,
         requestedRole,
+        requesterRole: requestedRole,
         note: note.trim(),
-      });
+      };
+      if (isStandalone) {
+        payload.requestedAthleteName = cleanAthleteName;
+        payload.requestedGradYear = cleanGradYear;
+      }
+
+      const res = await requestFn(payload);
       setSuccessMsg(
         res?.data?.message ||
           "If your email matches our clinic records, you'll receive an invite right away. Otherwise, our team will review your request and follow up."
@@ -130,11 +163,11 @@ export const RequestProfileClaimModal = ({
               id="request-profile-claim-title"
               className="text-lg font-extrabold tracking-tight text-white mt-0.5"
             >
-              Claim This Profile
+              {isStandalone ? 'Request Your Profile' : 'Claim This Profile'}
             </h3>
-            {displayAthleteName && (
+            {!isStandalone && athleteName && (
               <p className="text-xs text-[#B8C4D0] mt-0.5 truncate">
-                {displayAthleteName}
+                {athleteName}
               </p>
             )}
           </div>
@@ -153,46 +186,57 @@ export const RequestProfileClaimModal = ({
             Use the email address from your clinic registration for an instant invite link, or add a short note so our coaching staff can verify and send your link.
           </p>
 
-          {!playerId && (
-            <div>
-              <label
-                htmlFor="request-claim-player-select"
-                className="block text-[11px] font-bold uppercase tracking-wider text-[#0A192F] mb-1.5"
-              >
-                Athlete Profile
-              </label>
-              {sortedSelectablePlayers.length > 0 ? (
-                <select
-                  id="request-claim-player-select"
-                  data-testid="request-claim-player-select"
-                  value={selectedPlayerId}
+          {isStandalone && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="request-claim-athlete-name"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#0A192F] mb-1.5"
+                >
+                  Athlete Full Name
+                </label>
+                <input
+                  id="request-claim-athlete-name"
+                  data-testid="request-claim-athlete-name-input"
+                  type="text"
+                  required
+                  maxLength={120}
+                  placeholder="Athlete first and last name"
+                  value={requestedAthleteName}
                   onChange={(e) => {
-                    setSelectedPlayerId(e.target.value);
+                    setRequestedAthleteName(e.target.value);
                     if (errorMsg) setErrorMsg('');
                   }}
                   disabled={submitting}
                   className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="request-claim-grad-year"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#0A192F] mb-1.5"
                 >
-                  <option value="">Select an athlete profile...</option>
-                  {sortedSelectablePlayers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}{p.gradYear ? ` (${p.gradYear})` : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p className="text-xs text-slate-600 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3">
-                  Open the athlete&apos;s profile from the{' '}
-                  <Link
-                    to="/leaderboard"
-                    onClick={onClose}
-                    className="font-bold text-[#007A99] hover:underline"
-                  >
-                    Prospect Leaderboard
-                  </Link>{' '}
-                  and tap &ldquo;Is this your profile? Claim it.&rdquo;
-                </p>
-              )}
+                  Grad Year
+                </label>
+                <input
+                  id="request-claim-grad-year"
+                  data-testid="request-claim-grad-year-input"
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  maxLength={4}
+                  placeholder="2028"
+                  value={requestedGradYear}
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    setRequestedGradYear(digitsOnly);
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  disabled={submitting}
+                  className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                />
+              </div>
             </div>
           )}
 
@@ -286,7 +330,7 @@ export const RequestProfileClaimModal = ({
               data-testid="request-claim-note-input"
               rows={3}
               maxLength={500}
-              placeholder="e.g., Attended the Nov 29 Turkey Bowl Clinic at Horseshoe Lake"
+              placeholder="e.g., Attended Nov 29 Roxbury clinic"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               disabled={submitting}
@@ -328,7 +372,7 @@ export const RequestProfileClaimModal = ({
             <button
               type="submit"
               data-testid="request-claim-submit-btn"
-              disabled={submitting || !effectivePlayerId}
+              disabled={submitting}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] disabled:opacity-50 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider shadow-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F]"
             >
               {submitting ? (

@@ -13,11 +13,12 @@ import { RequestProfileClaimModal } from '../components/RequestProfileClaimModal
 const PENDING_CLAIM_TOKEN_KEY = 'rushline_pending_claim_token';
 
 export const ClaimInvitePage = ({ onOpenLogin }) => {
-  const { app, appId, authUser, authLoading, players, leaderboardPreview, syncLinkedFamilyProfile } = useApp();
+  const { app, appId, authUser, authLoading, syncLinkedFamilyProfile } = useApp();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const queryToken = (searchParams.get('token') || '').trim();
+  const modeParam = (searchParams.get('mode') || '').trim().toLowerCase();
   const [storedToken, setStoredToken] = useState('');
   const activeToken = queryToken || storedToken;
 
@@ -31,9 +32,24 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
   const [submittingCode, setSubmittingCode] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [claimedSuccess, setClaimedSuccess] = useState('');
-  const [isRequestClaimOpen, setIsRequestClaimOpen] = useState(false);
+  const [isRequestClaimOpen, setIsRequestClaimOpen] = useState(modeParam === 'request');
 
   const autoSubmittedRef = useRef(false);
+
+  useEffect(() => {
+    if (modeParam === 'request') {
+      setIsRequestClaimOpen(true);
+    }
+  }, [modeParam]);
+
+  const handleCloseRequestClaim = () => {
+    setIsRequestClaimOpen(false);
+    if (searchParams.get('mode') === 'request') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('mode');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Persist ?token=... in sessionStorage so auth & email verification redirects never drop it
   useEffect(() => {
@@ -376,30 +392,35 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
             )}
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
-            <span>Don&apos;t have an invite link or backup code yet?</span>
-            <button
-              type="button"
-              data-testid="claim-page-request-btn"
-              onClick={() => setIsRequestClaimOpen(true)}
-              className="font-bold text-[#007A99] hover:text-[#0A192F] hover:underline text-left sm:text-right cursor-pointer"
-            >
-              Request to claim a profile
-            </button>
+          <div
+            data-testid="claim-standalone-request-card"
+            className="pt-5 border-t border-slate-200"
+          >
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-[#0A192F]">
+                  Don&apos;t have a link or code?
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  Request your profile using your athlete&apos;s name, graduation year, and email.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="claim-page-request-btn"
+                onClick={() => setIsRequestClaimOpen(true)}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] text-xs font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors"
+              >
+                Request your profile
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       <RequestProfileClaimModal
         isOpen={isRequestClaimOpen}
-        onClose={() => setIsRequestClaimOpen(false)}
-        selectablePlayers={
-          Array.isArray(players) && players.length > 0
-            ? players
-            : Array.isArray(leaderboardPreview?.topFive)
-            ? leaderboardPreview.topFive
-            : []
-        }
+        onClose={handleCloseRequestClaim}
       />
     </div>
   );
