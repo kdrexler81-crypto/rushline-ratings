@@ -746,6 +746,8 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
 
     await expect(page.getByRole('heading', { name: /Family Inbox/i })).toBeVisible();
     await expect(page.getByText(/Recruiting Radar/i)).toBeVisible();
+    await expect(page.getByTestId('parent-tab-inbox-badge')).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('parent-tab-inbox').click();
     await expect(page.getByText(/Action Required: Inbound Scout Messages/i)).toBeVisible();
     await expect(page.getByText(/loved your clinic film/i)).toBeVisible({ timeout: 10000 });
 
@@ -4435,6 +4437,366 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(clinicAfter.data?.dnaScore).toBe(5.6);
     expect(clinicAfter.data?.gpa).toBe('3.91');
 
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Parent Portal Pass 1 4-Tab Mirror (/parent): 4 tabs, hero Edit/Public/Account links, Readiness Checklist, Visibility Status Line ON/OFF, zero duplicates & zero overflow (1280x800 & 390x844)', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        const url = msg.location()?.url || '';
+        const combined = `${text} ${url}`;
+        if (
+          !combined.includes('_vercel/insights') &&
+          !combined.includes('faviconV2') &&
+          !combined.includes('s2/favicons')
+        ) {
+          consoleErrors.push(`${text}${url ? ` (${url})` : ''}`);
+        }
+      }
+    });
+
+    const assertNoHorizontalOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        dims.scrollWidth,
+        `Horizontal overflow at ${label}: scrollWidth=${dims.scrollWidth}, clientWidth=${dims.clientWidth}`
+      ).toBeLessThanOrEqual(dims.clientWidth);
+    };
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(CREDENTIALS.athlete.name).first()).toBeVisible({ timeout: 15000 });
+
+    await loginViaModal(page, {
+      roleMenuLabel: 'Parent Login',
+      email: CREDENTIALS.parent.email,
+      password: CREDENTIALS.parent.password,
+    });
+    await expect(page).toHaveURL(/\/parent(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    // 1. Desktop (1280x800): Hero links + 4 tabs with zero duplicates
+    const heroCard = page.getByTestId('parent-athlete-hero-card');
+    await expect(heroCard).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('parent-edit-profile-link')).toHaveAttribute(
+      'href',
+      '/player/player-athlete-1'
+    );
+    await expect(page.getByTestId('parent-view-public-profile-link')).toHaveAttribute(
+      'href',
+      '/profile/player-athlete-1'
+    );
+    await expect(page.getByTestId('parent-account-settings-link')).toHaveAttribute(
+      'href',
+      '/account'
+    );
+
+    await expect(page.getByTestId('parent-primary-tabs')).toHaveCount(1);
+    for (const tabId of ['home', 'profile', 'colleges', 'inbox']) {
+      await expect(page.getByTestId(`parent-tab-${tabId}`)).toHaveCount(1);
+      await expect(page.getByTestId(`parent-tab-${tabId}`)).toBeVisible();
+    }
+
+    // Home tab: single GrowthScoreSummaryCard + 4-step Readiness Checklist
+    await expect(page.getByTestId('family-growth-score-card')).toHaveCount(1);
+    const checklist = page.getByTestId('parent-readiness-checklist');
+    await expect(checklist).toBeVisible();
+    await expect(checklist.getByTestId('parent-readiness-step-gpa_grad')).toBeVisible();
+    await expect(checklist.getByTestId('parent-readiness-step-highlight_film')).toBeVisible();
+    await expect(checklist.getByTestId('parent-readiness-step-public_score_setting')).toBeVisible();
+    await expect(checklist.getByTestId('parent-readiness-step-target_colleges')).toBeVisible();
+    await assertNoHorizontalOverflow('desktop /parent Home');
+
+    // 2. Player Profile tab: Visibility Status Line accurate for ON and OFF
+    await page.getByTestId('parent-tab-profile').click();
+    await expect(page.getByTestId('parent-panel-profile')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('family-growth-score-card')).toHaveCount(0);
+
+    const visibilityLine = page.getByTestId('parent-visibility-status-line');
+    const toggleBtn = page.getByTestId('public-score-visibility-toggle');
+    await expect(toggleBtn).toBeVisible({ timeout: 15000 });
+    await expect(toggleBtn).toHaveAttribute('aria-checked', 'true');
+    await expect(visibilityLine).toHaveText(
+      'Public visitors see: Numeric RushLine Score | Approved .edu coaches see: Full Metrics'
+    );
+
+    // Toggle OFF -> status line immediately reflects RushLine Verified — Baseline Recorded (no numeric score)
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-checked', 'false', { timeout: 10000 });
+    await expect(visibilityLine).toHaveText(
+      'Public visitors see: RushLine Verified — Baseline Recorded (no numeric score) | Approved .edu coaches see: Full Metrics'
+    );
+
+    // Toggle back ON -> restores numeric score visibility line
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-checked', 'true', { timeout: 10000 });
+    await expect(visibilityLine).toHaveText(
+      'Public visitors see: Numeric RushLine Score | Approved .edu coaches see: Full Metrics'
+    );
+    await assertNoHorizontalOverflow('desktop /parent Player Profile');
+
+    // 3. Colleges tab: dynamic college directory renders cleanly
+    await page.getByTestId('parent-tab-colleges').click();
+    await expect(page.getByTestId('parent-panel-colleges')).toBeVisible({ timeout: 15000 });
+    const quickFilterBar = page.getByTestId('parent-colleges-quick-filter-bar');
+    await expect(quickFilterBar).toBeVisible();
+    await quickFilterBar.getByRole('button', { name: /All Schools/i }).click();
+    await expect(page.getByText('Keiser University').first()).toBeVisible({ timeout: 10000 });
+    await assertNoHorizontalOverflow('desktop /parent Colleges');
+
+    // 4. Inbox tab: compliance moderation queues + unread badge
+    await expect(page.getByTestId('parent-tab-inbox-badge')).toBeVisible();
+    await page.getByTestId('parent-tab-inbox').click();
+    await expect(page.getByTestId('parent-panel-inbox')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Action Required: Inbound Scout Messages/i)).toBeVisible();
+    await expect(page.getByText(/loved your clinic film/i)).toBeVisible({ timeout: 10000 });
+    await assertNoHorizontalOverflow('desktop /parent Inbox');
+
+    // 5. Mobile (390x844): verify all 4 tabs switch cleanly with zero horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [tabId, panelTestId] of [
+      ['home', 'parent-panel-home'],
+      ['profile', 'parent-panel-profile'],
+      ['colleges', 'parent-panel-colleges'],
+      ['inbox', 'parent-panel-inbox'],
+    ]) {
+      await page.getByTestId(`parent-tab-${tabId}`).click();
+      await expect(page.getByTestId(panelTestId)).toBeVisible({ timeout: 15000 });
+      await assertNoHorizontalOverflow(`mobile 390x844 /parent ${tabId}`);
+    }
+
+    // 6. Verify "Edit Daughter's Profile" and "View Public Profile" links navigate cleanly
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByTestId('parent-edit-profile-link').click();
+    await expect(page).toHaveURL(/\/player\/player-athlete-1$/, { timeout: 15000 });
+    await expect(page.getByTestId('profile-action-customize')).toBeVisible({ timeout: 15000 });
+
+    await page.goto('/parent', { waitUntil: 'domcontentloaded' });
+    await dismissTutorialIfOpen(page);
+    await page.getByTestId('parent-view-public-profile-link').click();
+    await expect(page).toHaveURL(/\/profile\/player-athlete-1$/, { timeout: 15000 });
+    await expect(page.getByRole('heading', { level: 1, name: CREDENTIALS.athlete.name })).toBeVisible({
+      timeout: 15000,
+    });
+
+    expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
+
+  test('Parent Portal Pass 2: Copy Profile Link, Share Rating Card, Film Status Check (unlinked & linked), Upcoming Verified Events (empty & live), Coach Outreach Templates, and Multi-Athlete Switcher (1280x800 & 390x844)', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        const url = msg.location()?.url || '';
+        const combined = `${text} ${url}`;
+        if (
+          !combined.includes('_vercel/insights') &&
+          !combined.includes('faviconV2') &&
+          !combined.includes('s2/favicons')
+        ) {
+          consoleErrors.push(`${text}${url ? ` (${url})` : ''}`);
+        }
+      }
+    });
+
+    const assertNoHorizontalOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        dims.scrollWidth,
+        `Horizontal overflow at ${label}: scrollWidth=${dims.scrollWidth}, clientWidth=${dims.clientWidth}`
+      ).toBeLessThanOrEqual(dims.clientWidth);
+    };
+
+    // Log in as single-athlete parent first
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(CREDENTIALS.athlete.name).first()).toBeVisible({ timeout: 15000 });
+
+    await loginViaModal(page, {
+      roleMenuLabel: 'Parent Login',
+      email: CREDENTIALS.parent.email,
+      password: CREDENTIALS.parent.password,
+    });
+    await expect(page).toHaveURL(/\/parent(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    // 1. Single-athlete family: Multi-Athlete Switcher MUST stay hidden
+    await expect(page.getByTestId('parent-hero-athlete-name')).toHaveText(CREDENTIALS.athlete.name, {
+      timeout: 15000,
+    });
+    await expect(page.getByTestId('parent-athlete-switcher')).toHaveCount(0);
+
+    // 2. "Copy Profile Link" confirmation state + "Share Rating Card" modal
+    const copyLinkBtn = page.getByTestId('parent-copy-profile-link-btn');
+    await expect(copyLinkBtn).toContainText(/Copy Profile Link/i);
+    await copyLinkBtn.click();
+    await expect(copyLinkBtn).toContainText(/Copied!/i);
+
+    await page.getByTestId('parent-share-rating-card-btn').click();
+    await expect(page.getByTestId('rating-card-modal')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Close Rating Card Generator' }).click();
+    await expect(page.getByTestId('rating-card-modal')).toBeHidden();
+
+    // 3. Upcoming Verified Events: empty-state fallback first (zero invented placeholder dates)
+    const eventsCard = page.getByTestId('parent-upcoming-events-card');
+    await expect(eventsCard).toBeVisible();
+    await expect(page.getByTestId('parent-upcoming-events-empty')).toContainText(
+      'No upcoming combines listed yet — check the full events calendar for new dates.'
+    );
+
+    // Seed 1 past expired event (must be excluded) + 2 future events (must render soonest-first in MM/DD/YYYY)
+    await setFirestoreDoc('camps', 'camp-past-expired', {
+      title: 'Expired Past Combine 2024',
+      date: '2024-06-15',
+      city: 'Old Town',
+      state: 'NJ',
+      isRushLineVerified: true,
+      status: 'active',
+    });
+    await setFirestoreDoc('camps', 'camp-future-later', {
+      title: 'Summer National Showcase',
+      date: '2029-08-19',
+      city: 'Orlando',
+      state: 'FL',
+      isRushLineVerified: true,
+      status: 'active',
+    });
+    await setFirestoreDoc('camps', 'camp-future-sooner', {
+      title: 'Spring RushLine Verification Combine',
+      date: '2029-04-05',
+      city: 'Succasunna',
+      state: 'NJ',
+      isRushLineVerified: true,
+      status: 'active',
+    });
+
+    await expect(page.getByTestId('parent-upcoming-event-camp-future-sooner')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(eventsCard).toContainText('Spring RushLine Verification Combine');
+    await expect(eventsCard).toContainText('04/05/2029');
+    await expect(eventsCard).toContainText('Succasunna, NJ');
+    await expect(eventsCard).toContainText('Summer National Showcase');
+    await expect(eventsCard).toContainText('08/19/2029');
+    await expect(eventsCard).not.toContainText('Expired Past Combine 2024');
+    await assertNoHorizontalOverflow('desktop /parent Home Pass 2');
+
+    // 4. Highlight Film Status Check (Linked Hudl state on Taylor Athlete)
+    await page.getByTestId('parent-tab-profile').click();
+    const filmCard = page.getByTestId('parent-film-status-card');
+    await expect(filmCard).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('parent-film-status-badge')).toHaveText(/Hudl Linked/i);
+    await expect(page.getByTestId('parent-film-open-link')).toHaveAttribute(
+      'href',
+      'https://www.hudl.com/video/3/99999/testclip'
+    );
+
+    // 5. Coach Outreach Templates (default collapsed -> expand -> compliance note + pre-filled + copy feedback)
+    await page.getByTestId('parent-tab-inbox').click();
+    await expect(page.getByTestId('parent-outreach-templates-card')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('parent-outreach-templates-body')).toHaveCount(0);
+
+    await page.getByTestId('parent-outreach-templates-toggle').click();
+    await expect(page.getByTestId('parent-outreach-templates-body')).toBeVisible();
+    await expect(page.getByTestId('parent-outreach-compliance-note')).toContainText(
+      'Compliance tip: Always CC a parent/guardian when emailing college coaches.'
+    );
+    await expect(page.getByTestId('parent-outreach-template-intro')).toContainText(
+      CREDENTIALS.athlete.name
+    );
+    await expect(page.getByTestId('parent-outreach-template-followup')).toContainText(
+      CREDENTIALS.athlete.name
+    );
+
+    const copyIntroBtn = page.getByTestId('parent-copy-template-intro');
+    await copyIntroBtn.click();
+    await expect(copyIntroBtn).toContainText(/Copied!/i);
+    await assertNoHorizontalOverflow('desktop /parent Inbox outreach templates');
+
+    // 6. Multi-Athlete Switcher: link a 2nd daughter initially UNLINKED film + <6.0 score -> switcher appears & re-scopes all tabs
+    await setPlayerPiiDoc('player-sister-2', {
+      guardianUid: seeded.parentUser.uid,
+      guardianEmail: CREDENTIALS.parent.email,
+      guardianName: CREDENTIALS.parent.name,
+      updatedAt: Date.now() - 43200000,
+    });
+    const sisterBaseDoc = {
+      name: 'Chloe Sister',
+      primaryPos: 'DB',
+      gradYear: 2030,
+      grade: 8,
+      city: 'Succasunna',
+      state: 'NJ',
+      gpa: '4.00',
+      hudlLink: '',
+      dnaScore: 5.5,
+      isVerified: true,
+      isHidden: false,
+      guardianUid: seeded.parentUser.uid,
+      guardianUids: [seeded.parentUser.uid],
+      metrics: { sprint: '5.72s', shuttle: '4.95s' },
+      verifiedMetrics: { sprint: '5.72s', shuttle: '4.95s' },
+      createdAt: Date.now() - 43200000,
+    };
+    await setFirestoreDoc('players', 'player-sister-2', sisterBaseDoc);
+
+    const switcher = page.getByTestId('parent-athlete-switcher');
+    await expect(switcher).toBeVisible({ timeout: 15000 });
+    await switcher.selectOption('player-sister-2');
+    await expect(page.getByTestId('parent-hero-athlete-name')).toHaveText('Chloe Sister');
+
+    // Outreach templates re-scoped to Chloe Sister
+    await expect(page.getByTestId('parent-outreach-template-intro')).toContainText('Chloe Sister');
+
+    // Player Profile tab re-scoped to Chloe Sister: Unlinked film first -> then live YouTube film + OFF visibility status line
+    await page.getByTestId('parent-tab-profile').click();
+    await expect(page.getByTestId('parent-film-status-badge')).toHaveText(/Unlinked/i, {
+      timeout: 10000,
+    });
+    await expect(page.getByTestId('parent-film-add-btn')).toBeVisible();
+    await expect(page.getByTestId('parent-visibility-status-line')).toHaveText(
+      'Public visitors see: RushLine Verified — Baseline Recorded (no numeric score) | Approved .edu coaches see: Full Metrics'
+    );
+
+    // Link YouTube film on Chloe Sister and verify live badge + Preview link update
+    await setFirestoreDoc('players', 'player-sister-2', {
+      ...sisterBaseDoc,
+      hudlLink: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    });
+    await expect(page.getByTestId('parent-film-status-badge')).toHaveText(/YouTube Linked/i, {
+      timeout: 10000,
+    });
+    await expect(page.getByTestId('parent-film-open-link')).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    );
+
+    // Home tab re-scoped to Chloe Sister: single GrowthScoreSummaryCard (5.5)
+    await page.getByTestId('parent-tab-home').click();
+    await expect(page.getByTestId('family-growth-score-card')).toHaveCount(1);
+    await expect(page.getByTestId('family-growth-score-value')).toHaveText('5.5');
+
+    // Mobile (390x844): zero horizontal overflow across all 4 tabs with switcher, events, film status, and templates
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const tabId of ['home', 'profile', 'colleges', 'inbox']) {
+      await page.getByTestId(`parent-tab-${tabId}`).click();
+      await assertNoHorizontalOverflow(`mobile 390x844 /parent Pass 2 ${tabId}`);
+    }
+
+    expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
 });

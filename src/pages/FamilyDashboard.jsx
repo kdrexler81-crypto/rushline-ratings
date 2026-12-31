@@ -1,27 +1,34 @@
 // src/pages/FamilyDashboard.jsx
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, orderBy, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { 
   Shield, Clock, CheckCircle2, XCircle, Loader2, User, Mail, 
   Building, Send, Check, CheckCheck, AlertCircle, Search, 
   ExternalLink, Copy, GraduationCap, Eye, EyeOff, TrendingUp, 
   BarChart3, Sparkles, Compass, ListChecks, Star, Square, CheckSquare, HelpCircle,
-  Home, Calendar, Key, Share2, X, ChevronRight, Video
+  Home, Calendar, Key, Share2, X, ChevronRight, Video, Edit3, Settings, ChevronDown, ChevronUp, MapPin
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useColleges } from '../hooks/useColleges';
 import { useCollegeCount } from '../hooks/useCollegeCount';
 import { useCollegeActions } from '../hooks/useCollegeActions';
 import { GraphicStudio } from '../components/GraphicStudio';
 import { SocialBioToolkit } from '../components/SocialBioToolkit';
+import { AthleteAvatar } from '../components/AthleteAvatar';
 import { ProfilePage } from './ProfilePage';
 import { ClipboardList } from 'lucide-react';
 import { CollegeTradingCard, getQuestionnaireUrl } from '../components/CollegeTradingCard';
 import { CoachEmailModal } from '../components/CoachEmailModal';
 import { getPlayerProfileUrl } from '../config/site';
 import { isAthleteVerified } from '../config/verification';
+import {
+  resolvePublicScoreVisibility,
+  getHiddenPublicScoreLabel,
+} from '../utils/scoreVisibility';
+import { getHighlightEmbed } from '../utils/highlightEmbed';
+import { safeHttpUrl } from '../utils/safeUrl';
 import { TutorialModal } from '../components/TutorialModal';
 import { EmailVerificationBanner } from '../components/EmailVerificationBanner';
 import { AutoClaimProfileBanner } from '../components/AutoClaimProfileBanner';
@@ -39,8 +46,15 @@ import { TierProgressSection } from '../components/TierProgressSection';
 import { RatingCardGenerator, RatingCardThumbnail } from '../components/RatingCardGenerator';
 import { PublicScoreVisibilityToggle } from '../components/PublicScoreVisibilityToggle';
 import { getPlayerPercentileBenchmark } from '../utils/ratingBenchmarks';
-import { getConferenceSlug, findStateByCode } from '../utils/pseo';
-import { buildFriendlyIntroTemplate } from '../utils/outreachTemplates';
+import { getConferenceSlug, findStateByCode, getEventSlug } from '../utils/pseo';
+import {
+  buildFriendlyIntroTemplate,
+  buildParentOutreachTemplates,
+} from '../utils/outreachTemplates';
+import {
+  normalizeEventRecord,
+  isEventRushLineVerified,
+} from '../utils/eventsHub';
 
 const displayFont = { fontFamily: "'Inter', sans-serif" };
 
@@ -177,21 +191,37 @@ export const FamilyDashboard = ({ viewMode }) => {
   };
 
   const activeUid = authUser?.uid || user?.uid || null;
-  const myLinkedAthlete = useMemo(() => {
-    const matched = players.find((p) =>
-      (activeUid && (
-        p.ownerUid === activeUid ||
-        p.athleteUid === activeUid ||
-        p.guardianUid === activeUid ||
-        (Array.isArray(p.guardianUids) && p.guardianUids.includes(activeUid))
-      )) ||
-      (user?.athleteId && p.id === user.athleteId) ||
-      Boolean(playerPiiById?.[p.id])
-    );
-    if (!matched) return undefined;
-    const pii = playerPiiById?.[matched.id];
-    return pii ? { ...matched, ...pii } : matched;
+  const linkedAthletes = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const p of players || []) {
+      if (!p?.id || seen.has(p.id)) continue;
+      const matches =
+        (activeUid &&
+          (p.ownerUid === activeUid ||
+            p.athleteUid === activeUid ||
+            p.guardianUid === activeUid ||
+            (Array.isArray(p.guardianUids) && p.guardianUids.includes(activeUid)))) ||
+        (user?.athleteId && p.id === user.athleteId) ||
+        Boolean(playerPiiById?.[p.id]);
+      if (!matches) continue;
+      seen.add(p.id);
+      const pii = playerPiiById?.[p.id];
+      list.push(pii ? { ...p, ...pii } : p);
+    }
+    return list;
   }, [players, activeUid, user?.athleteId, playerPiiById]);
+
+  const [selectedParentAthleteId, setSelectedParentAthleteId] = useState('');
+
+  const myLinkedAthlete = useMemo(() => {
+    if (linkedAthletes.length === 0) return undefined;
+    if (viewMode === 'parent' && selectedParentAthleteId) {
+      const chosen = linkedAthletes.find((a) => a.id === selectedParentAthleteId);
+      if (chosen) return chosen;
+    }
+    return linkedAthletes[0];
+  }, [linkedAthletes, viewMode, selectedParentAthleteId]);
   
   // --- PARENT STATE ---
   const [parentMessages, setParentMessages] = useState([]);
@@ -200,6 +230,9 @@ export const FamilyDashboard = ({ viewMode }) => {
   const [submittingParentBackupCode, setSubmittingParentBackupCode] = useState(false);
   const [parentBackupCodeError, setParentBackupCodeError] = useState('');
   const [parentBackupCodeSuccess, setParentBackupCodeSuccess] = useState('');
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
+  const [loadingUpcomingEvents, setLoadingUpcomingEvents] = useState(false);
+  const [outreachTemplatesOpen, setOutreachTemplatesOpen] = useState(false);
 
   // --- CONNECT A PARENT MODAL STATE (ATHLETE PORTAL) ---
   const [isConnectParentOpen, setIsConnectParentOpen] = useState(false);
@@ -244,7 +277,7 @@ export const FamilyDashboard = ({ viewMode }) => {
     [COLLEGES_DB]
   );
 
-  // Normalize athlete primary tab (4 plain-English tabs: home, profile, colleges, inbox)
+  // Normalize primary tab (4 plain-English tabs: home, profile, colleges, inbox)
   const resolveInitialTab = () => {
     const raw = String(searchParams.get('tab') || '').toLowerCase();
     if (raw === 'profile' || raw === 'graphics') return 'profile';
@@ -253,6 +286,8 @@ export const FamilyDashboard = ({ viewMode }) => {
     return 'home';
   };
   const [athleteTab, setAthleteTab] = useState(resolveInitialTab);
+  const [parentTab, setParentTab] = useState(resolveInitialTab);
+  const [parentProfileEditSignal, setParentProfileEditSignal] = useState(0);
   const [showWhoViewedMe, setShowWhoViewedMe] = useState(
     () => String(searchParams.get('tab') || '').toLowerCase() === 'analytics'
   );
@@ -485,6 +520,45 @@ export const FamilyDashboard = ({ viewMode }) => {
 
     return () => unsubs.forEach((u) => u());
   }, [viewMode, activeUid, authUser?.emailVerified, authUser?.email, user?.email, db, appId]);
+
+  // DATA FETCHING: UPCOMING VERIFIED EVENTS (PARENT PORTAL HOME)
+  useEffect(() => {
+    if (viewMode !== 'parent' || !isFirebaseActive || !db || !appId) {
+      setUpcomingEvents([]);
+      setLoadingUpcomingEvents(false);
+      return;
+    }
+    setLoadingUpcomingEvents(true);
+    const campsQ = query(
+      collection(db, 'artifacts', appId, 'public', 'data', 'camps'),
+      orderBy('date', 'asc')
+    );
+    const unsub = onSnapshot(
+      campsQ,
+      (snap) => {
+        const now = new Date();
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+          now.getDate()
+        ).padStart(2, '0')}`;
+        const list = [];
+        snap.forEach((docSnap) => {
+          const ev = normalizeEventRecord({ id: docSnap.id, ...docSnap.data() });
+          if (String(ev.status || 'active').toLowerCase() === 'archived') return;
+          const cutoff = String(ev.endDate || ev.date || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}/.test(cutoff) || cutoff.slice(0, 10) < todayStr) return;
+          list.push(ev);
+        });
+        list.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        setUpcomingEvents(list.slice(0, 4));
+        setLoadingUpcomingEvents(false);
+      },
+      () => {
+        setUpcomingEvents([]);
+        setLoadingUpcomingEvents(false);
+      }
+    );
+    return () => unsub();
+  }, [viewMode, isFirebaseActive, db, appId]);
 
   // DATA FETCHING: ATHLETE THREADS & UNREAD APPROVED COACH MESSAGES
   useEffect(() => {
@@ -1013,11 +1087,444 @@ export const FamilyDashboard = ({ viewMode }) => {
     }
   };
 
-  const pendingInbound = parentMessages.filter(m => m.status === 'pending' && m.senderRole === 'scout');
-  const pendingOutbound = parentMessages.filter(m => m.status === 'draft' && m.senderRole === 'athlete');
+  const scopedParentMessages = useMemo(() => {
+    if (viewMode !== 'parent' || linkedAthletes.length <= 1 || !myLinkedAthlete?.id) {
+      return parentMessages;
+    }
+    return parentMessages.filter(
+      (m) => !m.athleteId || m.athleteId === myLinkedAthlete.id
+    );
+  }, [viewMode, linkedAthletes.length, myLinkedAthlete?.id, parentMessages]);
+
+  const pendingInbound = scopedParentMessages.filter(m => m.status === 'pending' && m.senderRole === 'scout');
+  const pendingOutbound = scopedParentMessages.filter(m => m.status === 'draft' && m.senderRole === 'athlete');
+  const pendingModerationCount = pendingInbound.length + pendingOutbound.length;
+  const recentModeratedMessages = scopedParentMessages.filter(
+    (m) => m.status === 'approved' || m.status === 'rejected'
+  );
+  const parentOutreachTemplates = useMemo(
+    () => buildParentOutreachTemplates(ratingCardPublicPlayer || myLinkedAthlete || {}),
+    [ratingCardPublicPlayer, myLinkedAthlete]
+  );
+
+  const formatEventDateMMDDYYYY = (dateStr) => {
+    const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return 'Date TBA';
+    return `${m[2]}/${m[3]}/${m[1]}`;
+  };
   const hasLinkedParent = Boolean(
     activeAthlete?.guardianUid ||
       (Array.isArray(activeAthlete?.guardianUids) && activeAthlete.guardianUids.length > 0)
+  );
+
+  // --- PARENT PORTAL DERIVED VISIBILITY STATUS & 4-STEP READINESS CHECKLIST ---
+  const parentPublicPlayer = ratingCardPublicPlayer || myLinkedAthlete;
+  const parentEffectiveScore = getResolvedRushLineScore(parentPublicPlayer) ?? 0;
+  const parentIsPublicScoreOn = parentPublicPlayer
+    ? resolvePublicScoreVisibility(parentPublicPlayer, parentEffectiveScore)
+    : false;
+  const parentHiddenScoreLabel = parentPublicPlayer
+    ? getHiddenPublicScoreLabel(parentPublicPlayer)
+    : 'Athlete Submitted';
+  const parentVisibilityStatusLine = parentIsPublicScoreOn
+    ? 'Public visitors see: Numeric RushLine Score | Approved .edu coaches see: Full Metrics'
+    : `Public visitors see: ${parentHiddenScoreLabel} (no numeric score) | Approved .edu coaches see: Full Metrics`;
+
+  const parentFilmStatus = useMemo(() => {
+    const p = parentPublicPlayer;
+    if (!p) return { hasFilm: false, platformName: null, url: '' };
+    const rawFilmUrl = String(
+      p.hudlLink || p.highlightUrl || p.videoUrl || p.filmLink || ''
+    ).trim();
+    if (!rawFilmUrl) return { hasFilm: false, platformName: null, url: '' };
+    const embed = getHighlightEmbed(rawFilmUrl);
+    const safeUrl = embed?.externalUrl || safeHttpUrl(rawFilmUrl);
+    return {
+      hasFilm: Boolean(embed || safeUrl),
+      platformName: embed?.platformName || (safeUrl ? 'External Link' : null),
+      url: safeUrl || '',
+    };
+  }, [parentPublicPlayer]);
+
+  const parentReadinessChecklist = useMemo(() => {
+    const p = parentPublicPlayer;
+    if (!p) return null;
+    const hasGpa = Boolean(
+      p.gpa && String(p.gpa).trim() !== '' && String(p.gpa).trim().toUpperCase() !== 'N/A'
+    );
+    const hasGradYear = Boolean(p.gradYear && /^\d{4}$/.test(String(p.gradYear).trim()));
+    const hasExplicitVisibility = typeof p.showPublicScore === 'boolean';
+    const savedCollegesCount = targetSchools?.length || 0;
+    const hasThreeColleges = savedCollegesCount >= 3;
+
+    const steps = [
+      {
+        id: 'gpa_grad',
+        title: 'Add GPA & Grad Year',
+        helper:
+          hasGpa && hasGradYear
+            ? `GPA ${p.gpa} · Class of ${p.gradYear} saved on her profile.`
+            : 'Add cumulative GPA and graduation year so college coaches can filter accurately.',
+        done: hasGpa && hasGradYear,
+        actionLabel: 'Edit Profile',
+        onAction: () => navigate(`/player/${p.id}`),
+      },
+      {
+        id: 'highlight_film',
+        title: 'Link Highlight Film',
+        helper: parentFilmStatus.hasFilm
+          ? `${parentFilmStatus.platformName || 'Highlight'} film link active on her profile.`
+          : 'Paste a YouTube, Hudl, Google Drive, Instagram, or FieldLevel film link.',
+        done: parentFilmStatus.hasFilm,
+        actionLabel: 'Add Film',
+        onAction: () => {
+          setParentTab('profile');
+          setParentProfileEditSignal((n) => n + 1);
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+      },
+      {
+        id: 'public_score_setting',
+        title: 'Review Public Score Setting',
+        helper: hasExplicitVisibility
+          ? parentIsPublicScoreOn
+            ? 'Public visitors see her numeric RushLine Score.'
+            : 'Numeric score stays private from public visitors; approved .edu coaches see full metrics.'
+          : 'Choose whether public visitors see her numeric score or baseline status.',
+        done: hasExplicitVisibility,
+        actionLabel: 'Review Setting',
+        onAction: () => {
+          setParentTab('profile');
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+      },
+      {
+        id: 'target_colleges',
+        title: 'Browse 3 Target Colleges',
+        helper: `${Math.min(savedCollegesCount, 3)} of 3 target schools saved from ${collegeCountLabel} college programs.`,
+        done: hasThreeColleges,
+        actionLabel: 'Browse Colleges',
+        onAction: () => {
+          setParentTab('colleges');
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+      },
+    ];
+
+    const doneCount = steps.filter((s) => s.done).length;
+    return {
+      steps,
+      doneCount,
+      total: steps.length,
+      pct: Math.round((doneCount / steps.length) * 100),
+    };
+  }, [
+    parentPublicPlayer,
+    parentFilmStatus,
+    parentIsPublicScoreOn,
+    targetSchools,
+    collegeCountLabel,
+    navigate,
+  ]);
+
+  const renderCollegesContent = () => (
+    <div className="w-full max-w-full min-w-0 space-y-6 sm:space-y-8 animate-in fade-in">
+      {/* Quick Filter Pill Bar: My State / Nearby Region / All Schools (Dynamic Count) */}
+      <div className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#007A99] block">
+            Quick Location Filter
+          </span>
+          <p className="text-xs text-[#475569] mt-0.5">
+            Start close to home or browse all{' '}
+            <span className="font-metric font-bold text-[#0A192F] tabular-nums">
+              {collegeCountLabel}
+            </span>{' '}
+            college flag football programs.
+          </p>
+        </div>
+
+        <div
+          data-testid={
+            viewMode === 'parent'
+              ? 'parent-colleges-quick-filter-bar'
+              : 'athlete-colleges-quick-filter-bar'
+          }
+          className="flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            disabled={!athleteStateCode}
+            onClick={() => {
+              setCollegeQuickFilter('my_state');
+              setCollegeQuickFilterTouched(true);
+              setMatchRegionPref('InState');
+              setShowTargetsOnly(false);
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+              collegeQuickFilter === 'my_state' && !showTargetsOnly
+                ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99] disabled:opacity-50'
+            }`}
+          >
+            My State{athleteStateCode ? ` (${athleteStateCode})` : ''}
+          </button>
+
+          <button
+            type="button"
+            disabled={!athleteStateCode}
+            onClick={() => {
+              setCollegeQuickFilter('nearby_region');
+              setCollegeQuickFilterTouched(true);
+              setMatchRegionPref('HomeRegion');
+              setShowTargetsOnly(false);
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+              collegeQuickFilter === 'nearby_region' && !showTargetsOnly
+                ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99] disabled:opacity-50'
+            }`}
+          >
+            Nearby Region
+            {athleteStateCode && athleteRegionName !== 'Other' ? ` (${athleteRegionName})` : ''}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCollegeQuickFilter('all');
+              setCollegeQuickFilterTouched(true);
+              setMatchRegionPref('Any');
+              setShowTargetsOnly(false);
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors font-metric tabular-nums cursor-pointer ${
+              collegeQuickFilter === 'all' && !showTargetsOnly
+                ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
+                : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99]'
+            }`}
+          >
+            All Schools ({collegeCountLabel})
+          </button>
+        </div>
+      </div>
+
+      {/* RECOMMENDED MATCHES */}
+      {activeAthlete && (
+        <div className="w-full max-w-full bg-[#0A192F] text-white rounded-2xl p-5 sm:p-6 md:p-8 shadow-xl border border-[#132F4C] relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-full h-1 bg-[#00E5FF]"></div>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 mb-5 border-b border-[#132F4C]">
+            <div className="min-w-0 flex-1">
+              <div className="inline-flex flex-wrap items-center gap-1.5 max-w-full px-3 py-1 rounded-full bg-[#132F4C] border border-[#00E5FF]/40 text-[#00E5FF] text-[10px] font-black uppercase tracking-wider mb-3">
+                <Sparkles size={12} className="shrink-0" /> Recommended Fit • {collegeMatches.tierLabel}
+              </div>
+              <h3 className="text-xl sm:text-2xl font-extrabold uppercase tracking-tight leading-tight break-words font-display">
+                Recommended College Matches For {activeAthlete.name}
+              </h3>
+              <p className="text-xs text-[#B8C4D0] font-medium mt-1 break-words tabular-nums">
+                Based on{' '}
+                <strong className="text-white">
+                  RushLine Score ({formatResolvedRushLineScore(activeAthlete, 'Ready')})
+                </strong>
+                , <strong className="text-white">GPA ({activeAthlete.gpa || '3.2'})</strong>, and{' '}
+                <strong className="text-white">Home State ({athleteStateCode || 'USA'})</strong>.
+              </p>
+            </div>
+
+            <div className="flex w-full sm:w-auto max-w-full overflow-x-auto bg-[#132F4C] p-1.5 rounded-2xl border border-[#B8C4D0]/20 shrink-0 gap-1">
+              {[
+                { id: 'InState', label: `My State (${athleteStateCode || 'NJ'})` },
+                { id: 'HomeRegion', label: `${athleteRegionName} Region` },
+                { id: 'Any', label: 'All Schools' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setMatchRegionPref(opt.id)}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                    matchRegionPref === opt.id
+                      ? 'bg-[#0A192F] text-white border border-[#00E5FF]/60 shadow-sm'
+                      : 'text-[#B8C4D0] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {collegeMatches.topMatches.length === 0 ? (
+            <div className="text-center py-8 text-slate-300 text-xs font-semibold space-y-3">
+              <p>No matched programs found in this filter yet.</p>
+              <button
+                type="button"
+                onClick={() => setMatchRegionPref('Any')}
+                className="px-4 py-2 rounded-xl bg-[#00E5FF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+              >
+                Show All Schools
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {collegeMatches.topMatches.map((college) => (
+                <CollegeTradingCard
+                  key={`match-${college.id}`}
+                  school={college}
+                  starred={isTargetSchool(college.name)}
+                  savingTarget={savingTarget === college.name}
+                  canStar={Boolean(activeAthlete)}
+                  onToggleStar={toggleTargetSchool}
+                  onReport={reportOutdatedSchool}
+                  onEmailClick={generateOutboundEmail}
+                  matchPct={college.matchPct}
+                  matchReason={college.matchReason}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* FULL DIRECTORY + SAVED TARGET SCHOOLS */}
+      <div className="w-full max-w-full overflow-hidden bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 md:p-8">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-slate-100 pb-5">
+          <div className="min-w-0 flex-1">
+            <h3
+              className="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-[#0A192F]"
+              style={displayFont}
+            >
+              Colleges &amp; Saved Target Schools
+            </h3>
+            <p className="text-xs font-semibold text-[#475569] mt-1">
+              Showing{' '}
+              <span className="font-metric font-bold text-[#0A192F] tabular-nums">
+                {filteredColleges.length}
+              </span>{' '}
+              of{' '}
+              <span className="font-metric font-bold text-[#0A192F] tabular-nums">
+                {collegeCountLabel}
+              </span>{' '}
+              women&apos;s flag football programs.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
+            {activeAthlete && (
+              <button
+                type="button"
+                onClick={() => setShowTargetsOnly(!showTargetsOnly)}
+                className={`min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-colors shrink-0 cursor-pointer ${
+                  showTargetsOnly
+                    ? 'bg-[#00E5FF] text-[#0A192F] border-[#00E5FF] shadow-sm'
+                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <Star
+                  size={13}
+                  className={showTargetsOnly ? 'fill-[#0A192F]' : 'fill-amber-400'}
+                />
+                Saved Targets (
+                <span className="font-metric tabular-nums">{targetSchools.length}</span>)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowQuestionnaireOnly(!showQuestionnaireOnly)}
+              className={`min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                showQuestionnaireOnly
+                  ? 'bg-[#0A192F] text-white border-[#00E5FF] shadow-sm'
+                  : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#007A99] hover:text-[#007A99]'
+              }`}
+            >
+              <ClipboardList
+                size={13}
+                className={showQuestionnaireOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'}
+              />
+              Questionnaires (
+              <span className="font-metric tabular-nums">{questionnaireCount}</span>)
+            </button>
+            <select
+              aria-label="Filter colleges by division"
+              className="min-h-[44px] w-full sm:w-auto bg-white border border-[#B8C4D0] rounded-full px-4 py-2.5 text-sm font-bold text-[#0A192F] focus:ring-2 focus:ring-[#00E5FF] focus:border-[#00E5FF] transition-all focus:outline-none cursor-pointer"
+              value={collegeDivision}
+              onChange={(e) => setCollegeDivision(e.target.value)}
+            >
+              <option value="All">All Divisions</option>
+              <option value="NCAA DI">NCAA Division I</option>
+              <option value="NCAA DII">NCAA Division II</option>
+              <option value="NCAA DIII">NCAA Division III</option>
+              <option value="NAIA">NAIA</option>
+              <option value="NJCAA">NJCAA (JuCo)</option>
+              <option value="3C2A">3C2A (Cali JuCo)</option>
+              <option value="USCAA">USCAA</option>
+            </select>
+
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400"
+                size={16}
+              />
+              <input
+                type="text"
+                placeholder="Search by name or state..."
+                className="w-full bg-white border border-[#B8C4D0] rounded-full pl-11 pr-4 py-2.5 text-sm font-medium text-[#0A192F] focus:ring-2 focus:ring-[#00E5FF] focus:border-[#00E5FF] transition-all focus:outline-none"
+                value={collegeSearch}
+                onChange={(e) => setCollegeSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {filteredColleges.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-[#0A192F]">
+              No programs match your current filter.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollegeQuickFilter('nearby_region');
+                  setCollegeQuickFilterTouched(true);
+                  setShowTargetsOnly(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#0A192F] cursor-pointer"
+              >
+                Try Nearby Region
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCollegeQuickFilter('all');
+                  setCollegeQuickFilterTouched(true);
+                  setCollegeDivision('All');
+                  setCollegeSearch('');
+                  setShowTargetsOnly(false);
+                  setShowQuestionnaireOnly(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-[#00E5FF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+              >
+                Show All Schools ({collegeCountLabel})
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {filteredColleges.map((college) => (
+              <CollegeTradingCard
+                key={college.id}
+                school={college}
+                starred={isTargetSchool(college.name)}
+                savingTarget={savingTarget === college.name}
+                canStar={Boolean(activeAthlete)}
+                onToggleStar={toggleTargetSchool}
+                onReport={reportOutdatedSchool}
+                onEmailClick={generateOutboundEmail}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 
   return (
@@ -1040,9 +1547,8 @@ export const FamilyDashboard = ({ viewMode }) => {
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full md:w-auto min-w-0">
-          {headerAthlete?.id && (
+          {headerAthlete?.id && viewMode !== 'parent' && (
             <div
-              data-tour={viewMode === 'parent' ? 'family-profile' : undefined}
               className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto"
             >
               <button
@@ -1080,8 +1586,17 @@ export const FamilyDashboard = ({ viewMode }) => {
           )}
           <div
             data-tour={viewMode === 'parent' ? 'family-settings' : 'athlete-settings'}
-            className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto"
+            className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto"
           >
+            {viewMode === 'parent' && !headerAthlete?.id && (
+              <Link
+                to="/account"
+                data-testid="parent-account-settings-link"
+                className="min-h-[44px] w-full sm:w-auto justify-center text-xs font-bold border px-4 py-2.5 rounded-full uppercase tracking-wider transition-colors flex items-center gap-1.5 text-white border-[#B8C4D0]/30 bg-[#132F4C] hover:border-[#00E5FF]/60"
+              >
+                <Settings size={13} className="text-[#00E5FF]" /> Account Settings
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setManualTutorialOpen(true)}
@@ -1185,203 +1700,1075 @@ export const FamilyDashboard = ({ viewMode }) => {
         </div>
       )}
 
-      {/* PARENT VIEW */}
+      {/* PARENT VIEW — 4-TAB MIRROR (HOME, PLAYER PROFILE, COLLEGES, INBOX) */}
       {viewMode === 'parent' && (
-        <div className="w-full max-w-4xl mx-auto min-w-0 space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-left-4">
-          
+        <div className="w-full max-w-full min-w-0 space-y-6 animate-in fade-in slide-in-from-left-4">
+          {/* LINKED ATHLETE HERO CARD (NAME, POS, GRAD YEAR + PRIMARY/SECONDARY CTAS + ACCOUNT SETTINGS) */}
           {myLinkedAthlete && (
-            <div
+            <section
+              data-testid="parent-athlete-hero-card"
               data-tour="family-colleges"
-              className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+              className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-5"
             >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                  <Eye size={22} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 block break-words">Recruiting Radar • {myLinkedAthlete.name}</span>
-                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 uppercase leading-snug break-words" style={displayFont}>
-                    {analyticsSummary.totalScoutViews} Verified College Coach Views ({analyticsSummary.uniqueSchoolsCount} Schools)
-                  </h3>
-                </div>
-              </div>
-              <div className="text-left sm:text-right shrink-0">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Recruiting Roadmap</span>
-                <span className="text-xl sm:text-2xl font-black text-emerald-600" style={displayFont}>{checklistProgress.pct}% Complete</span>
-              </div>
-            </div>
-          )}
-
-          {myLinkedAthlete && (
-            <GrowthScoreSummaryCard player={ratingCardPublicPlayer || myLinkedAthlete} />
-          )}
-
-          {myLinkedAthlete && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              <div className="lg:col-span-5 min-w-0 flex">
-                <RatingCardThumbnail
-                  player={ratingCardPublicPlayer || myLinkedAthlete}
-                  percentileResult={percentileBenchmark}
-                  allowDisplaySpeed={true}
-                  onOpenModal={() => setIsRatingCardOpen(true)}
-                  className="flex-1"
-                />
-              </div>
-              <div className="lg:col-span-7 min-w-0 flex">
-                <TierProgressSection
-                  player={ratingCardPublicPlayer || myLinkedAthlete}
-                  roster={players}
-                  isOwnProfile={false}
-                  className="flex-1"
-                />
-              </div>
-            </div>
-          )}
-
-          {myLinkedAthlete && (
-            <PublicScoreVisibilityToggle
-              player={ratingCardPublicPlayer || myLinkedAthlete}
-              db={db}
-              appId={appId}
-            />
-          )}
-
-          {/* QUEUE 1: INBOUND FROM SCOUTS */}
-          <div
-            data-tour="family-messages"
-            className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
-          >
-            <div className="bg-slate-50/70 border-b border-slate-200 p-4 sm:p-5 flex items-center gap-3">
-              <Clock className="text-amber-500 shrink-0" size={20} />
-              <h3 className="font-extrabold text-slate-900 uppercase tracking-wider sm:tracking-widest text-xs sm:text-sm min-w-0 flex-1 break-words">Action Required: Inbound Scout Messages</h3>
-              <span className="ml-auto bg-amber-100 text-amber-800 font-bold px-3 py-1 rounded-full text-xs shrink-0">{pendingInbound.length}</span>
-            </div>
-            <div className="p-4 sm:p-6">
-              {pendingInbound.length === 0 ? <p className="text-sm text-slate-500 italic">No pending inbound messages from recruiters.</p> : 
-                pendingInbound.map(msg => (
-                  <div key={msg.id} className="w-full max-w-full overflow-hidden mb-4 last:mb-0 border border-slate-200 rounded-2xl p-4 sm:p-5 bg-slate-50">
-                    <div className="flex justify-between items-start gap-2 mb-3 sm:mb-4">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-[#0A192F] text-sm uppercase break-words">{msg.senderName} <span className="text-slate-400 lowercase font-medium">from</span> <span className="text-[#007A99]">{msg.senderSchool}</span></p>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase mt-1 tracking-widest break-words">Message to: {msg.athleteName}</p>
-                      </div>
-                      <span className="text-[10px] text-slate-400 font-semibold shrink-0">{new Date(msg.timestamp).toLocaleDateString()}</span>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <div className="flex items-center gap-4 min-w-0 flex-1">
+                  <AthleteAvatar
+                    src={myLinkedAthlete.avatar || myLinkedAthlete.photo || myLinkedAthlete.photoUrl}
+                    alt={myLinkedAthlete.name || 'Linked athlete'}
+                    sizeClass="w-14 h-14 sm:w-16 sm:h-16"
+                    shapeClass="rounded-2xl"
+                    className="shrink-0 border border-slate-200"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A99] block">
+                      Recruiting Radar &bull; Linked Athlete
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h3
+                        data-testid="parent-hero-athlete-name"
+                        className="text-xl sm:text-2xl font-extrabold text-[#0A192F] tracking-tight leading-snug break-words"
+                        style={displayFont}
+                      >
+                        {myLinkedAthlete.name}
+                      </h3>
+                      {linkedAthletes.length > 1 && (
+                        <select
+                          aria-label="Switch linked athlete"
+                          data-testid="parent-athlete-switcher"
+                          value={myLinkedAthlete.id}
+                          onChange={(e) => setSelectedParentAthleteId(e.target.value)}
+                          className="min-h-[38px] max-w-full bg-[#F8FAFC] border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 cursor-pointer tabular-nums"
+                        >
+                          {linkedAthletes.map((ath) => (
+                            <option key={ath.id} value={ath.id}>
+                              {ath.name}
+                              {ath.gradYear ? ` ('${String(ath.gradYear).slice(-2)})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 mb-4 sm:mb-5 text-sm text-slate-700 leading-relaxed italic whitespace-pre-wrap break-words">"{msg.content}"</div>
-                    <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
-                      <button onClick={() => handleModerate(msg.id, 'approve')} disabled={loadingAction === msg.id} className="min-h-[44px] w-full sm:flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors">
-                        {loadingAction === msg.id ? <Loader2 size={14} className="animate-spin"/> : <><CheckCircle2 size={16}/> Approve & Forward to Athlete</>}
-                      </button>
-                      <button onClick={() => handleModerate(msg.id, 'reject')} disabled={loadingAction === msg.id} className="min-h-[44px] w-full sm:flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors">
-                        {loadingAction === msg.id ? <Loader2 size={14} className="animate-spin"/> : <><XCircle size={16}/> Reject & Block</>}
-                      </button>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-semibold text-[#475569] tabular-nums">
+                      <span className="text-[#0A192F] font-bold">
+                        {myLinkedAthlete.primaryPos || 'ATH'}
+                        {myLinkedAthlete.secondaryPos ? ` / ${myLinkedAthlete.secondaryPos}` : ''}
+                      </span>
+                      {myLinkedAthlete.gradYear && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">|</span>
+                          <span>Class of {myLinkedAthlete.gradYear}</span>
+                        </>
+                      )}
+                      {myLinkedAthlete.gpa && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">|</span>
+                          <span>GPA {myLinkedAthlete.gpa}</span>
+                        </>
+                      )}
+                      {myLinkedAthlete.state && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">|</span>
+                          <span>
+                            {myLinkedAthlete.city ? `${myLinkedAthlete.city}, ` : ''}
+                            {myLinkedAthlete.state}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
-                ))
-              }
-            </div>
-          </div>
+                </div>
 
-          {/* QUEUE 2: OUTBOUND FROM ATHLETE */}
-          <div
-            data-tour="family-drafts"
-            className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
+                  <Link
+                    to={`/player/${myLinkedAthlete.id}`}
+                    data-testid="parent-edit-profile-link"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs sm:text-sm font-extrabold uppercase tracking-wider shadow-xs inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F]"
+                  >
+                    <Edit3 size={15} className="shrink-0" aria-hidden="true" />
+                    <span>Edit Daughter&apos;s Profile</span>
+                  </Link>
+                  <Link
+                    to={`/profile/${myLinkedAthlete.id}`}
+                    data-testid="parent-view-public-profile-link"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                  >
+                    <Eye size={15} className="text-[#00E5FF] shrink-0" aria-hidden="true" />
+                    <span>View Public Profile</span>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs font-semibold text-[#475569]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                  <span>
+                    <strong className="text-[#0A192F]">{analyticsSummary.totalScoutViews}</strong>{' '}
+                    Verified College Coach Views ({analyticsSummary.uniqueSchoolsCount}{' '}
+                    {analyticsSummary.uniqueSchoolsCount === 1 ? 'School' : 'Schools'})
+                  </span>
+                  <span className="text-slate-300 hidden sm:inline" aria-hidden="true">&bull;</span>
+                  <span>
+                    Recruiting Roadmap:{' '}
+                    <strong className="text-emerald-700">{checklistProgress.pct}% Complete</strong>
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="parent-copy-profile-link-btn"
+                    onClick={() =>
+                      handleCopyText(
+                        getPublicProfileUrl(myLinkedAthlete.id),
+                        'parent_profile_link'
+                      )
+                    }
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      copiedField === 'parent_profile_link'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-[#F8FAFC] hover:bg-slate-100 border-slate-200 text-[#0A192F]'
+                    }`}
+                  >
+                    {copiedField === 'parent_profile_link' ? (
+                      <>
+                        <Check size={13} className="text-emerald-600" aria-hidden="true" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} className="text-[#007A99]" aria-hidden="true" />
+                        <span>Copy Profile Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="parent-share-rating-card-btn"
+                    onClick={() => setIsRatingCardOpen(true)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-[#0A192F] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Share2 size={13} className="text-[#007A99]" aria-hidden="true" />
+                    <span>Share Rating Card</span>
+                  </button>
+
+                  <Link
+                    to="/account"
+                    data-testid="parent-account-settings-link"
+                    className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#007A99] hover:text-[#0A192F] transition-colors shrink-0"
+                  >
+                    <Settings size={14} aria-hidden="true" />
+                    <span>Account Settings</span>
+                  </Link>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* PARENT 4-TAB NAVIGATION — Mirrors Athlete Portal (Single DOM Instance, Zero Duplicate Tabs, Zero Floating-Widget Overlap on Mobile) */}
+          <nav
+            aria-label="Parent Dashboard Navigation"
+            data-testid="parent-primary-tabs"
+            className="bg-[#0A192F] border border-[#132F4C] p-1.5 sm:p-2 rounded-2xl shadow-md w-full max-w-full"
           >
-            <div className="bg-slate-50/70 border-b border-slate-200 p-4 sm:p-5 flex items-center gap-3">
-              <AlertCircle className="text-[#007A99] shrink-0" size={20} />
-              <h3 className="font-extrabold text-[#0A192F] uppercase tracking-wider sm:tracking-widest text-xs sm:text-sm min-w-0 flex-1 break-words">Action Required: Athlete Draft Replies</h3>
-              <span className="ml-auto bg-[#0A192F] text-[#00E5FF] font-bold px-3 py-1 rounded-full text-xs shrink-0">{pendingOutbound.length}</span>
+            <div className="grid grid-cols-4 gap-1 sm:gap-2 max-w-[1600px] mx-auto">
+              {[
+                { id: 'home', label: 'Home', icon: Home, badge: null },
+                { id: 'profile', label: 'Player Profile', icon: User, badge: null },
+                {
+                  id: 'colleges',
+                  label: 'Colleges',
+                  icon: Compass,
+                  badge: targetSchools.length > 0 ? targetSchools.length : null,
+                },
+                {
+                  id: 'inbox',
+                  label: 'Inbox',
+                  icon: Mail,
+                  badge: pendingModerationCount > 0 ? pendingModerationCount : null,
+                },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = parentTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`parent-tab-${tab.id}`}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      setParentTab(tab.id);
+                      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`relative min-h-[48px] md:min-h-[44px] px-1.5 py-1.5 md:px-4 md:py-3 rounded-xl text-[10px] sm:text-[11px] md:text-xs font-bold uppercase tracking-wider flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-w-0 transition-all font-display cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                      active
+                        ? 'bg-[#132F4C] text-white border-b-[3px] border-[#00E5FF] shadow-md'
+                        : 'text-[#B8C4D0] hover:text-white hover:bg-[#132F4C]/50 border-b-[3px] border-transparent'
+                    }`}
+                  >
+                    <Icon size={17} className={`shrink-0 ${active ? 'text-[#00E5FF]' : ''}`} aria-hidden="true" />
+                    <span className="truncate max-w-full leading-none">{tab.label}</span>
+                    {tab.badge !== null && (
+                      <span
+                        data-testid={`parent-tab-${tab.id}-badge`}
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black font-metric tabular-nums leading-none shrink-0 md:static absolute top-1 right-1.5 ${
+                          active
+                            ? 'bg-[#00E5FF] text-[#0A192F]'
+                            : 'bg-[#132F4C] text-[#00E5FF] border border-[#00E5FF]/40'
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            <div className="p-4 sm:p-6">
-              {pendingOutbound.length === 0 ? <p className="text-sm text-slate-500 italic">No drafted replies pending approval.</p> : 
-                pendingOutbound.map(msg => (
-                  <div key={msg.id} className="w-full max-w-full overflow-hidden mb-4 last:mb-0 border border-[#B8C4D0] rounded-2xl p-4 sm:p-5 bg-slate-50">
-                    <div className="flex justify-between items-start gap-2 mb-3 sm:mb-4">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-[#0A192F] text-sm uppercase break-words">{msg.senderName} <span className="text-slate-400 lowercase font-medium">replying to</span> <span className="text-[#007A99]">{msg.senderSchool}</span></p>
-                      </div>
-                      <span className="text-[10px] text-slate-400 font-semibold shrink-0">{new Date(msg.timestamp).toLocaleDateString()}</span>
+          </nav>
+
+          {/* PARENT TAB 1: HOME (GROWTH SCORE + 4-STEP READINESS CHECKLIST + QUICK JUMPS + BACKUP CODE) */}
+          {parentTab === 'home' && (
+            <div data-testid="parent-panel-home" className="w-full max-w-full min-w-0 space-y-6 animate-in fade-in">
+              {myLinkedAthlete && (
+                <GrowthScoreSummaryCard player={parentPublicPlayer} />
+              )}
+
+              {/* 4-STEP PROFILE READINESS CHECKLIST */}
+              {parentReadinessChecklist && (
+                <section
+                  data-testid="parent-readiness-checklist"
+                  aria-label="Profile Readiness Checklist"
+                  className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-5"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#007A99] block">
+                        Parent Quick-Start
+                      </span>
+                      <h3 className="text-lg sm:text-xl font-extrabold text-[#0A192F] tracking-tight mt-0.5">
+                        Profile Readiness Checklist
+                      </h3>
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 mb-4 sm:mb-5 text-sm text-slate-700 leading-relaxed italic whitespace-pre-wrap break-words">"{msg.content}"</div>
-                    <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
-                      <button onClick={() => handleModerate(msg.id, 'approve')} disabled={loadingAction === msg.id} className="min-h-[44px] w-full sm:flex-1 bg-[#0A192F] hover:bg-[#132F4C] text-white font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]">
-                        {loadingAction === msg.id ? <Loader2 size={14} className="animate-spin"/> : <><Send size={14} className="text-[#00E5FF]"/> Approve & Send to College</>}
-                      </button>
-                      <button onClick={() => handleModerate(msg.id, 'reject')} disabled={loadingAction === msg.id} className="min-h-[44px] w-full sm:flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors">
-                        {loadingAction === msg.id ? <Loader2 size={14} className="animate-spin"/> : <><XCircle size={16}/> Delete Draft</>}
-                      </button>
+                    <div className="text-left sm:text-right shrink-0 tabular-nums">
+                      <span
+                        data-testid="parent-readiness-progress"
+                        className="text-2xl font-extrabold text-[#0A192F] leading-none"
+                      >
+                        {parentReadinessChecklist.doneCount}/{parentReadinessChecklist.total}
+                      </span>
+                      <span className="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-0.5">
+                        Steps Complete ({parentReadinessChecklist.pct}%)
+                      </span>
                     </div>
                   </div>
-                ))
-              }
-            </div>
-          </div>
 
-          {/* PARENT BACKUP INVITE CODE ENTRY */}
-          <section
-            data-testid="parent-backup-code-card"
-            aria-label="Have a backup code instead?"
-            className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-3"
-          >
-            <div>
-              <h3 className="text-sm sm:text-base font-extrabold text-[#0A192F] tracking-tight">
-                Have a backup code instead?
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
-                If your athlete sent you a parent invite email, enter the backup code below (for example: <span className="font-mono font-bold tabular-nums text-[#0A192F]">PR-ABCD-2345</span>) to connect your account.
-              </p>
-            </div>
-            <form
-              onSubmit={handleParentBackupCodeSubmit}
-              className="flex flex-col sm:flex-row gap-2.5"
-            >
-              <input
-                type="text"
-                data-testid="parent-backup-code-input"
-                aria-label="Athlete parent invite backup code"
-                placeholder="PR-XXXX-XXXX"
-                value={parentBackupCode}
-                onChange={(e) => {
-                  setParentBackupCode(e.target.value.toUpperCase());
-                  if (parentBackupCodeError) setParentBackupCodeError('');
-                }}
-                disabled={submittingParentBackupCode}
-                className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold uppercase tracking-wider tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
-              />
-              <button
-                type="submit"
-                data-testid="parent-backup-code-submit"
-                disabled={submittingParentBackupCode}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] disabled:opacity-50 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors"
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200/80">
+                    <div
+                      style={{ width: `${parentReadinessChecklist.pct}%` }}
+                      className="h-full rounded-full bg-[#00E5FF] transition-all duration-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {parentReadinessChecklist.steps.map((step, idx) => (
+                      <div
+                        key={step.id}
+                        data-testid={`parent-readiness-step-${step.id}`}
+                        className={`rounded-xl border p-4 flex items-start justify-between gap-3 transition-colors ${
+                          step.done
+                            ? 'bg-emerald-50/60 border-emerald-200'
+                            : 'bg-[#F8FAFC] border-slate-200/80'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-xs font-extrabold tabular-nums ${
+                              step.done
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#0A192F] text-[#00E5FF]'
+                            }`}
+                          >
+                            {step.done ? <Check size={13} aria-hidden="true" /> : idx + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`text-sm font-bold leading-snug ${
+                                step.done ? 'text-emerald-900' : 'text-[#0A192F]'
+                              }`}
+                            >
+                              {step.title}
+                            </p>
+                            <p className="text-xs text-[#475569] mt-1 leading-relaxed tabular-nums">
+                              {step.helper}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={step.onAction}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors ${
+                            step.done
+                              ? 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                              : 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F]'
+                          }`}
+                        >
+                          {step.actionLabel}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* QUICK JUMPS: EDIT PROFILE / COLLEGES / INBOX */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <button
+                  type="button"
+                  data-testid="parent-quick-profile"
+                  onClick={() => setParentTab('profile')}
+                  className="text-left bg-white hover:border-[#00E5FF] rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs transition-all flex items-start justify-between gap-4 group cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#007A99]">
+                      <User size={14} aria-hidden="true" /> Player Profile
+                    </span>
+                    <h4 className="text-base sm:text-lg font-extrabold text-[#0A192F] leading-tight">
+                      Edit Profile &amp; Visibility
+                    </h4>
+                    <p className="text-xs text-[#475569] leading-relaxed">
+                      Update GPA, highlight film links, and public score visibility settings.
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-[#0A192F] text-[#00E5FF] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <ChevronRight size={18} />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="parent-quick-colleges"
+                  onClick={() => setParentTab('colleges')}
+                  className="text-left bg-white hover:border-[#00E5FF] rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs transition-all flex items-start justify-between gap-4 group cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#007A99]">
+                      <Compass size={14} aria-hidden="true" /> College Directory
+                    </span>
+                    <h4 className="text-base sm:text-lg font-extrabold text-[#0A192F] leading-tight tabular-nums">
+                      Browse {collegeCountLabel} Programs
+                    </h4>
+                    <p className="text-xs text-[#475569] leading-relaxed">
+                      Filter women&apos;s flag programs by state, division, and saved target list.
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-[#0A192F] text-[#00E5FF] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <ChevronRight size={18} />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="parent-quick-inbox"
+                  onClick={() => setParentTab('inbox')}
+                  className="text-left bg-white hover:border-[#00E5FF] rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs transition-all flex items-start justify-between gap-4 group cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#007A99]">
+                      <Shield size={14} aria-hidden="true" /> Compliance Inbox
+                    </span>
+                    <h4 className="text-base sm:text-lg font-extrabold text-[#0A192F] leading-tight tabular-nums">
+                      {pendingModerationCount > 0
+                        ? `${pendingModerationCount} Pending ${pendingModerationCount === 1 ? 'Review' : 'Reviews'}`
+                        : 'All Caught Up'}
+                    </h4>
+                    <p className="text-xs text-[#475569] leading-relaxed">
+                      {pendingModerationCount > 0
+                        ? 'Approve or reject inbound college coach messages and athlete draft replies.'
+                        : 'No unreviewed coach messages or athlete drafts right now.'}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-[#0A192F] text-[#00E5FF] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <ChevronRight size={18} />
+                  </div>
+                </button>
+              </div>
+
+              {/* UPCOMING VERIFIED EVENTS (LIVE FIRESTORE FEED — ZERO HARDCODED EXPIRED DATES) */}
+              <section
+                data-testid="parent-upcoming-events-card"
+                aria-label="Upcoming Verified Events"
+                className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-4"
               >
-                {submittingParentBackupCode ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" /> Linking...
-                  </>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#007A99] block">
+                      Combines &amp; Prospect Days
+                    </span>
+                    <h3 className="text-lg sm:text-xl font-extrabold text-[#0A192F] tracking-tight mt-0.5">
+                      Upcoming Verified Events
+                    </h3>
+                  </div>
+                  <Link
+                    to="/events"
+                    data-testid="parent-upcoming-events-calendar-link"
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F] transition-colors shrink-0"
+                  >
+                    <span>View Full Calendar</span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </Link>
+                </div>
+
+                {loadingUpcomingEvents ? (
+                  <div className="py-6 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+                    <Loader2 size={16} className="animate-spin text-[#007A99]" />
+                    <span>Checking upcoming events...</span>
+                  </div>
+                ) : upcomingEvents.length === 0 ? (
+                  <div
+                    data-testid="parent-upcoming-events-empty"
+                    className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <p className="text-xs sm:text-sm font-medium text-[#475569] leading-relaxed">
+                      No upcoming combines listed yet — check the full events calendar for new dates.
+                    </p>
+                    <Link
+                      to="/events"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-[#00E5FF] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      Open Events Calendar
+                    </Link>
+                  </div>
                 ) : (
-                  'Accept Backup Code'
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
+                    {upcomingEvents.map((ev) => {
+                      const slug = getEventSlug(ev);
+                      const targetHref = slug ? `/events/${slug}` : '/events';
+                      const locationLabel = [ev.city, ev.state].filter(Boolean).join(', ') || 'Location TBA';
+                      return (
+                        <Link
+                          key={ev.id}
+                          to={targetHref}
+                          data-testid={`parent-upcoming-event-${ev.id}`}
+                          className="p-4 bg-white hover:bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors group"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-extrabold text-[#0A192F] group-hover:text-[#007A99] transition-colors break-words">
+                                {ev.title}
+                              </span>
+                              {isEventRushLineVerified(ev) && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#0A192F] text-[#00E5FF] text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                                  RushLine Verified
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[#475569] tabular-nums">
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar size={12} className="text-[#007A99]" aria-hidden="true" />
+                                {formatEventDateMMDDYYYY(ev.date)}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin size={12} className="text-slate-400" aria-hidden="true" />
+                                {locationLabel}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#007A99] inline-flex items-center gap-1 shrink-0">
+                            Details <ChevronRight size={14} aria-hidden="true" />
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
                 )}
-              </button>
-            </form>
-            {parentBackupCodeError && (
-              <p
-                role="alert"
-                data-testid="parent-backup-code-error"
-                className="text-xs font-semibold text-rose-700"
+              </section>
+
+              {/* QUICK JUMP TO PARENT-SAFE COACH OUTREACH TEMPLATES */}
+              <div className="w-full max-w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[#0A192F]">
+                    Need help emailing a college coach?
+                  </p>
+                  <p className="text-xs text-[#475569] mt-0.5">
+                    Copy pre-filled, parent-CC compliant outreach templates inside your Compliance Inbox.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="parent-home-open-templates-btn"
+                  onClick={() => {
+                    setOutreachTemplatesOpen(true);
+                    setParentTab('inbox');
+                    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#0A192F] hover:text-[#00E5FF] border border-slate-300 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors"
+                >
+                  Open Outreach Templates
+                </button>
+              </div>
+
+              {/* PARENT BACKUP INVITE CODE ENTRY */}
+              <section
+                data-testid="parent-backup-code-card"
+                aria-label="Have a backup code instead?"
+                className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-3"
               >
-                {parentBackupCodeError}
-              </p>
-            )}
-            {parentBackupCodeSuccess && (
-              <p
-                role="status"
-                data-testid="parent-backup-code-success"
-                className="text-xs font-semibold text-emerald-700"
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#0A192F] tracking-tight">
+                    Have a backup code instead?
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
+                    If your athlete sent you a parent invite email, enter the backup code below (for example:{' '}
+                    <span className="font-mono font-bold tabular-nums text-[#0A192F]">PR-ABCD-2345</span>
+                    ) to connect your account.
+                  </p>
+                </div>
+                <form
+                  onSubmit={handleParentBackupCodeSubmit}
+                  className="flex flex-col sm:flex-row gap-2.5"
+                >
+                  <input
+                    type="text"
+                    data-testid="parent-backup-code-input"
+                    aria-label="Athlete parent invite backup code"
+                    placeholder="PR-XXXX-XXXX"
+                    value={parentBackupCode}
+                    onChange={(e) => {
+                      setParentBackupCode(e.target.value.toUpperCase());
+                      if (parentBackupCodeError) setParentBackupCodeError('');
+                    }}
+                    disabled={submittingParentBackupCode}
+                    className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold uppercase tracking-wider tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="parent-backup-code-submit"
+                    disabled={submittingParentBackupCode}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] disabled:opacity-50 text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors"
+                  >
+                    {submittingParentBackupCode ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin" /> Linking...
+                      </>
+                    ) : (
+                      'Accept Backup Code'
+                    )}
+                  </button>
+                </form>
+                {parentBackupCodeError && (
+                  <p
+                    role="alert"
+                    data-testid="parent-backup-code-error"
+                    className="text-xs font-semibold text-rose-700"
+                  >
+                    {parentBackupCodeError}
+                  </p>
+                )}
+                {parentBackupCodeSuccess && (
+                  <p
+                    role="status"
+                    data-testid="parent-backup-code-success"
+                    className="text-xs font-semibold text-emerald-700"
+                  >
+                    {parentBackupCodeSuccess}
+                  </p>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* PARENT TAB 2: PLAYER PROFILE (EDIT CONTROLS + FILM/GPA SUMMARY + VISIBILITY TOGGLE & STATUS LINE + EMBEDDED PROFILE) */}
+          {parentTab === 'profile' && (
+            <div data-testid="parent-panel-profile" className="w-full max-w-full min-w-0 space-y-6 animate-in fade-in">
+              {!myLinkedAthlete ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 text-center space-y-3">
+                  <p className="text-base font-extrabold text-[#0A192F]">
+                    No athlete profile linked yet
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#475569] max-w-md mx-auto leading-relaxed">
+                    Use the auto-claim banner or enter your athlete&apos;s backup invite code on the Home tab to link her profile.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setParentTab('home')}
+                    className="min-h-[42px] px-5 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                  >
+                    Go to Home Tab
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* PROFILE SNAPSHOT: ACADEMICS + HIGHLIGHT FILM STATUS + QUICK EDIT */}
+                  <section
+                    data-testid="parent-profile-summary-card"
+                    className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-6 md:p-8 space-y-5"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#007A99] block">
+                          Profile Overview
+                        </span>
+                        <h3 className="text-lg sm:text-xl font-extrabold text-[#0A192F] tracking-tight mt-0.5">
+                          Academics, Film &amp; Recruiting Info
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="parent-inline-edit-profile-btn"
+                        onClick={() => setParentProfileEditSignal((n) => n + 1)}
+                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Edit3 size={14} aria-hidden="true" /> Edit Profile &amp; Film
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569] block">
+                          Academics
+                        </span>
+                        <p className="text-base font-extrabold text-[#0A192F] mt-1 tabular-nums">
+                          {myLinkedAthlete.gpa ? `GPA ${myLinkedAthlete.gpa}` : 'GPA Not Added'}
+                        </p>
+                        <p className="text-xs text-[#475569] mt-0.5 tabular-nums">
+                          {myLinkedAthlete.gradYear
+                            ? `Class of ${myLinkedAthlete.gradYear}`
+                            : 'Add graduation year'}
+                        </p>
+                      </div>
+
+                      <div
+                        data-testid="parent-film-status-card"
+                        className={`rounded-xl border p-4 flex flex-col justify-between gap-2.5 ${
+                          parentFilmStatus.hasFilm
+                            ? 'border-emerald-200 bg-emerald-50/50'
+                            : 'border-amber-200 bg-amber-50/50'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                              Highlight Film Status
+                            </span>
+                            <span
+                              data-testid="parent-film-status-badge"
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                                parentFilmStatus.hasFilm
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-amber-200 text-amber-950'
+                              }`}
+                            >
+                              {parentFilmStatus.hasFilm
+                                ? `${parentFilmStatus.platformName || 'Video'} Linked`
+                                : 'Unlinked'}
+                            </span>
+                          </div>
+                          <p className="text-sm font-extrabold text-[#0A192F] mt-1.5">
+                            {parentFilmStatus.hasFilm
+                              ? 'Highlight film is live for coaches'
+                              : 'No highlight film linked yet'}
+                          </p>
+                          <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                            {parentFilmStatus.hasFilm
+                              ? 'Coaches can watch her highlight tape right from her profile.'
+                              : 'Add a public YouTube, Hudl, Google Drive, Instagram Reel, or FieldLevel link.'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {parentFilmStatus.hasFilm && parentFilmStatus.url ? (
+                            <a
+                              href={parentFilmStatus.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-testid="parent-film-open-link"
+                              className="text-xs font-extrabold text-[#007A99] hover:text-[#0A192F] inline-flex items-center gap-1"
+                            >
+                              <span>Preview Film</span>
+                              <ExternalLink size={12} aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid="parent-film-add-btn"
+                              onClick={() => setParentProfileEditSignal((n) => n + 1)}
+                              className="text-xs font-extrabold text-[#007A99] hover:text-[#0A192F] cursor-pointer"
+                            >
+                              Add Film Link &rarr;
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569] block">
+                          Position &amp; Location
+                        </span>
+                        <p className="text-base font-extrabold text-[#0A192F] mt-1">
+                          {myLinkedAthlete.primaryPos || 'ATH'}
+                          {myLinkedAthlete.secondaryPos ? ` / ${myLinkedAthlete.secondaryPos}` : ''}
+                        </p>
+                        <p className="text-xs text-[#475569] mt-0.5">
+                          {myLinkedAthlete.city ? `${myLinkedAthlete.city}, ` : ''}
+                          {myLinkedAthlete.state || 'Add home state'}
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* PUBLIC SCORE VISIBILITY TOGGLE + PLAIN-ENGLISH VISIBILITY STATUS LINE */}
+                  <div className="space-y-3">
+                    <PublicScoreVisibilityToggle
+                      player={parentPublicPlayer}
+                      db={db}
+                      appId={appId}
+                    />
+                    <div
+                      data-testid="parent-visibility-status-line"
+                      className="w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-5 py-3.5 text-xs sm:text-sm font-semibold text-[#0A192F] leading-relaxed"
+                    >
+                      {parentVisibilityStatusLine}
+                    </div>
+                  </div>
+
+                  {/* RATING CARD & TIER PROGRESS */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    <div className="lg:col-span-5 min-w-0 flex">
+                      <RatingCardThumbnail
+                        player={parentPublicPlayer}
+                        percentileResult={percentileBenchmark}
+                        allowDisplaySpeed={true}
+                        onOpenModal={() => setIsRatingCardOpen(true)}
+                        className="flex-1"
+                      />
+                    </div>
+                    <div className="lg:col-span-7 min-w-0 flex">
+                      <TierProgressSection
+                        player={parentPublicPlayer}
+                        roster={players}
+                        isOwnProfile={false}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* EMBEDDED EDITABLE PROFILE VIEW */}
+                  <ProfilePage
+                    embeddedPlayerId={myLinkedAthlete.id}
+                    isEmbedded
+                    openEditSignal={parentProfileEditSignal}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* PARENT TAB 3: COLLEGES (DYNAMIC FIRESTORE DIRECTORY & SAVED TARGETS) */}
+          {parentTab === 'colleges' && (
+            <div data-testid="parent-panel-colleges" className="w-full max-w-full min-w-0">
+              {renderCollegesContent()}
+            </div>
+          )}
+
+          {/* PARENT TAB 4: INBOX (OUTREACH TEMPLATES + COMPLIANCE MODERATION QUEUES + MODERATED HISTORY) */}
+          {parentTab === 'inbox' && (
+            <div data-testid="parent-panel-inbox" className="w-full max-w-4xl mx-auto min-w-0 space-y-6 animate-in fade-in">
+              {/* COLLAPSIBLE PARENT-SAFE COACH OUTREACH TEMPLATES (DEFAULT COLLAPSED, COPY-ONLY) */}
+              {myLinkedAthlete && (
+                <section
+                  data-testid="parent-outreach-templates-card"
+                  aria-label="Coach Outreach Templates"
+                  className="w-full max-w-full overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xs"
+                >
+                  <button
+                    type="button"
+                    data-testid="parent-outreach-templates-toggle"
+                    aria-expanded={outreachTemplatesOpen}
+                    onClick={() => setOutreachTemplatesOpen((prev) => !prev)}
+                    className="w-full px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between gap-3 text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#007A99] block">
+                        Copy-Only Outreach Kit
+                      </span>
+                      <h3 className="text-base sm:text-lg font-extrabold text-[#0A192F] tracking-tight mt-0.5">
+                        Coach Outreach Templates
+                      </h3>
+                      <p className="text-xs text-[#475569] mt-0.5">
+                        2 parent-safe email templates pre-filled for {myLinkedAthlete.name}.
+                      </p>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-[#0A192F] flex items-center justify-center shrink-0">
+                      {outreachTemplatesOpen ? (
+                        <ChevronUp size={18} aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={18} aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
+
+                  {outreachTemplatesOpen && (
+                    <div
+                      data-testid="parent-outreach-templates-body"
+                      className="px-5 pb-6 sm:px-6 sm:pb-6 pt-1 border-t border-slate-100 space-y-4"
+                    >
+                      <div
+                        data-testid="parent-outreach-compliance-note"
+                        className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm font-semibold text-emerald-950 flex items-start gap-2.5"
+                      >
+                        <Shield size={16} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          Compliance tip: Always CC a parent/guardian when emailing college coaches.
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4">
+                        {parentOutreachTemplates.map((tpl) => {
+                          const copyKey = `parent_template_${tpl.id}`;
+                          const isCopied = copiedField === copyKey;
+                          return (
+                            <div
+                              key={tpl.id}
+                              data-testid={`parent-outreach-template-${tpl.id}`}
+                              className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:p-5 space-y-3"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="min-w-0">
+                                  <h4 className="text-sm sm:text-base font-extrabold text-[#0A192F]">
+                                    {tpl.title}
+                                  </h4>
+                                  <p className="text-xs text-[#475569] mt-0.5">{tpl.subtitle}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={`parent-copy-template-${tpl.id}`}
+                                  onClick={() => handleCopyText(tpl.body, copyKey)}
+                                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                                    isCopied
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F]'
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check size={14} aria-hidden="true" /> Copied!
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={14} aria-hidden="true" /> Copy Template
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+
+                              <pre className="w-full max-w-full overflow-x-auto whitespace-pre-wrap break-words font-sans text-xs text-[#0A192F] bg-white border border-slate-200 rounded-xl p-3.5 leading-relaxed">
+                                {tpl.body}
+                              </pre>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* QUEUE 1: INBOUND FROM SCOUTS */}
+              <div
+                data-tour="family-messages"
+                className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
               >
-                {parentBackupCodeSuccess}
-              </p>
-            )}
-          </section>
+                <div className="bg-slate-50/70 border-b border-slate-200 p-4 sm:p-5 flex items-center gap-3">
+                  <Clock className="text-amber-500 shrink-0" size={20} />
+                  <h3 className="font-extrabold text-slate-900 uppercase tracking-wider sm:tracking-widest text-xs sm:text-sm min-w-0 flex-1 break-words">
+                    Action Required: Inbound Scout Messages
+                  </h3>
+                  <span className="ml-auto bg-amber-100 text-amber-800 font-bold px-3 py-1 rounded-full text-xs shrink-0 tabular-nums">
+                    {pendingInbound.length}
+                  </span>
+                </div>
+                <div className="p-5 sm:p-6">
+                  {pendingInbound.length === 0 ? (
+                    <p className="text-sm text-slate-500 italic">
+                      No pending inbound messages from recruiters.
+                    </p>
+                  ) : (
+                    pendingInbound.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className="w-full max-w-full overflow-hidden mb-4 last:mb-0 border border-slate-200 rounded-2xl p-4 sm:p-5 bg-slate-50"
+                      >
+                        <div className="flex justify-between items-start gap-2 mb-3 sm:mb-4">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-extrabold text-[#0A192F] text-sm uppercase break-words">
+                              {msg.senderName}{' '}
+                              <span className="text-slate-400 lowercase font-medium">from</span>{' '}
+                              <span className="text-[#007A99]">{msg.senderSchool}</span>
+                            </p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase mt-1 tracking-widest break-words">
+                              Message to: {msg.athleteName}
+                            </p>
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-semibold shrink-0 tabular-nums">
+                            {new Date(msg.timestamp).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 mb-4 sm:mb-5 text-sm text-slate-700 leading-relaxed italic whitespace-pre-wrap break-words">
+                          &ldquo;{msg.content}&rdquo;
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+                          <button
+                            onClick={() => handleModerate(msg.id, 'approve')}
+                            disabled={loadingAction === msg.id}
+                            className="min-h-[44px] w-full sm:flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors cursor-pointer"
+                          >
+                            {loadingAction === msg.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <>
+                                <CheckCircle2 size={16} /> Approve &amp; Forward to Athlete
+                              </>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => handleModerate(msg.id, 'reject')}
+                            disabled={loadingAction === msg.id}
+                            className="min-h-[44px] w-full sm:flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors cursor-pointer"
+                          >
+                            {loadingAction === msg.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <>
+                                <XCircle size={16} /> Reject &amp; Block
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* QUEUE 2: OUTBOUND FROM ATHLETE */}
+              <div
+                data-tour="family-drafts"
+                className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+              >
+                <div className="bg-slate-50/70 border-b border-slate-200 p-4 sm:p-5 flex items-center gap-3">
+                  <AlertCircle className="text-[#007A99] shrink-0" size={20} />
+                  <h3 className="font-extrabold text-[#0A192F] uppercase tracking-wider sm:tracking-widest text-xs sm:text-sm min-w-0 flex-1 break-words">
+                    Action Required: Athlete Draft Replies
+                  </h3>
+                  <span className="ml-auto bg-[#0A192F] text-[#00E5FF] font-bold px-3 py-1 rounded-full text-xs shrink-0 tabular-nums">
+                    {pendingOutbound.length}
+                  </span>
+                </div>
+                <div className="p-5 sm:p-6">
+                  {pendingOutbound.length === 0 ? (
+                    <p className="text-sm text-slate-500 italic">
+                      No drafted replies pending approval.
+                    </p>
+                  ) : (
+                    pendingOutbound.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className="w-full max-w-full overflow-hidden mb-4 last:mb-0 border border-[#B8C4D0] rounded-2xl p-4 sm:p-5 bg-slate-50"
+                      >
+                        <div className="flex justify-between items-start gap-2 mb-3 sm:mb-4">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-extrabold text-[#0A192F] text-sm uppercase break-words">
+                              {msg.senderName}{' '}
+                              <span className="text-slate-400 lowercase font-medium">
+                                replying to
+                              </span>{' '}
+                              <span className="text-[#007A99]">{msg.senderSchool}</span>
+                            </p>
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-semibold shrink-0 tabular-nums">
+                            {new Date(msg.timestamp).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 mb-4 sm:mb-5 text-sm text-slate-700 leading-relaxed italic whitespace-pre-wrap break-words">
+                          &ldquo;{msg.content}&rdquo;
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+                          <button
+                            onClick={() => handleModerate(msg.id, 'approve')}
+                            disabled={loadingAction === msg.id}
+                            className="min-h-[44px] w-full sm:flex-1 bg-[#0A192F] hover:bg-[#132F4C] text-white font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                          >
+                            {loadingAction === msg.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <>
+                                <Send size={14} className="text-[#00E5FF]" /> Approve &amp; Send to
+                                College
+                              </>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => handleModerate(msg.id, 'reject')}
+                            disabled={loadingAction === msg.id}
+                            className="min-h-[44px] w-full sm:flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold py-3 px-4 rounded-xl uppercase tracking-wider text-[11px] flex justify-center items-center gap-2 transition-colors cursor-pointer"
+                          >
+                            {loadingAction === msg.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <>
+                                <XCircle size={16} /> Delete Draft
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* RECENT MODERATED HISTORY */}
+              {recentModeratedMessages.length > 0 && (
+                <div className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="bg-slate-50/70 border-b border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
+                    <h3 className="font-extrabold text-[#0A192F] uppercase tracking-wider text-xs sm:text-sm">
+                      Reviewed Message History
+                    </h3>
+                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                      {recentModeratedMessages.length}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {recentModeratedMessages.slice(0, 10).map((msg) => (
+                      <div key={msg.id} className="p-4 sm:p-5 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-[#0A192F]">
+                            {msg.senderName}
+                            {msg.senderSchool ? ` · ${msg.senderSchool}` : ''}
+                          </span>
+                          <div className="flex items-center gap-2 tabular-nums">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                                msg.status === 'approved'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {msg.status}
+                            </span>
+                            <span className="text-slate-400">
+                              {msg.timestamp ? new Date(msg.timestamp).toLocaleDateString() : ''}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed break-words">
+                          {msg.content}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2032,257 +3419,7 @@ export const FamilyDashboard = ({ viewMode }) => {
               )}
 
               {/* TAB 3: COLLEGES (RENAMED FROM DIRECTORY + SAVED TARGET SCHOOLS + MY STATE FILTER) */}
-              {athleteTab === 'colleges' && (
-                <div className="w-full max-w-full min-w-0 space-y-6 sm:space-y-8 animate-in fade-in">
-                  {/* Quick Filter Pill Bar: My State / Nearby Region / All Schools (Dynamic Count) */}
-                  <div className="w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#007A99] block">
-                        Quick Location Filter
-                      </span>
-                      <p className="text-xs text-[#475569] mt-0.5">
-                        Start close to home or browse all <span className="font-metric font-bold text-[#0A192F] tabular-nums">{collegeCountLabel}</span> college flag football programs.
-                      </p>
-                    </div>
-
-                    <div
-                      data-testid="athlete-colleges-quick-filter-bar"
-                      className="flex flex-wrap items-center gap-2"
-                    >
-                      <button
-                        type="button"
-                        disabled={!athleteStateCode}
-                        onClick={() => {
-                          setCollegeQuickFilter('my_state');
-                          setCollegeQuickFilterTouched(true);
-                          setMatchRegionPref('InState');
-                          setShowTargetsOnly(false);
-                        }}
-                        className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors ${
-                          collegeQuickFilter === 'my_state' && !showTargetsOnly
-                            ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
-                            : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99] disabled:opacity-50'
-                        }`}
-                      >
-                        My State{athleteStateCode ? ` (${athleteStateCode})` : ''}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!athleteStateCode}
-                        onClick={() => {
-                          setCollegeQuickFilter('nearby_region');
-                          setCollegeQuickFilterTouched(true);
-                          setMatchRegionPref('HomeRegion');
-                          setShowTargetsOnly(false);
-                        }}
-                        className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors ${
-                          collegeQuickFilter === 'nearby_region' && !showTargetsOnly
-                            ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
-                            : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99] disabled:opacity-50'
-                        }`}
-                      >
-                        Nearby Region{athleteStateCode && athleteRegionName !== 'Other' ? ` (${athleteRegionName})` : ''}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCollegeQuickFilter('all');
-                          setCollegeQuickFilterTouched(true);
-                          setMatchRegionPref('Any');
-                          setShowTargetsOnly(false);
-                        }}
-                        className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider border transition-colors font-metric tabular-nums ${
-                          collegeQuickFilter === 'all' && !showTargetsOnly
-                            ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
-                            : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200 hover:border-[#007A99]'
-                        }`}
-                      >
-                        All Schools ({collegeCountLabel})
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* RECOMMENDED MATCHES */}
-                  <div className="w-full max-w-full bg-[#0A192F] text-white rounded-2xl p-4 sm:p-6 md:p-8 shadow-xl border border-[#132F4C] relative overflow-hidden">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-[#00E5FF]"></div>
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 mb-5 border-b border-[#132F4C]">
-                      <div className="min-w-0 flex-1">
-                        <div className="inline-flex flex-wrap items-center gap-1.5 max-w-full px-3 py-1 rounded-full bg-[#132F4C] border border-[#00E5FF]/40 text-[#00E5FF] text-[10px] font-black uppercase tracking-wider mb-3">
-                          <Sparkles size={12} className="shrink-0" /> Recommended Fit • {collegeMatches.tierLabel}
-                        </div>
-                        <h3 className="text-xl sm:text-2xl font-extrabold uppercase tracking-tight leading-tight break-words font-display">
-                          Recommended College Matches For {activeAthlete.name}
-                        </h3>
-                        <p className="text-xs text-[#B8C4D0] font-medium mt-1 break-words">
-                          Based on your <strong className="text-white">RushLine Score ({formatResolvedRushLineScore(activeAthlete, 'Ready')})</strong>, <strong className="text-white">GPA ({activeAthlete.gpa || '3.2'})</strong>, and <strong className="text-white">Home State ({athleteStateCode || 'USA'})</strong>.
-                        </p>
-                      </div>
-
-                      <div className="flex w-full sm:w-auto max-w-full overflow-x-auto bg-[#132F4C] p-1.5 rounded-2xl border border-[#B8C4D0]/20 shrink-0 gap-1">
-                        {[
-                          { id: 'InState', label: `My State (${athleteStateCode || 'NJ'})` },
-                          { id: 'HomeRegion', label: `${athleteRegionName} Region` },
-                          { id: 'Any', label: 'All Schools' }
-                        ].map(opt => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setMatchRegionPref(opt.id)}
-                            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-all ${
-                              matchRegionPref === opt.id ? 'bg-[#0A192F] text-white border border-[#00E5FF]/60 shadow-sm' : 'text-[#B8C4D0] hover:text-white'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {collegeMatches.topMatches.length === 0 ? (
-                      <div className="text-center py-8 text-slate-300 text-xs font-semibold space-y-3">
-                        <p>No matched programs found in this filter yet.</p>
-                        <button
-                          type="button"
-                          onClick={() => setMatchRegionPref('Any')}
-                          className="px-4 py-2 rounded-xl bg-[#00E5FF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider"
-                        >
-                          Show All Schools
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                        {collegeMatches.topMatches.map((college) => (
-                          <CollegeTradingCard
-                            key={`match-${college.id}`}
-                            school={college}
-                            starred={isTargetSchool(college.name)}
-                            savingTarget={savingTarget === college.name}
-                            canStar={true}
-                            onToggleStar={toggleTargetSchool}
-                            onReport={reportOutdatedSchool}
-                            onEmailClick={generateOutboundEmail}
-                            matchPct={college.matchPct}
-                            matchReason={college.matchReason}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* FULL DIRECTORY + SAVED TARGET SCHOOLS */}
-                  <div className="w-full max-w-full overflow-hidden bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 md:p-8">
-                    <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-slate-100 pb-5">
-                      <div className="min-w-0 flex-1">
-                        <h3 className="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-[#0A192F]" style={displayFont}>
-                          Colleges &amp; Saved Target Schools
-                        </h3>
-                        <p className="text-xs font-semibold text-[#475569] mt-1">
-                          Showing <span className="font-metric font-bold text-[#0A192F] tabular-nums">{filteredColleges.length}</span> of{' '}
-                          <span className="font-metric font-bold text-[#0A192F] tabular-nums">{collegeCountLabel}</span> women&apos;s flag football programs.
-                        </p>
-                      </div>
-                      
-                      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
-                        <button
-                          type="button"
-                          onClick={() => setShowTargetsOnly(!showTargetsOnly)}
-                          className={`min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-colors shrink-0 ${
-                            showTargetsOnly
-                              ? 'bg-[#00E5FF] text-[#0A192F] border-[#00E5FF] shadow-sm'
-                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                          }`}
-                        >
-                          <Star size={13} className={showTargetsOnly ? 'fill-[#0A192F]' : 'fill-amber-400'} />
-                          Saved Targets (<span className="font-metric tabular-nums">{targetSchools.length}</span>)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowQuestionnaireOnly(!showQuestionnaireOnly)}
-                          className={`min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
-                            showQuestionnaireOnly
-                              ? 'bg-[#0A192F] text-white border-[#00E5FF] shadow-sm'
-                              : 'bg-white text-[#0A192F] border-[#B8C4D0] hover:border-[#007A99] hover:text-[#007A99]'
-                          }`}
-                        >
-                          <ClipboardList size={13} className={showQuestionnaireOnly ? 'text-[#00E5FF]' : 'text-[#007A99]'} />
-                          Questionnaires (<span className="font-metric tabular-nums">{questionnaireCount}</span>)
-                        </button>
-                        <select 
-                          className="min-h-[44px] w-full sm:w-auto bg-white border border-[#B8C4D0] rounded-full px-4 py-2.5 text-sm font-bold text-[#0A192F] focus:ring-2 focus:ring-[#00E5FF] focus:border-[#00E5FF] transition-all focus:outline-none cursor-pointer"
-                          value={collegeDivision} 
-                          onChange={(e) => setCollegeDivision(e.target.value)}
-                        >
-                          <option value="All">All Divisions</option>
-                          <option value="NCAA DI">NCAA Division I</option>
-                          <option value="NCAA DII">NCAA Division II</option>
-                          <option value="NCAA DIII">NCAA Division III</option>
-                          <option value="NAIA">NAIA</option>
-                          <option value="NJCAA">NJCAA (JuCo)</option>
-                          <option value="3C2A">3C2A (Cali JuCo)</option>
-                          <option value="USCAA">USCAA</option>
-                        </select>
-
-                        <div className="relative w-full sm:w-64">
-                          <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
-                          <input type="text" placeholder="Search by name or state..." className="w-full bg-white border border-[#B8C4D0] rounded-full pl-11 pr-4 py-2.5 text-sm font-medium text-[#0A192F] focus:ring-2 focus:ring-[#00E5FF] focus:border-[#00E5FF] transition-all focus:outline-none" value={collegeSearch} onChange={(e) => setCollegeSearch(e.target.value)} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {filteredColleges.length === 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-8 text-center space-y-3">
-                        <p className="text-sm font-bold text-[#0A192F]">
-                          No programs match your current filter.
-                        </p>
-                        <div className="flex flex-wrap justify-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCollegeQuickFilter('nearby_region');
-                              setCollegeQuickFilterTouched(true);
-                              setShowTargetsOnly(false);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#0A192F]"
-                          >
-                            Try Nearby Region
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCollegeQuickFilter('all');
-                              setCollegeQuickFilterTouched(true);
-                              setCollegeDivision('All');
-                              setCollegeSearch('');
-                              setShowTargetsOnly(false);
-                              setShowQuestionnaireOnly(false);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-[#00E5FF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider"
-                          >
-                            Show All Schools ({collegeCountLabel})
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                        {filteredColleges.map((college) => (
-                          <CollegeTradingCard
-                            key={college.id}
-                            school={college}
-                            starred={isTargetSchool(college.name)}
-                            savingTarget={savingTarget === college.name}
-                            canStar={true}
-                            onToggleStar={toggleTargetSchool}
-                            onReport={reportOutdatedSchool}
-                            onEmailClick={generateOutboundEmail}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+              {athleteTab === 'colleges' && renderCollegesContent()}
 
               {/* TAB 4: INBOX (PARENT-SAFETY STATUS BADGE + 1-CLICK INTRO TEMPLATE + CLEAR APPROVAL TAGS) */}
               {athleteTab === 'inbox' && (
