@@ -1119,10 +1119,10 @@ export const ProfilePage = ({
             </span>
           </div>
 
-          {/* MAIN PRO-SCOUT IDENTITY ROW */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 min-w-0">
-            {/* Left: Photo + Verified Shield + Bio + Vitals */}
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left min-w-0 flex-1">
+          {/* MAIN PRO-SCOUT IDENTITY HEADER + FULL-WIDTH STAT GRID */}
+          <div className="flex flex-col gap-6 min-w-0">
+            {/* Row 1: Uncrushable Athlete Identity Block (Photo + Verified Shield + Bio + Vitals) */}
+            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left min-w-0 w-full">
               <div className="flex items-center gap-3.5 shrink-0">
                 <div className="relative shrink-0">
                   <AthleteAvatar
@@ -1175,38 +1175,38 @@ export const ProfilePage = ({
                   </div>
                 )}
 
-                <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#0A192F] font-display uppercase break-words leading-none">
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0A192F] font-display uppercase [overflow-wrap:break-word] leading-[1.08]">
                   {player.name}
                 </h1>
 
                 {/* Compact Vitals Strip (PG Style) */}
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-2 mt-3 text-sm font-semibold text-[#475569]">
-                  <span className="flex items-center gap-1.5 text-[#0A192F] font-bold">
-                    <Trophy size={14} className="text-[#007A99]" />
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3.5 gap-y-2 mt-3 text-sm font-semibold text-[#475569]">
+                  <span className="inline-flex items-center gap-1.5 text-[#0A192F] font-bold whitespace-nowrap">
+                    <Trophy size={14} className="text-[#007A99] shrink-0" />
                     {player.primaryPos || 'ATH'}{player.secondaryPos ? ` / ${player.secondaryPos}` : ''}
                   </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="flex items-center gap-1.5 font-metric tabular-nums">
-                    <GraduationCap size={14} className="text-slate-400" />
+                  <span className="text-slate-300" aria-hidden="true">|</span>
+                  <span className="inline-flex items-center gap-1.5 font-metric tabular-nums whitespace-nowrap">
+                    <GraduationCap size={14} className="text-slate-400 shrink-0" />
                     Class of {player.gradYear || 'N/A'}
                   </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="flex items-center gap-1.5">
-                    <MapPin size={14} className="text-emerald-600" />
+                  <span className="text-slate-300" aria-hidden="true">|</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin size={14} className="text-emerald-600 shrink-0" />
                     {player.city ? `${player.city}, ` : ''}{player.state || 'N/A'}
                   </span>
                   {(player.height || player.weight) && (
                     <>
-                      <span className="text-slate-300">|</span>
-                      <span className="font-metric tabular-nums">
+                      <span className="text-slate-300" aria-hidden="true">|</span>
+                      <span className="font-metric tabular-nums whitespace-nowrap">
                         {player.height || '—'}{player.weight ? ` • ${player.weight} lbs` : ''}
                       </span>
                     </>
                   )}
                   {player.gpa && (
                     <>
-                      <span className="text-slate-300">|</span>
-                      <span className="font-metric tabular-nums text-[#0A192F] font-bold">GPA {player.gpa}</span>
+                      <span className="text-slate-300" aria-hidden="true">|</span>
+                      <span className="font-metric tabular-nums text-[#0A192F] font-bold whitespace-nowrap">GPA {player.gpa}</span>
                     </>
                   )}
                 </div>
@@ -1219,11 +1219,11 @@ export const ProfilePage = ({
               </div>
             </div>
 
-            {/* Right: RushLine Score + National & State Rank Boxes (or Private Baseline Status Card) */}
+            {/* Row 2: Full-Width 3-Column Stat Grid (or Private Baseline Status Card) */}
             {hidePublicScore ? (
               <div
                 data-testid="profile-public-score-hidden-badge"
-                className="w-full lg:w-auto lg:min-w-[280px] lg:max-w-[340px] lg:shrink-0 bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-5 py-4 text-center sm:text-left shadow-xs"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-5 py-4 text-center sm:text-left shadow-xs"
               >
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-[#007A99]">
                   {isVerifiedProfile ? 'Verification Status' : 'Profile Status'}
@@ -1243,16 +1243,16 @@ export const ProfilePage = ({
             ) : (
             <div
               data-testid="profile-score-summary-grid"
-              className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full lg:w-auto lg:shrink-0 min-w-0"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 w-full min-w-0"
             >
               {/* RushLine Score Box */}
               <div
                 data-testid="profile-header-score-box"
-                className="col-span-2 sm:col-span-1 bg-[#0A192F] border border-slate-700/60 rounded-2xl px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[152px] shadow-xs"
+                className="bg-[#0A192F] border border-slate-700/60 rounded-2xl px-4 sm:px-5 py-4 text-center min-w-0 flex flex-col items-center justify-center shadow-xs"
               >
                 <span
                   data-testid="profile-header-score-label"
-                  className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wide whitespace-nowrap"
+                  className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#B8C4D0] uppercase tracking-wide"
                 >
                   <span>{isMS ? `MS Grade ${athleteGrade}` : 'RushLine Score'}</span>
                   <InfoTooltip
@@ -1265,33 +1265,40 @@ export const ProfilePage = ({
                 </span>
                 <span
                   data-testid="profile-header-score-value"
-                  className={`block font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-0.5 ${
-                    hasAnyScore ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'
+                  className={`block font-bold text-[#00E5FF] font-metric tabular-nums leading-tight mt-1 ${
+                    hasAnyScore ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl'
                   }`}
                 >
                   {headerScoreDisplay}
                 </span>
-                {showUnverifiedHeaderScore && (
-                  <span
-                    data-testid="profile-header-unverified-score-badge"
-                    className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#132F4C] border border-[#B8C4D0]/40 text-[9px] font-extrabold uppercase tracking-wider text-[#B8C4D0]"
-                    title="Unverified / Athlete Submitted score with hand-timed adjustments applied"
+                {(showUnverifiedHeaderScore || showCoachHiddenNote) && (
+                  <div
+                    data-testid="profile-header-score-badges"
+                    className="flex flex-wrap items-center justify-center gap-1.5 mt-2 max-w-full"
                   >
-                    Unverified &bull; Hand-Timed
-                  </span>
-                )}
-                {showCoachHiddenNote && (
-                  <span
-                    data-testid="coach-only-hidden-score-note"
-                    className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#132F4C] border border-[#00E5FF]/40 text-[9px] font-bold uppercase tracking-wider text-[#00E5FF]"
-                    title="This athlete has public score display toggled off. Approved college coaches always see the full score."
-                  >
-                    Coach View &bull; Public Score Off
-                  </span>
+                    {showUnverifiedHeaderScore && (
+                      <span
+                        data-testid="profile-header-unverified-score-badge"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#132F4C] border border-[#B8C4D0]/40 text-[10px] font-extrabold uppercase tracking-wider text-[#B8C4D0] leading-tight"
+                        title="Unverified / Athlete Submitted score with hand-timed adjustments applied"
+                      >
+                        Unverified &bull; Hand-Timed
+                      </span>
+                    )}
+                    {showCoachHiddenNote && (
+                      <span
+                        data-testid="coach-only-hidden-score-note"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#132F4C] border border-[#00E5FF]/40 text-[10px] font-bold uppercase tracking-wider text-[#00E5FF] leading-tight"
+                        title="This athlete has public score display toggled off. Approved college coaches always see the full score."
+                      >
+                        Coach View &bull; Public Score Off
+                      </span>
+                    )}
+                  </div>
                 )}
                 <span
                   data-testid="profile-header-tier-label"
-                  className="block text-[11px] font-semibold text-[#B8C4D0] mx-auto mt-0.5 whitespace-nowrap"
+                  className="block text-xs font-semibold text-[#B8C4D0] mx-auto mt-1.5 leading-snug"
                   title={headerTierDisplay}
                 >
                   {headerTierDisplay}
@@ -1299,33 +1306,33 @@ export const ProfilePage = ({
               </div>
 
               {/* National / Division Rank Box */}
-              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[128px]">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-4 text-center min-w-0 flex flex-col items-center justify-center">
                 <span
                   data-testid="profile-national-rank-label"
-                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide whitespace-nowrap"
+                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide"
                 >
                   {isMS ? 'MS National' : 'National Rank'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-bold text-[#0A192F] font-metric tabular-nums leading-tight mt-0.5">
+                <span className="block text-3xl sm:text-4xl font-bold text-[#0A192F] font-metric tabular-nums leading-tight mt-1">
                   {nationalRank ? `#${nationalRank}` : '—'}
                 </span>
-                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 whitespace-nowrap">
+                <span className="block text-xs font-semibold text-[#475569] font-metric tabular-nums mt-1">
                   {divisionCount > 0 ? `of ${divisionCount}` : 'Unranked'}
                 </span>
               </div>
 
               {/* State Rank Box */}
-              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-3 sm:px-4 lg:px-5 py-3.5 text-center min-w-0 lg:min-w-[128px]">
+              <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-4 text-center min-w-0 flex flex-col items-center justify-center">
                 <span
                   data-testid="profile-state-rank-label"
-                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide whitespace-nowrap"
+                  className="block text-[11px] font-bold text-[#475569] uppercase tracking-wide"
                 >
                   {player.state ? `${player.state} Rank` : 'State Rank'}
                 </span>
-                <span className="block text-2xl sm:text-3xl font-bold text-[#007A99] font-metric tabular-nums leading-tight mt-0.5">
+                <span className="block text-3xl sm:text-4xl font-bold text-[#007A99] font-metric tabular-nums leading-tight mt-1">
                   {stateRank ? `#${stateRank}` : '—'}
                 </span>
-                <span className="block text-[11px] font-semibold text-[#475569] font-metric tabular-nums mt-0.5 whitespace-nowrap">
+                <span className="block text-xs font-semibold text-[#475569] font-metric tabular-nums mt-1">
                   {stateCount > 0 ? `of ${stateCount}` : '—'}
                 </span>
               </div>

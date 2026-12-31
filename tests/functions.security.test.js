@@ -36,6 +36,10 @@ const {
   executeRevokePendingParentInvites,
 } = require('../functions/profileClaimHelpers.js');
 const {
+  DEFAULT_ADMIN_ALERT_EMAIL,
+  executeNotifyAdminAccountDeletion,
+} = require('../functions/accountDeletionHelpers.js');
+const {
   CLINIC_CODE_ALPHABET,
   CLINIC_IMPORT_MAX_ROWS,
   sha256Hex,
@@ -4583,5 +4587,130 @@ describe('Pass 2 (Flow 3) -- Public Profile Claim Requests, Admin Review Queue &
       status: 'rejected',
       rejectionNote: 'No clinic record on file',
     });
+  });
+});
+
+describe('Admin Self-Deletion Parity Alert (notifyAdminAccountDeletion)', () => {
+  it('exports notifyAdminAccountDeletion as a v2 callable with explicit non-wildcard CORS', () => {
+    expect(typeof functionsExports.notifyAdminAccountDeletion).toBe('function');
+    expect(functionsExports.notifyAdminAccountDeletion?.__endpoint?.cors).not.toBe(true);
+  });
+
+  it('rejects unauthenticated calls with unauthenticated error', async () => {
+    await expect(
+      executeNotifyAdminAccountDeletion({
+        request: {
+          auth: null,
+          data: { role: 'athlete', scope: 'full_account', wasVerified: true },
+        },
+        resendApiKey: 're_test_key',
+      })
+    ).rejects.toThrow(/Authentication required/i);
+  });
+
+  it('sends Resend admin alert using strictly request.auth.token.email (ignoring spoofed data.email) with validated role, scope, and wasVerified', async () => {
+    const sentPayloads = [];
+    const mockFetch = vi.fn().mockImplementation(async (url, opts) => {
+      expect(url).toBe('https://api.resend.com/emails');
+      sentPayloads.push(JSON.parse(opts.body));
+      return { ok: true, status: 200 };
+    });
+
+    const fixedNow = Date.UTC(2026, 11, 31, 14, 30, 0);
+    const res = await executeNotifyAdminAccountDeletion({
+      request: {
+        auth: {
+          uid: 'uid-deleting-athlete',
+          token: { email: 'real.athlete@example.com', email_verified: true },
+        },
+        data: {
+          email: 'spoofed.victim@example.com',
+          uid: 'uid-spoofed',
+          role: 'athlete',
+          scope: 'full_account',
+          wasVerified: true,
+        },
+      },
+      resendApiKey: 're_test_key',
+      adminAlertEmail: DEFAULT_ADMIN_ALERT_EMAIL,
+      fetchFn: mockFetch,
+      nowFn: () => fixedNow,
+    });
+
+    expect(res).toEqual({ notified: true });
+    expect(sentPayloads).toHaveLength(1);
+    const payload = sentPayloads[0];
+    expect(payload.to).toEqual(['info@dnaflagfootball.com']);
+    expect(payload.subject).toBe('[RushLine] Self-Deletion Alert — Full Account (athlete)');
+    expect(payload.text).toContain('Account Email: real.athlete@example.com');
+    expect(payload.text).not.toContain('spoofed.victim@example.com');
+    expect(payload.html).toContain('real.athlete@example.com');
+    expect(payload.html).not.toContain('spoofed.victim@example.com');
+    expect(payload.text).toContain('Role: athlete');
+    expect(payload.text).toContain('Deletion Scope: Full Account');
+    expect(payload.text).toContain('Verified Status: Yes');
+    expect(payload.text).toContain('2026-12-31T14:30:00.000Z');
+    expect(payload.text).toContain(
+      'Action needed: Remove this email from MailerLite and Jotform exports if present.'
+    );
+
+    // Also verify profile_only scope + invalid role fallback to 'unknown' + wasVerified false
+    const resProfileOnly = await executeNotifyAdminAccountDeletion({
+      request: {
+        auth: {
+          uid: 'uid-deleting-parent',
+          token: { email: 'parent.user@example.com', email_verified: true },
+        },
+        data: {
+          role: 'superadmin_injection\r\nBcc:evil@x.com',
+          scope: 'profile_only',
+          wasVerified: false,
+        },
+      },
+      resendApiKey: 're_test_key',
+      adminAlertEmail: 'ops@rushlineratings.com',
+      fetchFn: mockFetch,
+      nowFn: () => fixedNow,
+    });
+
+    expect(resProfileOnly).toEqual({ notified: true });
+    expect(sentPayloads).toHaveLength(2);
+    expect(sentPayloads[1].to).toEqual(['ops@rushlineratings.com']);
+    expect(sentPayloads[1].subject).toBe('[RushLine] Self-Deletion Alert — Profile Only (unknown)');
+    expect(sentPayloads[1].text).toContain('Deletion Scope: Profile Only');
+    expect(sentPayloads[1].text).toContain('Verified Status: No');
+  });
+
+  it('fails gracefully ({ notified: false }) without throwing when Resend is unconfigured, returns non-2xx, or throws network error', async () => {
+    const authReq = {
+      auth: {
+        uid: 'uid-safe-delete',
+        token: { email: 'safe.user@example.com', email_verified: true },
+      },
+      data: { role: 'scout', scope: 'full_account', wasVerified: false },
+    };
+
+    // 1. Missing API key (e.g., local emulator)
+    const unconfiguredRes = await executeNotifyAdminAccountDeletion({
+      request: authReq,
+      resendApiKey: '',
+    });
+    expect(unconfiguredRes).toEqual({ notified: false });
+
+    // 2. Resend HTTP 500 error
+    const non2xxRes = await executeNotifyAdminAccountDeletion({
+      request: authReq,
+      resendApiKey: 're_test_key',
+      fetchFn: vi.fn().mockResolvedValue({ ok: false, status: 500 }),
+    });
+    expect(non2xxRes).toEqual({ notified: false });
+
+    // 3. Resend network rejection
+    const threwRes = await executeNotifyAdminAccountDeletion({
+      request: authReq,
+      resendApiKey: 're_test_key',
+      fetchFn: vi.fn().mockRejectedValue(new Error('ECONNRESET')),
+    });
+    expect(threwRes).toEqual({ notified: false });
   });
 });

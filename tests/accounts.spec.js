@@ -3898,6 +3898,29 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     await expect(page.getByTestId('coach-only-hidden-score-note')).toBeVisible();
     await expect(page.getByText('5.88s').first()).toBeVisible();
 
+    // Regression guard: athlete name <h1> never crushes into vertical 1-char stack & zero horizontal overflow (desktop & mobile)
+    for (const vp of [
+      { width: 1280, height: 800, label: 'desktop scout view of <6.0 profile with coach-only badge' },
+      { width: 390, height: 844, label: 'mobile scout view of <6.0 profile with coach-only badge' },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const nameHeading = page.getByRole('heading', { level: 1, name: 'Morgan Baseline' });
+      await expect(nameHeading).toBeVisible({ timeout: 10000 });
+      const box = await nameHeading.boundingBox();
+      expect(box, `Expected <h1> bounding box on ${vp.label}`).not.toBeNull();
+      expect(box.width, `<h1> crushed horizontally on ${vp.label}: width=${box.width}`).toBeGreaterThanOrEqual(120);
+      expect(box.height, `<h1> stacked vertically on ${vp.label}: height=${box.height}`).toBeLessThanOrEqual(120);
+      const clientOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        clientOverflow.scrollWidth,
+        `Horizontal overflow on ${vp.label}: scrollWidth=${clientOverflow.scrollWidth}, clientWidth=${clientOverflow.clientWidth}`
+      ).toBeLessThanOrEqual(clientOverflow.clientWidth);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+
     // 3. Another athlete checks /leaderboard Top Performers (excludes < 6.0) & Athlete Directory (shows Baseline Recorded, NO 5.4)
     await logoutViaNavbar(page);
     await loginViaModal(page, {

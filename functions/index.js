@@ -84,6 +84,9 @@ const {
   executeRevokePendingParentInvites,
 } = require("./profileClaimHelpers");
 const {
+  executeNotifyAdminAccountDeletion,
+} = require("./accountDeletionHelpers");
+const {
   DEFAULT_APP_ID: SCANNER_DEFAULT_APP_ID,
   runNewsScan,
 } = require("./newsScanner");
@@ -2757,6 +2760,39 @@ exports.revokePendingParentInvites = onCall(
       });
       if (err instanceof HttpsError) throw err;
       throw new HttpsError("internal", "Unable to revoke pending invites right now.");
+    }
+  }
+);
+
+exports.notifyAdminAccountDeletion = onCall(
+  {
+    enforceAppCheck: PASS1_ENFORCE_APP_CHECK,
+    cors: ALLOWED_ORIGINS,
+    maxInstances: 10,
+    secrets: [resendApiKey],
+  },
+  async (request) => {
+    try {
+      let resolvedResendKey = "";
+      try {
+        resolvedResendKey = String(resendApiKey.value() || "").trim();
+      } catch {
+        resolvedResendKey = String(process.env.RESEND_API_KEY || "").trim();
+      }
+
+      return await executeNotifyAdminAccountDeletion({
+        request,
+        resendApiKey: resolvedResendKey,
+        adminAlertEmail: process.env.ADMIN_ALERT_EMAIL || "info@dnaflagfootball.com",
+        logger,
+      });
+    } catch (err) {
+      logger.error("notifyAdminAccountDeletion error", {
+        code: err?.code || "internal",
+        message: redactSensitiveText(err?.message || "Unexpected error"),
+      });
+      if (err instanceof HttpsError) throw err;
+      return { notified: false };
     }
   }
 );

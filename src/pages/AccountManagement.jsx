@@ -14,6 +14,7 @@ import {
 } from 'firebase/auth';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { AthleteAvatar } from '../components/AthleteAvatar';
+import { isAthleteVerified } from '../config/verification';
 import {
   Settings,
   User,
@@ -857,11 +858,32 @@ export const AccountManagement = ({ onLogout }) => {
         }
       };
 
+      const notifyAdminDeletionSafe = async (scope) => {
+        if (!app) return;
+        const role = isScout
+          ? 'scout'
+          : isParent
+          ? 'parent'
+          : isAthlete
+          ? 'athlete'
+          : 'unknown';
+        const wasVerified = isScout
+          ? Boolean(recruiterData?.approved === true)
+          : Boolean(linkedAthlete && isAthleteVerified(linkedAthlete));
+        try {
+          const notifyFn = httpsCallable(getFunctions(app), 'notifyAdminAccountDeletion');
+          await notifyFn({ role, scope, wasVerified });
+        } catch {
+          // Non-blocking admin alert; never prevent user self-deletion
+        }
+      };
+
       if (action === 'profile_only') {
         if (!linkedAthlete?.id || !db) {
           throw new Error('No linked public athlete profile was found to delete.');
         }
         const athleteName = linkedAthlete.name || 'Athlete';
+        await notifyAdminDeletionSafe('profile_only');
         await revokeInvitesSafe(linkedAthlete.id);
         await deleteDoc(
           doc(db, 'artifacts', appId, 'public', 'data', 'players', linkedAthlete.id)
@@ -893,6 +915,9 @@ export const AccountManagement = ({ onLogout }) => {
 
       if (action === 'login_only' || action === 'complete') {
         const alsoDeleteProfile = action === 'complete';
+
+        // Notify admins for off-platform deletion parity (MailerLite / Jotform) while Auth token is still valid
+        await notifyAdminDeletionSafe('full_account');
 
         // Revoke any pending parent invites created by this athlete before deleting account/profile
         await revokeInvitesSafe(alsoDeleteProfile ? linkedAthlete?.id || '' : '');
@@ -936,6 +961,8 @@ export const AccountManagement = ({ onLogout }) => {
       }
 
       if (action === 'scout') {
+        await notifyAdminDeletionSafe('full_account');
+
         if (db && activeUser.uid) {
           await deleteDoc(
             doc(db, 'artifacts', appId, 'public', 'data', 'recruiters', activeUser.uid)
