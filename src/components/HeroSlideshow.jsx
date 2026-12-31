@@ -19,6 +19,7 @@ export const HeroSlideshow = () => {
         aria-hidden="true"
         width={1600}
         height={760}
+        sizes="100vw"
         loading="eager"
         fetchPriority="high"
         className="absolute inset-0 z-0 w-full h-full object-cover object-center select-none pointer-events-none"
@@ -44,6 +45,7 @@ export const HeroSlideshow = () => {
               alt="RushLine Ratings"
               width={2116}
               height={549}
+              sizes="(max-width: 640px) 88vw, (max-width: 768px) 520px, 680px"
               loading="eager"
               fetchPriority="high"
               className="block w-[88vw] max-w-[350px] sm:w-[520px] sm:max-w-[92vw] md:w-[620px] lg:w-[680px] h-auto select-none"

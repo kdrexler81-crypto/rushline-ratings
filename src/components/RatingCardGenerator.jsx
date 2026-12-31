@@ -1035,7 +1035,7 @@ export const RatingCardThumbnail = ({
             onClick={handleDownloadPng}
             disabled={busyAction !== null}
             data-testid="thumbnail-download-btn"
-            className="min-h-[36px] bg-[#0A192F] hover:bg-[#132F4C] disabled:opacity-60 text-white text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+            className="min-h-[44px] sm:min-h-[38px] bg-[#0A192F] hover:bg-[#132F4C] disabled:opacity-60 text-white text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
           >
             <Download size={13} />
             {busyAction === 'download' ? 'Saving…' : 'Download'}
@@ -1046,7 +1046,7 @@ export const RatingCardThumbnail = ({
             onClick={onOpenModal || handleShareCard}
             disabled={busyAction !== null}
             data-testid="thumbnail-share-btn"
-            className="min-h-[36px] bg-white hover:bg-slate-100 disabled:opacity-60 text-[#0A192F] border border-[#B8C4D0] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+            className="min-h-[44px] sm:min-h-[38px] bg-white hover:bg-slate-100 disabled:opacity-60 text-[#0A192F] border border-[#B8C4D0] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
           >
             <Share2 size={13} className="text-[#007A99]" />
             Share Card

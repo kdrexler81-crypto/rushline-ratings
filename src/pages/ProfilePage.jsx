@@ -1472,7 +1472,7 @@ export const ProfilePage = ({
                     <button
                       type="button"
                       onClick={() => { setImportMode('url'); setImportStatus(null); }}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-md text-[11px] sm:text-[10px] font-bold ${
                         importMode === 'url' ? 'bg-slate-900 text-white' : 'text-slate-500'
                       }`}
                     >
@@ -1481,7 +1481,7 @@ export const ProfilePage = ({
                     <button
                       type="button"
                       onClick={() => { setImportMode('text'); setImportStatus(null); }}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-md text-[11px] sm:text-[10px] font-bold ${
                         importMode === 'text' ? 'bg-slate-900 text-white' : 'text-slate-500'
                       }`}
                     >
@@ -1489,7 +1489,12 @@ export const ProfilePage = ({
                     </button>
                   </div>
                 </div>
-                <button type="button" onClick={() => setShowImportBar(false)} className="text-slate-400 hover:text-slate-800">
+                <button
+                  type="button"
+                  aria-label="Close Quick Auto-Fill"
+                  onClick={() => setShowImportBar(false)}
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100"
+                >
                   <X size={15} />
                 </button>
               </div>
@@ -1501,13 +1506,13 @@ export const ProfilePage = ({
                     placeholder="Paste public Hudl, MaxPreps, or social URL..."
                     value={importUrl}
                     onChange={(e) => setImportUrl(e.target.value)}
-                    className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                    className="flex-1 min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-base sm:text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
                   />
                   <button
                     type="button"
                     onClick={() => handleImportFromLink(true)}
                     disabled={importingProfile || !importUrl.trim()}
-                    className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center justify-center gap-1.5 shrink-0"
+                    className="min-h-[44px] sm:min-h-[36px] bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center justify-center gap-1.5 shrink-0"
                   >
                     {importingProfile ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Auto-Fill
                   </button>
@@ -1519,14 +1524,14 @@ export const ProfilePage = ({
                     placeholder="Paste copied Hudl or MaxPreps bio text here..."
                     value={pastedText}
                     onChange={(e) => setPastedText(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-base sm:text-xs font-medium focus:outline-none focus:border-[#00E5FF]"
                   />
                   <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={() => handleParsePastedText(true)}
                       disabled={!pastedText.trim()}
-                      className="bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center gap-1.5"
+                      className="min-h-[44px] sm:min-h-[36px] bg-slate-900 hover:bg-[#132F4C] disabled:bg-slate-300 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg flex items-center justify-center gap-1.5"
                     >
                       <Sparkles size={13} /> Parse &amp; Auto-Fill
                     </button>
@@ -2741,7 +2746,7 @@ function OffersSection({ offers }) {
         <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2">
           <GraduationCap size={15} className="text-emerald-600" /> College Offers
         </h3>
-        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-metric">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-metric tabular-nums">
           {offers.length} {offers.length === 1 ? 'Offer' : 'Offers'}
         </span>
       </div>
@@ -2759,7 +2764,7 @@ function OffersSection({ offers }) {
                 <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-bold text-slate-500">
                   {offer.division && <span className="text-[#007A99]">{offer.division}</span>}
                   {offer.division && offer.date && <span>•</span>}
-                  {offer.date && <span className="font-metric">{offer.date}</span>}
+                  {offer.date && <span className="font-metric tabular-nums">{offer.date}</span>}
                 </div>
               </div>
               <span
@@ -2790,37 +2795,37 @@ function SocialLinksRow({ player, twitterHandle }) {
   return (
     <div className="flex flex-wrap gap-2">
       {hudlHref && (
-        <a href={hudlHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={hudlHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <PlayCircle size={13} className="text-orange-500" /> Hudl <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {maxPrepsHref && (
-        <a href={maxPrepsHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={maxPrepsHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <Trophy size={13} className="text-[#007A99]" /> MaxPreps <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {ncsaHref && (
-        <a href={ncsaHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={ncsaHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <GraduationCap size={13} className="text-emerald-600" /> NCSA <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {twitterHref && (
-        <a href={twitterHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={twitterHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <Share2 size={13} className="text-slate-700" /> X / Twitter <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {instagramHref && (
-        <a href={instagramHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={instagramHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <Camera size={13} className="text-[#007A99]" /> Instagram <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {youtubeHref && (
-        <a href={youtubeHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={youtubeHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <Video size={13} className="text-rose-600" /> YouTube <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}
       {tiktokHref && (
-        <a href={tiktokHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
+        <a href={tiktokHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
           <PlayCircle size={13} className="text-slate-700" /> TikTok <ExternalLink size={10} className="text-slate-400" />
         </a>
       )}

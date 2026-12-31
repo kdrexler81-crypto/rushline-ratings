@@ -104,6 +104,7 @@ export const Footer = () => {
                 alt="RushLine Ratings"
                 width={2116}
                 height={549}
+                sizes="(max-width: 640px) 200px, 220px"
                 loading="lazy"
                 decoding="async"
                 className="block h-8 sm:h-9 w-auto max-w-[200px] sm:max-w-[220px] object-contain shrink-0"
@@ -136,7 +137,7 @@ export const Footer = () => {
             <h4 className="text-xs font-bold uppercase tracking-widest text-white font-display">
               Links & Policies
             </h4>
-            <ul className="space-y-2.5 text-sm font-medium text-[#B8C4D0]">
+            <ul className="space-y-0.5 sm:space-y-2.5 text-sm font-medium text-[#B8C4D0]">
               <li>
                 <button
                   type="button"
@@ -144,18 +145,18 @@ export const Footer = () => {
                     navigate('/leaderboard');
                     window.scrollTo(0, 0);
                   }}
-                  className="hover:text-white transition-colors"
+                  className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors"
                 >
                   Prospect Leaderboard
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/colleges')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/colleges')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   College Flag Directory
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/events')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/events')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   Events &amp; Prospect Days
                 </button>
               </li>
@@ -166,38 +167,38 @@ export const Footer = () => {
                     navigate('/high-school-flag-football-sanctioning-tracker');
                     window.scrollTo(0, 0);
                   }}
-                  className="hover:text-white transition-colors text-left"
+                  className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors text-left"
                 >
                   HS Sanctioning Tracker
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/for-athletes')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/for-athletes')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   For Athletes
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/for-parents')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/for-parents')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   For Parents
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/for-recruiters')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/for-recruiters')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   For Recruiters
                 </button>
               </li>
               <li>
-                <button onClick={() => navigate('/guides/recruiting-timeline')} className="hover:text-white transition-colors">
+                <button onClick={() => navigate('/guides/recruiting-timeline')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   Recruiting Guides
                 </button>
               </li>
               <li className="pt-2 border-t border-[#132F4C]">
-                <button onClick={() => setActiveLegal('privacy')} className="hover:text-white transition-colors">
+                <button onClick={() => setActiveLegal('privacy')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   Privacy Policy
                 </button>
               </li>
               <li>
-                <button onClick={() => setActiveLegal('refund')} className="hover:text-white transition-colors">
+                <button onClick={() => setActiveLegal('refund')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   Refund Policy
                 </button>
               </li>
@@ -206,13 +207,13 @@ export const Footer = () => {
                   type="button"
                   data-testid="footer-report-issue-btn"
                   onClick={() => window.dispatchEvent(new CustomEvent('rushline:open-report-issue'))}
-                  className="hover:text-white transition-colors cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors cursor-pointer"
                 >
                   Report an Issue
                 </button>
               </li>
               <li>
-                <button onClick={() => setActiveLegal('terms')} className="hover:text-white transition-colors">
+                <button onClick={() => setActiveLegal('terms')} className="min-h-[44px] inline-flex items-center sm:min-h-0 hover:text-white transition-colors">
                   Terms and Conditions
                 </button>
               </li>

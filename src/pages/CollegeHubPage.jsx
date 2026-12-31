@@ -328,7 +328,7 @@ export const CollegeHubPage = ({ mode }) => {
               {programDivHub && (
                 <Link
                   to={`/colleges/division/${programDivHub.slug}`}
-                  className="inline-flex items-center gap-1.5 text-sm font-bold text-[#007A99] hover:text-[#0A192F] mt-3"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-bold text-[#007A99] hover:text-[#0A192F] mt-2"
                 >
                   All {programDivHub.shortLabel} Programs <ArrowRight size={14} />
                 </Link>
@@ -343,7 +343,7 @@ export const CollegeHubPage = ({ mode }) => {
               {programConfSlug && matchedCollege.conference && !/^independent$/i.test(matchedCollege.conference) && (
                 <Link
                   to={`/colleges/conference/${programConfSlug}`}
-                  className="inline-flex items-center gap-1.5 text-sm font-bold text-[#007A99] hover:text-[#0A192F] mt-3"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-bold text-[#007A99] hover:text-[#0A192F] mt-2"
                 >
                   Browse Conference Hub <ArrowRight size={14} />
                 </Link>
@@ -356,11 +356,11 @@ export const CollegeHubPage = ({ mode }) => {
                 {programState ? `${programState.stateName} (${programState.stateCode})` : matchedCollege.state || 'United States'}
               </div>
               {programState && (
-                <div className="mt-3 flex flex-wrap gap-3 text-sm font-bold">
-                  <Link to={`/colleges/state/${programState.stateSlug}`} className="text-[#007A99] hover:text-[#0A192F]">
+                <div className="mt-2 flex flex-wrap gap-3 text-sm font-bold">
+                  <Link to={`/colleges/state/${programState.stateSlug}`} className="min-h-[44px] inline-flex items-center text-[#007A99] hover:text-[#0A192F]">
                     State Colleges
                   </Link>
-                  <Link to={`/events/state/${programState.stateSlug}`} className="text-[#0A192F] hover:text-[#007A99]">
+                  <Link to={`/events/state/${programState.stateSlug}`} className="min-h-[44px] inline-flex items-center text-[#0A192F] hover:text-[#007A99]">
                     State Events
                   </Link>
                 </div>
@@ -580,14 +580,14 @@ export const CollegeHubPage = ({ mode }) => {
                             href={officialUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F]"
+                            className="min-h-[44px] inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#007A99] hover:text-[#0A192F]"
                           >
                             Official Site <ExternalLink size={12} aria-hidden="true" />
                           </a>
                         ) : (
                           <Link
                             to={`/colleges/program/${progSlug}`}
-                            className="text-xs font-bold uppercase tracking-wider text-[#0A192F] hover:text-[#007A99]"
+                            className="min-h-[44px] inline-flex items-center text-xs font-bold uppercase tracking-wider text-[#0A192F] hover:text-[#007A99]"
                           >
                             Program Details →
                           </Link>
@@ -611,7 +611,7 @@ export const CollegeHubPage = ({ mode }) => {
               <Link
                 key={div.slug}
                 to={`/colleges/division/${div.slug}`}
-                className={`px-4 py-2 rounded-xl border text-sm font-semibold transition-colors ${
+                className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl border text-sm font-semibold transition-colors ${
                   mode === 'division' && divisionHub?.slug === div.slug
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#0A192F]'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'

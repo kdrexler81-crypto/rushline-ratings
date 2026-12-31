@@ -1822,7 +1822,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                         'parent_profile_link'
                       )
                     }
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                       copiedField === 'parent_profile_link'
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-[#F8FAFC] hover:bg-slate-100 border-slate-200 text-[#0A192F]'
@@ -1845,7 +1845,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                     type="button"
                     data-testid="parent-share-rating-card-btn"
                     onClick={() => setIsRatingCardOpen(true)}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-[#0A192F] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-[#0A192F] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Share2 size={13} className="text-[#007A99]" aria-hidden="true" />
                     <span>Share Rating Card</span>
@@ -1854,7 +1854,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                   <Link
                     to="/account"
                     data-testid="parent-account-settings-link"
-                    className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#007A99] hover:text-[#0A192F] transition-colors shrink-0"
+                    className="min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#007A99] hover:text-[#0A192F] transition-colors shrink-0"
                   >
                     <Settings size={14} aria-hidden="true" />
                     <span>Account Settings</span>
@@ -2005,7 +2005,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                         <button
                           type="button"
                           onClick={step.onAction}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors ${
+                          className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider shrink-0 cursor-pointer transition-colors ${
                             step.done
                               ? 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
                               : 'bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F]'
@@ -2974,7 +2974,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                               <button
                                 type="button"
                                 onClick={step.onAction}
-                                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-[11px] font-extrabold uppercase tracking-wider shrink-0 transition-colors"
+                                className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-[11px] font-extrabold uppercase tracking-wider shrink-0 transition-colors"
                               >
                                 {step.actionLabel}
                               </button>

@@ -4799,4 +4799,202 @@ test.describe('DNA Flag Ratings — Isolated Emulator Account Flows', () => {
     expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
   });
+
+  test('Mobile Pass 2 Regression Check: Leaderboard pills & trailing dot, Sanctioning Tracker map/cards, Recruiter sticky table/inbox, Parent/Colleges/Events touch targets (390x844 & 375x667)', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        const url = msg.location()?.url || '';
+        const combined = `${text} ${url}`;
+        if (
+          !combined.includes('_vercel/insights') &&
+          !combined.includes('faviconV2') &&
+          !combined.includes('s2/favicons')
+        ) {
+          consoleErrors.push(`${text}${url ? ` (${url})` : ''}`);
+        }
+      }
+    });
+
+    const assertNoOverflow = async (label) => {
+      const dims = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        dims.scrollWidth,
+        `Overflow at ${label}: scrollWidth=${dims.scrollWidth}, clientWidth=${dims.clientWidth}`
+      ).toBeLessThanOrEqual(dims.clientWidth);
+    };
+
+    // Seed a verified top performer WITHOUT a state to prove zero trailing bullet separator
+    await setPlayerPiiDoc('player-no-state', {
+      athleteEmail: 'nostate@test.com',
+      updatedAt: Date.now() - 30000,
+    });
+    await setFirestoreDoc('players', 'player-no-state', {
+      name: 'Riley NoState',
+      primaryPos: 'WR',
+      gradYear: 2028,
+      state: '',
+      dnaScore: 8.9,
+      isVerified: true,
+      showPublicScore: true,
+      isHidden: false,
+      metrics: { sprint: '4.88s', shuttle: '4.30s' },
+      verifiedMetrics: { sprint: '4.88s', shuttle: '4.30s' },
+      createdAt: Date.now() - 30000,
+    });
+
+    // Log in as Parent so authenticated /leaderboard tabs + /parent + /colleges + /events are all testable
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(CREDENTIALS.athlete.name).first()).toBeVisible({ timeout: 15000 });
+    await loginViaModal(page, {
+      roleMenuLabel: 'Parent Login',
+      email: CREDENTIALS.parent.email,
+      password: CREDENTIALS.parent.password,
+    });
+    await expect(page).toHaveURL(/\/parent(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    for (const vp of [
+      { name: '390x844', width: 390, height: 844 },
+      { name: '375x667', width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+
+      // 1. /parent hero utility buttons >= 44px & zero overflow
+      await page.goto('/parent', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('parent-copy-profile-link-btn')).toBeVisible({ timeout: 15000 });
+      for (const tid of ['parent-copy-profile-link-btn', 'parent-share-rating-card-btn', 'parent-account-settings-link']) {
+        const box = await page.getByTestId(tid).boundingBox();
+        expect(box.height, `${tid} height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+      }
+      await assertNoOverflow(`/parent @ ${vp.name}`);
+
+      // 2. /leaderboard: pill edge alignment, >=44px height, zero right-edge text overflow, zero trailing "•"
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('public-hub-tab-top-performers')).toBeVisible({ timeout: 15000 });
+      const pillStats = await page.evaluate(() => {
+        const checkPair = (idA, idB) => {
+          const a = document.querySelector(`[data-testid="${idA}"]`);
+          const b = document.querySelector(`[data-testid="${idB}"]`);
+          const parent = a?.parentElement?.getBoundingClientRect();
+          const ra = a?.getBoundingClientRect();
+          const rb = b?.getBoundingClientRect();
+          return {
+            parentRight: parent?.right || 0,
+            aHeight: ra?.height || 0,
+            bHeight: rb?.height || 0,
+            bRight: rb?.right || 0,
+            aTextOverflow: a ? a.scrollWidth - a.clientWidth : 99,
+            bTextOverflow: b ? b.scrollWidth - b.clientWidth : 99,
+          };
+        };
+        return {
+          modePair: checkPair('public-hub-tab-top-performers', 'public-hub-tab-directory'),
+          divPair: checkPair('public-hub-division-hs', 'public-hub-division-ms'),
+        };
+      });
+      for (const [key, st] of Object.entries(pillStats)) {
+        expect(st.aHeight, `${key} A height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+        expect(st.bHeight, `${key} B height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+        expect(st.bRight, `${key} right edge inside container @ ${vp.name}`).toBeLessThanOrEqual(st.parentRight + 1);
+        expect(st.aTextOverflow, `${key} A text overflow @ ${vp.name}`).toBeLessThanOrEqual(1);
+        expect(st.bTextOverflow, `${key} B text overflow @ ${vp.name}`).toBeLessThanOrEqual(1);
+      }
+      const noStateRow = page.getByTestId('top-performer-row').filter({ hasText: 'Riley NoState' });
+      await expect(noStateRow).toBeVisible({ timeout: 10000 });
+      const noStateMeta = (await noStateRow.getByTestId('top-performer-meta').innerText()).trim();
+      expect(noStateMeta, `No trailing bullet @ ${vp.name}: "${noStateMeta}"`).not.toMatch(/•\s*$/);
+      await assertNoOverflow(`/leaderboard @ ${vp.name}`);
+
+      // 3. /high-school-flag-football-sanctioning-tracker: mobile state select, >=44px map tiles, stacked cards
+      await page.goto('/high-school-flag-football-sanctioning-tracker', { waitUntil: 'domcontentloaded' });
+      const mobileStateSelect = page.getByTestId('mobile-sanctioning-state-select');
+      await expect(mobileStateSelect).toBeVisible({ timeout: 15000 });
+      const selectBox = await mobileStateSelect.boundingBox();
+      expect(selectBox.height, `mobile-sanctioning-state-select height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+      const mapTileBox = await page.locator('[data-testid="us-sanctioning-map"] [role="grid"] button').first().boundingBox();
+      expect(mapTileBox.width, `US map tile width @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+      expect(mapTileBox.height, `US map tile height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+      await expect(page.getByTestId('sanctioning-mobile-cards')).toBeVisible();
+      const firstCardBtn = page.getByTestId('sanctioning-mobile-cards').locator('a').first();
+      const cardBtnBox = await firstCardBtn.boundingBox();
+      expect(cardBtnBox.height, `Sanctioning mobile card CTA height @ ${vp.name}`).toBeGreaterThanOrEqual(43.5);
+      await assertNoOverflow(`/high-school-flag-football-sanctioning-tracker @ ${vp.name}`);
+
+      // 4. /colleges & /events quick-filter pills >= 44px & zero overflow
+      await page.goto('/colleges', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('colleges-quick-all')).toBeVisible({ timeout: 15000 });
+      expect((await page.getByTestId('colleges-quick-all').boundingBox()).height).toBeGreaterThanOrEqual(43.5);
+      await assertNoOverflow(`/colleges @ ${vp.name}`);
+
+      await page.goto('/events', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('events-quick-all')).toBeVisible({ timeout: 15000 });
+      expect((await page.getByTestId('events-quick-all').boundingBox()).height).toBeGreaterThanOrEqual(43.5);
+      await assertNoOverflow(`/events @ ${vp.name}`);
+    }
+
+    // 5. Log out Parent -> Log in as approved .edu Scout -> verify /scout sticky Athlete column, >=44px row controls, responsive Inbox
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await page.getByRole('button', { name: /Sign Out/i }).click();
+    await expect(page).toHaveURL(/\/(\?.*)?$/, { timeout: 15000 });
+
+    await loginViaModal(page, {
+      roleMenuLabel: 'College Scout Login',
+      email: CREDENTIALS.scout.email,
+      password: CREDENTIALS.scout.password,
+    });
+    await expect(page).toHaveURL(/\/scout(\?.*)?$/, { timeout: 15000 });
+    await dismissTutorialIfOpen(page);
+
+    for (const vp of [
+      { name: '390x844', width: 390, height: 844 },
+      { name: '375x667', width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const scoutTableStats = await page.evaluate(() => {
+        const th = document.querySelector('table thead th:nth-child(2)');
+        const td = document.querySelector('table tbody tr td:nth-child(2)');
+        const msgBtn = Array.from(document.querySelectorAll('table tbody button')).find((b) => /Message/i.test(b.innerText));
+        const boardSel = document.querySelector('table tbody select');
+        return {
+          thPos: th ? getComputedStyle(th).position : '',
+          tdPos: td ? getComputedStyle(td).position : '',
+          msgH: msgBtn ? Math.round(msgBtn.getBoundingClientRect().height) : 0,
+          selH: boardSel ? Math.round(boardSel.getBoundingClientRect().height) : 0,
+          selFs: boardSel ? parseFloat(getComputedStyle(boardSel).fontSize) : 0,
+        };
+      });
+      expect(scoutTableStats.thPos, `Recruiter th sticky @ ${vp.name}`).toBe('sticky');
+      expect(scoutTableStats.tdPos, `Recruiter td sticky @ ${vp.name}`).toBe('sticky');
+      expect(scoutTableStats.msgH, `Recruiter row Message btn height @ ${vp.name}`).toBeGreaterThanOrEqual(44);
+      expect(scoutTableStats.selH, `Recruiter BoardStatus select height @ ${vp.name}`).toBeGreaterThanOrEqual(44);
+      expect(scoutTableStats.selFs, `Recruiter BoardStatus select fontSize @ ${vp.name}`).toBeGreaterThanOrEqual(16);
+      await assertNoOverflow(`/scout Database @ ${vp.name}`);
+    }
+
+    // Scroll Database table right to reveal Contact column beside sticky Athlete column, then open Scout Inbox at 375x667
+    await page.evaluate(() => {
+      const scroller = document.querySelector('table')?.closest('.overflow-x-auto');
+      if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+    });
+    const firstMsgBtn = page.locator('table tbody button', { hasText: /Message/i }).first();
+    await firstMsgBtn.scrollIntoViewIfNeeded();
+    await firstMsgBtn.click();
+    const sendBtn = page.getByRole('button', { name: 'Send message' });
+    await expect(sendBtn).toBeVisible({ timeout: 10000 });
+    const sendBox = await sendBtn.boundingBox();
+    expect(sendBox.width).toBeGreaterThanOrEqual(43.5);
+    expect(sendBox.height).toBeGreaterThanOrEqual(43.5);
+    await assertNoOverflow('/scout Inbox @ 375x667');
+
+    expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  });
 });

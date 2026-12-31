@@ -573,7 +573,7 @@ export const CampCalendar = () => {
                   setQuickScopeTouched(true);
                   setSelectedLocation(athleteStateCode);
                 }}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'my_state'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99] disabled:opacity-55 disabled:cursor-not-allowed'
@@ -590,7 +590,7 @@ export const CampCalendar = () => {
                   setQuickScopeTouched(true);
                   setSelectedLocation(`region:${activeNearbyRegion}`);
                 }}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'nearby_region'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
@@ -607,7 +607,7 @@ export const CampCalendar = () => {
                   setQuickScopeTouched(true);
                   setSelectedLocation('All');
                 }}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'all'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
@@ -642,7 +642,7 @@ export const CampCalendar = () => {
                     aria-selected={active}
                     data-testid={`category-pill-${pill.slug}`}
                     onClick={() => setSelectedCategory(pill.slug)}
-                    className={`min-h-[42px] px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border transition-colors ${
                       active
                         ? 'bg-[#0A192F] text-white border-[#0A192F] shadow-2xs'
                         : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:bg-slate-100'
@@ -660,7 +660,7 @@ export const CampCalendar = () => {
               aria-checked={verifiedOnly}
               data-testid="rushline-verified-toggle"
               onClick={() => setVerifiedOnly((v) => !v)}
-              className={`min-h-[42px] self-start md:self-auto px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border inline-flex items-center gap-2 transition-colors shrink-0 ${
+              className={`min-h-[44px] sm:min-h-[40px] self-start md:self-auto px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider border inline-flex items-center gap-2 transition-colors shrink-0 ${
                 verifiedOnly
                   ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]/60 shadow-2xs'
                   : 'bg-white text-[#0A192F] border-slate-200/80 hover:bg-[#F8FAFC]'

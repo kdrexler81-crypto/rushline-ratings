@@ -366,7 +366,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 }
                 aria-pressed={quickScope === 'my_state'}
                 onClick={() => handleQuickScopeSelect('my_state')}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'my_state'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99] disabled:opacity-55 disabled:cursor-not-allowed'
@@ -380,7 +380,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 data-testid="colleges-quick-nearby-region"
                 aria-pressed={quickScope === 'nearby_region'}
                 onClick={() => handleQuickScopeSelect('nearby_region')}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'nearby_region'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
@@ -394,7 +394,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 data-testid="colleges-quick-all"
                 aria-pressed={quickScope === 'all'}
                 onClick={() => handleQuickScopeSelect('all')}
-                className={`min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border transition-colors font-metric tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   quickScope === 'all'
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF] shadow-xs'
                     : 'bg-[#F8FAFC] text-[#0A192F] border-slate-200/80 hover:border-[#007A99]'
@@ -484,7 +484,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 <button
                   type="button"
                   onClick={() => setShowTargetsOnly(!showTargetsOnly)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                  className={`min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                     showTargetsOnly
                       ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]'
                       : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#0A192F]'
@@ -498,7 +498,7 @@ export const CollegeDirectory = ({ onBack }) => {
               <button
                 type="button"
                 onClick={() => setShowQuestionnaireOnly(!showQuestionnaireOnly)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   showQuestionnaireOnly
                     ? 'bg-[#0A192F] text-white border-[#00E5FF]'
                     : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#007A99] hover:text-[#007A99]'
@@ -511,7 +511,7 @@ export const CollegeDirectory = ({ onBack }) => {
               <button
                 type="button"
                 onClick={() => setShowRecruitingOnly(!showRecruitingOnly)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                className={`min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   showRecruitingOnly
                     ? 'bg-[#0A192F] text-[#00E5FF] border-[#00E5FF]'
                     : 'bg-white text-[#0A192F] border-slate-200/80 hover:border-[#007A99] hover:text-[#007A99]'
@@ -567,14 +567,14 @@ export const CollegeDirectory = ({ onBack }) => {
                 <Link
                   key={div.slug}
                   to={`/colleges/division/${div.slug}`}
-                  className="px-3.5 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-[#007A99] text-sm font-semibold text-[#0A192F] transition-colors"
+                  className="min-h-[44px] sm:min-h-[40px] inline-flex items-center px-3.5 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-[#007A99] text-sm font-semibold text-[#0A192F] transition-colors"
                 >
                   {div.shortLabel}
                 </Link>
               ))}
               <Link
                 to="/high-school-flag-football-sanctioning-tracker"
-                className="px-3.5 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] border border-[#132F4C] text-sm font-bold transition-colors"
+                className="min-h-[44px] sm:min-h-[40px] inline-flex items-center px-3.5 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] border border-[#132F4C] text-sm font-bold transition-colors"
               >
                 50-State HS Sanctioning Tracker →
               </Link>

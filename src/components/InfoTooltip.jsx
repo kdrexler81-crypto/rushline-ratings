@@ -96,7 +96,7 @@ export const InfoTooltip = ({
             e.stopPropagation();
           }
         }}
-        className={`inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 cursor-pointer shrink-0 ${triggerClasses}`}
+        className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] -my-3 -mx-2.5 sm:m-0 sm:min-w-0 sm:min-h-0 sm:w-5 sm:h-5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 cursor-pointer shrink-0 ${triggerClasses}`}
       >
         <HelpCircle size={13} aria-hidden="true" />
       </button>

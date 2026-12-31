@@ -71,13 +71,14 @@ export const CollegeTradingCard = ({
                 onClick={() => onToggleStar?.(school)}
                 disabled={savingTarget}
                 title={starred ? 'Remove from Target Schools' : 'Save to Target Schools'}
-                className={`p-1.5 rounded-lg border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
+                aria-label={starred ? 'Remove from Target Schools' : 'Save to Target Schools'}
+                className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] ${
                   starred
                     ? 'bg-[#00E5FF] border-[#00E5FF] text-[#0A192F]'
                     : 'bg-[#132F4C] border-slate-700/60 text-[#B8C4D0] hover:text-[#00E5FF] hover:border-[#00E5FF]/60'
                 }`}
               >
-                <Star size={14} className={starred ? 'fill-[#0A192F]' : ''} />
+                <Star size={16} className={starred ? 'fill-[#0A192F]' : ''} />
               </button>
             )}
           </div>

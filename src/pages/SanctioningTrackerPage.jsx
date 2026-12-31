@@ -272,47 +272,72 @@ export const SanctioningTrackerPage = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* 11-COLUMN RESPONSIVE US TILE GRID */}
+            {/* 11-COLUMN RESPONSIVE US TILE GRID + MOBILE STATE PICKER */}
             <div className="lg:col-span-8 bg-[#F8FAFC] border border-slate-200/80 rounded-2xl p-4 sm:p-6">
-              <div
-                className="grid grid-cols-11 gap-1 sm:gap-2"
-                role="grid"
-                aria-label="United States high school girls flag football sanctioning map"
-              >
-                {Array.from({ length: 7 }).map((_, rowIdx) =>
-                  Array.from({ length: 11 }).map((__, colIdx) => {
-                    const entry = Object.entries(US_TILE_MAP_POSITIONS).find(
-                      ([, coords]) => coords[0] === colIdx && coords[1] === rowIdx
-                    );
-                    if (!entry) {
-                      return <div key={`empty-${rowIdx}-${colIdx}`} aria-hidden="true" />;
-                    }
-                    const [code] = entry;
-                    const rec = statesByCode.get(code);
-                    if (!rec) {
-                      return <div key={`missing-${code}`} aria-hidden="true" />;
-                    }
-                    const meta = SANCTIONING_STATUS_META[rec.status] || SANCTIONING_STATUS_META.club;
-                    const isSelected = selectedState?.stateSlug === rec.stateSlug;
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => setSelectedStateSlug(rec.stateSlug)}
-                        aria-label={`${rec.stateName}: ${meta.label}`}
-                        aria-pressed={isSelected}
-                        className={`aspect-square rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold font-metric flex items-center justify-center transition-all cursor-pointer ${meta.tileClass} ${
-                          isSelected ? 'ring-2 ring-offset-1 ring-[#0A192F] scale-105' : ''
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    );
-                  })
-                )}
+              {/* Mobile Quick State Picker */}
+              <div className="sm:hidden mb-4">
+                <label
+                  htmlFor="mobile-sanctioning-state-select"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#007A99] mb-1.5"
+                >
+                  Jump to a State
+                </label>
+                <select
+                  id="mobile-sanctioning-state-select"
+                  data-testid="mobile-sanctioning-state-select"
+                  value={selectedState?.stateSlug || 'new-jersey'}
+                  onChange={(e) => setSelectedStateSlug(e.target.value)}
+                  className="w-full min-h-[44px] bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 text-base font-semibold text-[#0A192F] focus:outline-none focus:ring-2 focus:ring-[#00E5FF]"
+                >
+                  {states.map((s) => (
+                    <option key={s.stateSlug} value={s.stateSlug}>
+                      {s.stateName} ({s.stateCode}) — {(SANCTIONING_STATUS_META[s.status] || SANCTIONING_STATUS_META.club).shortLabel}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <p className="mt-4 text-xs sm:text-sm text-[#475569]">
-                Select any state tile to inspect governing body details, school participation, college programs, and local events.
+
+              <div className="overflow-x-auto pb-2 -mx-1 px-1">
+                <div
+                  className="grid grid-cols-11 gap-1.5 sm:gap-2 min-w-[540px]"
+                  role="grid"
+                  aria-label="United States high school girls flag football sanctioning map"
+                >
+                  {Array.from({ length: 7 }).map((_, rowIdx) =>
+                    Array.from({ length: 11 }).map((__, colIdx) => {
+                      const entry = Object.entries(US_TILE_MAP_POSITIONS).find(
+                        ([, coords]) => coords[0] === colIdx && coords[1] === rowIdx
+                      );
+                      if (!entry) {
+                        return <div key={`empty-${rowIdx}-${colIdx}`} aria-hidden="true" />;
+                      }
+                      const [code] = entry;
+                      const rec = statesByCode.get(code);
+                      if (!rec) {
+                        return <div key={`missing-${code}`} aria-hidden="true" />;
+                      }
+                      const meta = SANCTIONING_STATUS_META[rec.status] || SANCTIONING_STATUS_META.club;
+                      const isSelected = selectedState?.stateSlug === rec.stateSlug;
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => setSelectedStateSlug(rec.stateSlug)}
+                          aria-label={`${rec.stateName}: ${meta.label}`}
+                          aria-pressed={isSelected}
+                          className={`min-w-[44px] min-h-[44px] aspect-square rounded-lg border text-xs font-bold font-metric flex items-center justify-center transition-all cursor-pointer ${meta.tileClass} ${
+                            isSelected ? 'ring-2 ring-offset-1 ring-[#0A192F] scale-105' : ''
+                          }`}
+                        >
+                          {code}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+              <p className="mt-3 text-xs sm:text-sm text-[#475569]">
+                Select any state tile (scroll sideways on compact screens or use the dropdown above) to inspect governing body details, school participation, college programs, and local events.
               </p>
             </div>
 
@@ -445,11 +470,89 @@ export const SanctioningTrackerPage = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-2xs">
+          {/* MOBILE STACKED STATE CARDS (< md) */}
+          <div data-testid="sanctioning-mobile-cards" className="md:hidden space-y-3">
+            {filteredStates.map((rec) => {
+              const meta = SANCTIONING_STATUS_META[rec.status] || SANCTIONING_STATUS_META.club;
+              const safeSource = safeHttpUrl(rec.sourceUrl);
+              return (
+                <article
+                  key={rec.stateSlug}
+                  className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-[#0A192F] flex items-center gap-1.5">
+                        <MapPin size={14} className="text-[#007A99] shrink-0" aria-hidden="true" />
+                        <span className="truncate">{rec.stateName}</span>
+                        <span className="text-xs font-semibold text-[#475569] font-metric tabular-nums shrink-0">
+                          ({rec.stateCode})
+                        </span>
+                      </h3>
+                      <p className="text-xs font-semibold text-[#475569] mt-0.5">
+                        {rec.governingBody}
+                      </p>
+                    </div>
+                    <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${meta.badgeClass}`}>
+                      {meta.shortLabel}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-2">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                        Sanctioned Year
+                      </span>
+                      <span className="block font-bold text-[#0A192F] font-metric tabular-nums mt-0.5">
+                        {rec.sanctionedYear || '—'}
+                      </span>
+                    </div>
+                    <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-2">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                        Schools
+                      </span>
+                      <span className="block font-bold text-[#0A192F] font-metric tabular-nums mt-0.5">
+                        {rec.participatingSchools}+
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      to={`/colleges/state/${rec.stateSlug}`}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#33ECFF] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center transition-colors"
+                    >
+                      Colleges
+                    </Link>
+                    <Link
+                      to={`/events/state/${rec.stateSlug}`}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center transition-colors"
+                    >
+                      Events
+                    </Link>
+                  </div>
+
+                  {safeSource && (
+                    <a
+                      href={safeSource}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] w-full px-3 py-2 rounded-xl border border-slate-200/80 hover:border-[#007A99] text-xs font-bold text-[#007A99] hover:text-[#0A192F] inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      Official {rec.governingBody} Source <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          {/* DESKTOP 50-STATE DIRECTORY TABLE (>= md) WITH STICKY STATE COLUMN */}
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-2xs">
             <table className="w-full text-left border-collapse min-w-[720px]">
               <thead>
                 <tr className="bg-[#0A192F] text-white text-xs font-bold uppercase tracking-wider">
-                  <th className="py-3.5 px-5">State</th>
+                  <th className="sticky left-0 z-10 bg-[#0A192F] py-3.5 px-5">State</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4">Governing Body</th>
                   <th className="py-3.5 px-4 text-right">Sanctioned Year</th>
@@ -465,13 +568,13 @@ export const SanctioningTrackerPage = () => {
                   return (
                     <tr
                       key={rec.stateSlug}
-                      className="hover:bg-[#F8FAFC] transition-colors"
+                      className="hover:bg-[#F8FAFC] transition-colors group"
                     >
-                      <td className="py-3.5 px-5 font-bold text-[#0A192F]">
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-[#F8FAFC] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] py-3.5 px-5 font-bold text-[#0A192F]">
                         <span className="inline-flex items-center gap-2">
                           <MapPin size={14} className="text-[#007A99] shrink-0" aria-hidden="true" />
                           {rec.stateName}
-                          <span className="text-xs font-semibold text-[#475569] font-metric">
+                          <span className="text-xs font-semibold text-[#475569] font-metric tabular-nums">
                             ({rec.stateCode})
                           </span>
                         </span>
@@ -494,7 +597,7 @@ export const SanctioningTrackerPage = () => {
                             href={safeSource}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-bold text-[#007A99] hover:text-[#0A192F]"
+                            className="min-h-[44px] inline-flex items-center gap-1 text-xs font-bold text-[#007A99] hover:text-[#0A192F]"
                           >
                             {rec.governingBody} <ExternalLink size={12} aria-hidden="true" />
                           </a>
@@ -506,14 +609,14 @@ export const SanctioningTrackerPage = () => {
                         <div className="inline-flex items-center gap-3 text-xs font-bold uppercase tracking-wider">
                           <Link
                             to={`/colleges/state/${rec.stateSlug}`}
-                            className="text-[#007A99] hover:text-[#0A192F]"
+                            className="min-h-[44px] inline-flex items-center text-[#007A99] hover:text-[#0A192F]"
                           >
                             Colleges
                           </Link>
                           <span className="text-slate-300">|</span>
                           <Link
                             to={`/events/state/${rec.stateSlug}`}
-                            className="text-[#0A192F] hover:text-[#007A99]"
+                            className="min-h-[44px] inline-flex items-center text-[#0A192F] hover:text-[#007A99]"
                           >
                             Events
                           </Link>

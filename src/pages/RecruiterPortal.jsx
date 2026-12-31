@@ -64,19 +64,19 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
       }`}
     >
       <td className="p-4 md:p-5 text-center"><input type="checkbox" checked={isSelected} onChange={() => onToggleSelect(player.id)} className="w-4 h-4 rounded border-slate-300 text-[#007A99] focus:ring-[#00E5FF] cursor-pointer" /></td>
-      <td className="p-4 md:p-5">
-         <div className="flex items-center gap-3">
+      <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] p-2.5 sm:p-4 md:p-5 max-w-[165px] sm:max-w-none">
+         <div className="flex items-center gap-2 sm:gap-3">
            <button
              type="button"
              {...listeners}
              {...attributes}
              title="Drag to move"
              aria-label={`Drag ${player.name} to board or compare`}
-             className="inline-flex items-center justify-center w-8 h-9 rounded-xl bg-slate-100 hover:bg-[#132F4C] text-slate-600 hover:text-white border border-slate-200 hover:border-[#007A99] cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors shadow-xs"
+             className="hidden md:inline-flex items-center justify-center w-8 h-9 rounded-xl bg-slate-100 hover:bg-[#132F4C] text-slate-600 hover:text-white border border-slate-200 hover:border-[#007A99] cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors shadow-xs"
            >
              <GripVertical size={18} strokeWidth={2.25} />
            </button>
-           <AthleteAvatar src={player.avatar || player.photo || player.photoUrl} alt={player.name} sizeClass="w-10 h-10" className="cursor-pointer hover:border-[#007A99] transition-colors" onClick={() => onSelect(player)} />
+           <AthleteAvatar src={player.avatar || player.photo || player.photoUrl} alt={player.name} sizeClass="w-8 h-8 sm:w-10 sm:h-10" className="cursor-pointer hover:border-[#007A99] transition-colors shrink-0" onClick={() => onSelect(player)} />
            <div onClick={() => onSelect(player)} className="cursor-pointer min-w-0">
              <p className="font-extrabold text-slate-900 text-sm group-hover:text-[#007A99] transition-colors truncate" style={displayFont}>{player.name}</p>
              <div className="mt-1">
@@ -115,15 +115,15 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
       </td>
       <td className="p-4 md:p-5 text-center text-sm font-semibold font-metric tabular-nums text-[#475569]">{player.gpa || '-'}</td>
       <td className="p-4 md:p-5 text-center">
-         <div className="flex flex-col items-center gap-2 w-full max-w-[100px] mx-auto">
-           <button onClick={() => onMessageClick(player)} className="bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full shadow-sm transition-colors">
+         <div className="flex flex-col items-center gap-2 w-full max-w-[120px] mx-auto">
+           <button onClick={() => onMessageClick(player)} className="min-h-[44px] bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-2 rounded-lg text-xs md:text-[10px] font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full shadow-sm transition-colors">
              <MessageSquare size={12}/> Message
            </button>
            {(player.coachReferences?.hsName || player.coachReferences?.clubName) && (
              <button
                type="button"
                onClick={() => onViewRefs(player)}
-               className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider w-full transition-colors"
+               className="min-h-[44px] md:min-h-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs md:text-[10px] font-extrabold uppercase tracking-wider w-full transition-colors"
              >
                Coach Refs
              </button>
@@ -132,11 +132,11 @@ const DatabaseRow = ({ player, bestMetrics, onSelect, boardData, onMoveToBoard, 
          </div>
       </td>
       <td className="p-4 md:p-5 text-center">
-         <select className={`text-[10px] font-extrabold uppercase tracking-wider rounded-lg px-3 py-2 border cursor-pointer focus:outline-none transition-colors ${currentStatus ? 'bg-[#0A192F] text-white border-[#00E5FF]/50 shadow-sm' : 'bg-slate-50 text-slate-500 border-[#B8C4D0] hover:bg-slate-100'}`} value={currentStatus} onChange={(e) => onMoveToBoard(player.id, e.target.value)}>
+         <select className={`min-h-[44px] text-base md:text-xs font-extrabold uppercase tracking-wider rounded-lg px-3 py-2 border cursor-pointer focus:outline-none transition-colors ${currentStatus ? 'bg-[#0A192F] text-white border-[#00E5FF]/50 shadow-sm' : 'bg-slate-50 text-slate-500 border-[#B8C4D0] hover:bg-slate-100'}`} value={currentStatus} onChange={(e) => onMoveToBoard(player.id, e.target.value)}>
             <option value="">+ Add to Board</option><option value="priority">⭐ Priority</option><option value="interested">👀 Interested</option><option value="pass">🚫 Pass</option>
          </select>
       </td>
-      <td className="p-4 md:p-5 text-center">{safeHttpUrl(player.hudlLink) ? <a href={safeHttpUrl(player.hudlLink)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-extrabold text-white bg-slate-900 px-3 py-1.5 rounded-lg hover:bg-[#132F4C] transition-colors uppercase tracking-wide"><Video size={14}/> Film</a> : '-'}</td>
+      <td className="p-4 md:p-5 text-center">{safeHttpUrl(player.hudlLink) ? <a href={safeHttpUrl(player.hudlLink)} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs md:text-[10px] font-extrabold text-white bg-slate-900 px-3 py-2 rounded-lg hover:bg-[#132F4C] transition-colors uppercase tracking-wide"><Video size={14}/> Film</a> : '-'}</td>
     </tr>
   );
 };
@@ -197,11 +197,11 @@ const DraggableCard = ({ player, columnId, onClick, note, onEditNote, onMessageC
                variant="shield-compact"
              />
            </div>
-           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate mt-1">{player.primaryPos} • {player.gradYear}</p>
+           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate mt-1 font-metric tabular-nums">{player.primaryPos} • {player.gradYear}</p>
          </div>
          <div className="text-center shrink-0 pr-1">
            <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">DNA</span>
-           <span className="text-sm font-black text-[#007A99]" style={displayFont}>{formatResolvedRushLineScore(player, '—')}</span>
+           <span className="text-sm font-black text-[#007A99] font-metric tabular-nums" style={displayFont}>{formatResolvedRushLineScore(player, '—')}</span>
          </div>
        </div>
 
@@ -660,25 +660,63 @@ export const RecruiterPortal = ({ onSelect }) => {
   };
 
   useEffect(() => {
-    if (!activeThreadId || !db) return;
-    
-    // 3. Listen to messages for the currently selected thread
-    const msgQuery = query(collection(db, 'artifacts', appId, 'public', 'data', 'messages'), where("threadId", "==", activeThreadId));
-    const unsubMsg = onSnapshot(msgQuery, (snap) => {
-      const msgs = []; snap.forEach(doc => msgs.push({ id: doc.id, ...doc.data() }));
-      msgs.sort((a,b) => a.timestamp - b.timestamp);
+    if (!activeThreadId || !db || !recruiterData?.uid || !isApprovedScout) {
+      setThreadMessages([]);
+      return;
+    }
+
+    // 3. Listen to rule-compliant message slices for the currently selected thread
+    const messagesCol = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
+    const sentQuery = query(
+      messagesCol,
+      where('threadId', '==', activeThreadId),
+      where('scoutId', '==', recruiterData.uid),
+      where('senderRole', '==', 'scout')
+    );
+    const approvedQuery = query(
+      messagesCol,
+      where('threadId', '==', activeThreadId),
+      where('scoutId', '==', recruiterData.uid),
+      where('status', '==', 'approved')
+    );
+
+    const bySlice = { sent: new Map(), approved: new Map() };
+    const syncMerged = () => {
+      const merged = new Map([...bySlice.sent, ...bySlice.approved]);
+      const msgs = Array.from(merged.values()).sort((a, b) => a.timestamp - b.timestamp);
       setThreadMessages(msgs);
 
       // Instantly mark incoming athlete messages as "read" if the scout is viewing the thread
-      msgs.forEach(m => {
+      msgs.forEach((m) => {
         if (m.senderRole === 'athlete' && m.status === 'approved' && !m.readAt) {
           httpsCallable(getFunctions(app), 'markMessageRead')({ messageId: m.id, appId }).catch(console.error);
         }
       });
-    });
-    
-    return () => unsubMsg();
-  }, [activeThreadId, db, appId, app]);
+    };
+
+    const unsubSent = onSnapshot(
+      sentQuery,
+      (snap) => {
+        bySlice.sent = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+        syncMerged();
+      },
+      (err) => console.error('Scout sent messages listener error:', err)
+    );
+
+    const unsubApproved = onSnapshot(
+      approvedQuery,
+      (snap) => {
+        bySlice.approved = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+        syncMerged();
+      },
+      (err) => console.error('Scout approved messages listener error:', err)
+    );
+
+    return () => {
+      unsubSent();
+      unsubApproved();
+    };
+  }, [activeThreadId, db, appId, app, recruiterData?.uid, isApprovedScout]);
 
   const uniquePositions = useMemo(() => ['All', ...new Set(players.map(p => p.primaryPos).filter(Boolean))].sort(), [players]);
   const uniqueYears = useMemo(() => ['All', ...new Set(players.map(p => p.gradYear).filter(Boolean))].sort((a,b)=>b-a), [players]);
@@ -957,7 +995,7 @@ export const RecruiterPortal = ({ onSelect }) => {
     const status = getBoardStatus(playerId);
     return (
       <select 
-        className={`text-[10px] font-extrabold uppercase tracking-wider rounded-lg px-3 py-2 border cursor-pointer focus:outline-none transition-colors ${status ? 'bg-[#0A192F] text-white border-[#00E5FF]/50 shadow-sm' : 'bg-slate-50 text-slate-500 border-[#B8C4D0] hover:bg-slate-100'} ${className}`}
+        className={`min-h-[44px] text-base md:text-xs font-extrabold uppercase tracking-wider rounded-lg px-3 py-2 border cursor-pointer focus:outline-none transition-colors ${status ? 'bg-[#0A192F] text-white border-[#00E5FF]/50 shadow-sm' : 'bg-slate-50 text-slate-500 border-[#B8C4D0] hover:bg-slate-100'} ${className}`}
         value={status} onChange={(e) => handleMoveToBoard(playerId, e.target.value)}
       >
          <option value="">+ Add to Board</option><option value="priority">⭐ Priority</option><option value="interested">👀 Interested</option><option value="pass">🚫 Pass</option>
@@ -1314,12 +1352,12 @@ export const RecruiterPortal = ({ onSelect }) => {
                   </div>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-5">
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Min RushLine ({minDna})</label><input type="range" min="0" max="10" step="0.1" value={minDna} onChange={e=>setMinDna(e.target.value)} className="w-full rl-range" /></div>
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Min GPA ({minGpa})</label><input type="range" min="0" max="4.5" step="0.1" value={minGpa} onChange={e=>setMinGpa(e.target.value)} className="w-full rl-range" /></div>
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Max 40-Yd ({maxSprint >= 10 ? 'Any' : maxSprint + 's'})</label><input type="range" min="4.5" max="10" step="0.1" value={maxSprint} onChange={e=>setMaxSprint(e.target.value)} className="w-full rl-range" /></div>
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Max Shuttle ({maxShuttle >= 10 ? 'Any' : maxShuttle + 's'})</label><input type="range" min="4.0" max="10" step="0.1" value={maxShuttle} onChange={e=>setMaxShuttle(e.target.value)} className="w-full rl-range" /></div>
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Max L-Drill ({maxLDrill >= 10 ? 'Any' : maxLDrill + 's'})</label><input type="range" min="4.0" max="10" step="0.1" value={maxLDrill} onChange={e=>setMaxLDrill(e.target.value)} className="w-full rl-range" /></div>
-                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Min Broad ({minBroad <= 0 ? 'Any' : minBroad + '"'})</label><input type="range" min="0" max="120" step="1" value={minBroad} onChange={e=>setMinBroad(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Min RushLine ({minDna})</label><input type="range" min="0" max="10" step="0.1" value={minDna} onChange={e=>setMinDna(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Min GPA ({minGpa})</label><input type="range" min="0" max="4.5" step="0.1" value={minGpa} onChange={e=>setMinGpa(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Max 40-Yd ({maxSprint >= 10 ? 'Any' : maxSprint + 's'})</label><input type="range" min="4.5" max="10" step="0.1" value={maxSprint} onChange={e=>setMaxSprint(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Max Shuttle ({maxShuttle >= 10 ? 'Any' : maxShuttle + 's'})</label><input type="range" min="4.0" max="10" step="0.1" value={maxShuttle} onChange={e=>setMaxShuttle(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Max L-Drill ({maxLDrill >= 10 ? 'Any' : maxLDrill + 's'})</label><input type="range" min="4.0" max="10" step="0.1" value={maxLDrill} onChange={e=>setMaxLDrill(e.target.value)} className="w-full rl-range" /></div>
+                   <div><label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 font-metric tabular-nums">Min Broad ({minBroad <= 0 ? 'Any' : minBroad + '"'})</label><input type="range" min="0" max="120" step="1" value={minBroad} onChange={e=>setMinBroad(e.target.value)} className="w-full rl-range" /></div>
                 </div>
              </div>
              {selectedPlayerIds.length > 0 && (
@@ -1340,7 +1378,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                       <thead>
                         <tr className="bg-[#0A192F] text-[10px] font-bold text-[#B8C4D0] uppercase tracking-widest border-b border-[#132F4C]">
                            <th className="p-4 md:p-5 w-12 text-center"><input type="checkbox" checked={filteredPlayers.length > 0 && filteredPlayers.every(p => selectedPlayerIds.includes(p.id))} onChange={toggleSelectAll} className="w-4 h-4 rounded border-[#B8C4D0] accent-[#00E5FF] cursor-pointer" /></th>
-                           <th className="p-4 md:p-5 w-[230px] text-white">Athlete</th>
+                           <th className="sticky left-0 z-10 bg-[#0A192F] p-2.5 sm:p-4 md:p-5 w-[155px] sm:w-[230px] text-white">Athlete</th>
                            {[
                              { key: 'dnaScore', label: 'RushLine Score', defaultDir: 'desc' },
                            ].map((col) => {
@@ -1400,7 +1438,7 @@ export const RecruiterPortal = ({ onSelect }) => {
         )}
 
         {activeTab === 'inbox' && (
-          <div className="animate-in fade-in slide-in-from-right-4 bg-white rounded-2xl shadow-xs border border-slate-200 flex flex-col md:flex-row overflow-hidden h-[700px]">
+          <div className="animate-in fade-in slide-in-from-right-4 bg-white rounded-2xl shadow-xs border border-slate-200 flex flex-col md:flex-row overflow-hidden h-[calc(100dvh-11rem)] min-h-[480px] md:h-[700px]">
             {/* THREAD LIST (LEFT SIDEBAR) */}
             <div className="w-full md:w-1/3 border-b md:border-b-0 md:border-r border-slate-100 bg-slate-50/50 flex flex-col h-1/3 md:h-full">
               <div className="p-5 border-b border-slate-100 bg-white">
@@ -1414,7 +1452,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                      <div key={t.threadId} onClick={() => { setActiveThreadId(t.threadId); setActiveAthlete(players.find(p=>p.id===t.athleteId)); }} className={`p-4 rounded-2xl cursor-pointer transition-all border ${activeThreadId === t.threadId ? 'bg-white border-[#007A99] shadow-sm' : 'border-transparent hover:bg-slate-100'}`}>
                        <div className="flex justify-between items-start mb-1">
                          <p className="font-extrabold text-sm text-slate-900 truncate pr-2" style={displayFont}>{t.athleteName}</p>
-                         <span className="text-[9px] font-bold text-slate-400 uppercase shrink-0">{new Date(t.lastUpdate).toLocaleDateString()}</span>
+                         <span className="text-[9px] font-bold text-slate-400 uppercase shrink-0 font-metric tabular-nums">{new Date(t.lastUpdate).toLocaleDateString()}</span>
                        </div>
                        <p className="text-xs text-slate-500 truncate">{t.lastMessagePreview}</p>
                      </div>
@@ -1432,10 +1470,10 @@ export const RecruiterPortal = ({ onSelect }) => {
                        <AthleteAvatar src={activeAthlete.avatar || activeAthlete.photo || activeAthlete.photoUrl} alt={activeAthlete.name} sizeClass="w-12 h-12" className="cursor-pointer hover:border-[#007A99] transition-colors" onClick={() => onSelect(activeAthlete)} />
                        <div>
                          <h3 className="font-extrabold text-lg text-slate-900 uppercase cursor-pointer hover:text-[#007A99] transition-colors" style={displayFont} onClick={() => onSelect(activeAthlete)}>{activeAthlete.name}</h3>
-                         <p className="text-[10px] font-bold text-[#007A99] uppercase tracking-widest">{activeAthlete.primaryPos} • Class of {activeAthlete.gradYear}</p>
+                         <p className="text-[10px] font-bold text-[#007A99] uppercase tracking-widest font-metric tabular-nums">{activeAthlete.primaryPos} • Class of {activeAthlete.gradYear}</p>
                        </div>
                      </div>
-                     <span className="hidden md:block font-black text-xl text-[#007A99] bg-slate-50 px-4 py-1.5 rounded-xl border border-slate-100 shadow-sm" style={displayFont}>{getPlayerBest(activeAthlete).dnaScore || formatResolvedRushLineScore(activeAthlete, '—')}</span>
+                     <span className="hidden md:block font-black text-xl text-[#007A99] bg-slate-50 px-4 py-1.5 rounded-xl border border-slate-100 shadow-sm font-metric tabular-nums" style={displayFont}>{getPlayerBest(activeAthlete).dnaScore || formatResolvedRushLineScore(activeAthlete, '—')}</span>
                    </div>
                    
                    <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50 flex flex-col gap-4">
@@ -1454,7 +1492,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                                 <p className="text-sm font-medium leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                               </div>
                               <div className="flex items-center gap-1.5 mt-1.5 px-1">
-                                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest font-metric tabular-nums">
                                   {new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                                 </span>
                                 {isScout && (
@@ -1470,10 +1508,10 @@ export const RecruiterPortal = ({ onSelect }) => {
                      )}
                    </div>
                    
-                   <div className="p-4 bg-white border-t border-slate-100">
-                     <form onSubmit={handleSendMessage} className="flex gap-3 relative">
-                       <input type="text" placeholder={`Secure message to ${activeAthlete.name}...`} className="flex-1 bg-slate-50 border border-slate-200 rounded-full pl-5 pr-14 py-3 text-base sm:text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] transition-all" value={messageContent} onChange={e => setMessageContent(e.target.value)} />
-                       <button type="submit" disabled={sendingMessage || !messageContent.trim()} className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-300 text-white rounded-full flex items-center justify-center transition-colors shadow-sm">
+                   <div className="p-4 pr-16 sm:pr-4 bg-white border-t border-slate-100">
+                     <form onSubmit={handleSendMessage} className="flex items-center gap-2.5">
+                       <input type="text" placeholder={`Secure message to ${activeAthlete.name}...`} className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-full px-5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] transition-all" value={messageContent} onChange={e => setMessageContent(e.target.value)} />
+                       <button type="submit" aria-label="Send message" disabled={sendingMessage || !messageContent.trim()} className="w-11 h-11 shrink-0 bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-300 text-white rounded-full flex items-center justify-center transition-colors shadow-sm">
                          {sendingMessage ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} className="ml-0.5" />}
                        </button>
                      </form>
@@ -1573,7 +1611,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                   <table className="w-full text-left border-collapse min-w-[850px]">
                     <thead>
                       <tr className="bg-slate-50/80 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100">
-                        <th className="p-5 w-[240px]">Athlete</th>
+                        <th className="sticky left-0 z-10 bg-slate-50 p-3 sm:p-5 w-[155px] sm:w-[240px]">Athlete</th>
                         <th className="p-5 text-center">RushLine Score</th>
                         <th className="p-5 text-center">Pos / Yr</th>
                         <th className="p-5 text-center">40-Yd</th>
@@ -1588,8 +1626,8 @@ export const RecruiterPortal = ({ onSelect }) => {
                         const best = getPlayerBest(p);
                         return (
                         <tr key={p.id} className="hover:bg-slate-50/80 transition-colors group">
-                          <td className="p-4 md:p-5">
-                            <div className="flex items-center gap-4">
+                          <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] p-2.5 sm:p-4 md:p-5 max-w-[165px] sm:max-w-none">
+                            <div className="flex items-center gap-2.5 sm:gap-4">
                               <AthleteAvatar
                                 src={p.avatar || p.photo || p.photoUrl}
                                 alt={p.name}
@@ -1616,24 +1654,24 @@ export const RecruiterPortal = ({ onSelect }) => {
                             </div>
                           </td>
                           <td className="p-4 md:p-5 text-center">
-                            <span className="font-black text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-100 shadow-sm" style={displayFont}>
+                            <span className="font-black text-lg text-[#007A99] bg-white px-3 py-1 rounded-lg border border-slate-100 shadow-sm font-metric tabular-nums" style={displayFont}>
                               {best.dnaScore || formatResolvedRushLineScore(p, '—')}
                             </span>
                           </td>
-                          <td className="p-4 md:p-5 text-center text-xs font-bold text-slate-600">
+                          <td className="p-4 md:p-5 text-center text-xs font-bold text-slate-600 font-metric tabular-nums">
                             {p.primaryPos} / {p.gradYear}
                           </td>
-                          <td className="p-4 md:p-5 text-center text-xs font-semibold text-slate-600">
+                          <td className="p-4 md:p-5 text-center text-xs font-semibold text-slate-600 font-metric tabular-nums">
                             {best.sprint || '-'}
                           </td>
-                          <td className="p-4 md:p-5 text-center text-xs font-semibold text-slate-600">
+                          <td className="p-4 md:p-5 text-center text-xs font-semibold text-slate-600 font-metric tabular-nums">
                             {p.gpa || '-'}
                           </td>
                           <td className="p-4 md:p-5 text-center">
                             <button
                               type="button"
                               onClick={() => handleOpenChat(p)}
-                              className="bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                              className="min-h-[44px] bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-2 rounded-lg text-xs md:text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                             >
                               <MessageSquare size={12} /> Message
                             </button>
@@ -1647,7 +1685,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                                 href={safeHttpUrl(p.hudlLink)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 text-[10px] font-extrabold text-white bg-slate-900 px-3 py-1.5 rounded-lg hover:bg-[#132F4C] transition-colors uppercase tracking-wide"
+                                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs md:text-[10px] font-extrabold text-white bg-slate-900 px-3 py-2 rounded-lg hover:bg-[#132F4C] transition-colors uppercase tracking-wide"
                               >
                                 <Video size={14} /> Film
                               </a>
@@ -1827,14 +1865,14 @@ export const RecruiterPortal = ({ onSelect }) => {
                     <table className="w-full text-left border-collapse min-w-[650px]">
                       <thead>
                         <tr>
-                          <th className="p-5 border-b border-r border-slate-100 bg-slate-50/80 w-44 align-bottom">
+                          <th className="sticky left-0 z-10 p-5 border-b border-r border-slate-100 bg-slate-50 w-44 align-bottom shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
                             <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Measured Metric</span>
                           </th>
                           {visibleCompareIds.map(id => {
                             const p = players.find(player => player.id === id); if (!p) return null;
                             return (
                               <th key={p.id} className="p-5 border-b border-r last:border-r-0 border-slate-100 text-center relative w-56 bg-white">
-                                <button onClick={() => setCompareIds(compareIds.filter(cid => cid !== p.id))} className="absolute top-4 right-4 text-rose-400 hover:bg-rose-50 hover:text-rose-600 p-1.5 rounded-full transition-colors"><X size={16}/></button>
+                                <button type="button" aria-label={`Remove ${p.name} from compare`} onClick={() => setCompareIds(compareIds.filter(cid => cid !== p.id))} className="absolute top-2 right-2 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-rose-400 hover:bg-rose-50 hover:text-rose-600 rounded-full transition-colors"><X size={16}/></button>
                                 <AthleteAvatar src={p.avatar || p.photo || p.photoUrl} alt={p.name} sizeClass="w-16 h-16" paddingClass="p-1.5" className="mx-auto mb-3" />
                                 <div className="font-extrabold text-slate-900 uppercase text-sm tracking-tight cursor-pointer hover:text-[#007A99] transition-colors" style={displayFont} onClick={() => onSelect(p)}>{p.name}</div>
                                 <div className="flex justify-center mt-1.5">
@@ -1845,13 +1883,13 @@ export const RecruiterPortal = ({ onSelect }) => {
                                     variant="shield-compact"
                                   />
                                 </div>
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1 mb-3">{p.primaryPos} • Class of {p.gradYear}</div>
+                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1 mb-3 font-metric tabular-nums">{p.primaryPos} • Class of {p.gradYear}</div>
                                 <div className="space-y-2">
                                   <BoardStatusDropdown playerId={p.id} className="w-full" />
                                   <button
                                     type="button"
                                     onClick={() => handleOpenChat(p)}
-                                    className="w-full bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                                    className="w-full min-h-[44px] bg-[#0A192F] hover:bg-[#132F4C] text-white px-3 py-2 rounded-lg text-xs md:text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                                   >
                                     <MessageSquare size={12} /> Message
                                   </button>
@@ -1901,7 +1939,7 @@ export const RecruiterPortal = ({ onSelect }) => {
 
                           return (
                             <tr key={i} className="hover:bg-slate-50/50 transition-colors group">
-                              <td className="p-4 border-r border-slate-100 bg-slate-50/30 text-xs font-bold uppercase tracking-widest text-slate-600">{metric.label}</td>
+                              <td className="sticky left-0 z-10 p-4 border-r border-slate-100 bg-slate-50 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] text-xs font-bold uppercase tracking-widest text-slate-600">{metric.label}</td>
                               {rowEntries.map(({ id, p, display, numeric }) => {
                                 if (!p) return <td key={id} className="p-4 border-r border-slate-100"></td>;
                                 const isWinner = winningVal !== null && numeric !== null && numeric === winningVal;

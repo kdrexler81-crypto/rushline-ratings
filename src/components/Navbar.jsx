@@ -146,6 +146,7 @@ export const Navbar = ({
               data-testid="navbar-brand-logo"
               src="/images/brand/logo-dark.webp"
               alt="RushLine Ratings"
+              sizes="(max-width: 640px) 185px, (max-width: 1280px) 235px, 265px"
               loading="eager"
               fetchPriority="high"
               className="block h-9 sm:h-11 xl:h-14 w-auto max-w-[185px] sm:max-w-[235px] xl:max-w-[265px] object-contain shrink-0"

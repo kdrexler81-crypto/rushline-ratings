@@ -484,11 +484,11 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                 {/* VIEW SWITCHER: TOP PERFORMERS vs ATHLETE DIRECTORY (AUTHENTICATED) */}
                 {isAuthenticated && (
                   <div className="mt-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
                       <div
                         role="tablist"
                         aria-label="Leaderboard and Directory View"
-                        className="flex sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-slate-700/60"
+                        className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-[#0A192F] p-1 rounded-xl border border-slate-700/60 gap-1"
                       >
                         <button
                           type="button"
@@ -496,7 +496,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           aria-selected={leaderboardMode === 'top_performers'}
                           data-testid="public-hub-tab-top-performers"
                           onClick={() => setLeaderboardMode('top_performers')}
-                          className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                          className={`min-w-0 w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-2 sm:px-4 py-2 rounded-lg text-[11px] sm:text-sm font-bold uppercase tracking-tight sm:tracking-wider text-center leading-tight transition-all truncate cursor-pointer ${
                             leaderboardMode === 'top_performers'
                               ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
                               : 'text-[#B8C4D0] hover:text-white'
@@ -510,7 +510,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           aria-selected={leaderboardMode === 'directory'}
                           data-testid="public-hub-tab-directory"
                           onClick={() => setLeaderboardMode('directory')}
-                          className={`flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                          className={`min-w-0 w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-2 sm:px-4 py-2 rounded-lg text-[11px] sm:text-sm font-bold uppercase tracking-tight sm:tracking-wider text-center leading-tight transition-all truncate cursor-pointer ${
                             leaderboardMode === 'directory'
                               ? 'bg-[#132F4C] text-white border-b-2 border-[#00E5FF] shadow-2xs'
                               : 'text-[#B8C4D0] hover:text-white'
@@ -521,28 +521,32 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       </div>
 
                       {leaderboardMode === 'top_performers' && (
-                        <div className="flex sm:inline-flex w-full sm:w-auto bg-white p-1 rounded-xl border border-slate-200/80">
+                        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-white p-1 rounded-xl border border-slate-200/80 gap-1">
                           <button
                             type="button"
+                            data-testid="public-hub-division-hs"
                             onClick={() => setDivisionTab('HS')}
-                            className={`flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                            className={`min-w-0 w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider text-center leading-tight transition-all truncate cursor-pointer ${
                               divisionTab === 'HS'
                                 ? 'bg-[#0A192F] text-[#00E5FF] shadow-2xs'
                                 : 'text-[#475569] hover:text-[#0A192F]'
                             }`}
                           >
-                            High School (9–12)
+                            <span className="sm:hidden">HS (9–12)</span>
+                            <span className="hidden sm:inline">High School (9–12)</span>
                           </button>
                           <button
                             type="button"
+                            data-testid="public-hub-division-ms"
                             onClick={() => setDivisionTab('MS')}
-                            className={`flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                            className={`min-w-0 w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider text-center leading-tight transition-all truncate cursor-pointer ${
                               divisionTab === 'MS'
                                 ? 'bg-[#0A192F] text-[#00E5FF] shadow-2xs'
                                 : 'text-[#475569] hover:text-[#0A192F]'
                             }`}
                           >
-                            Middle School (6–8)
+                            <span className="sm:hidden">MS (6–8)</span>
+                            <span className="hidden sm:inline">Middle School (6–8)</span>
                           </button>
                         </div>
                       )}
@@ -642,14 +646,14 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         <button
                           type="button"
                           onClick={handleOpenSignup}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
+                          className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] text-white text-xs font-extrabold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]"
                         >
                           Create Free Account
                         </button>
                         <button
                           type="button"
                           onClick={handleOpenSignIn}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#B8C4D0] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider transition-colors"
+                          className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#B8C4D0] text-[#0A192F] text-xs font-extrabold uppercase tracking-wider transition-colors"
                         >
                           Sign In
                         </button>
@@ -725,7 +729,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                     <span className="text-xs sm:text-sm font-medium text-[#475569] font-metric tabular-nums truncate">
                                       {entry.position || 'ATH'}
                                       {entry.gradYear ? ` • '${String(entry.gradYear).slice(-2)}` : ''}
-                                      {entry.state ? ` • ${entry.state}` : ''}
+                                      {String(entry.state || '').trim() ? ` • ${String(entry.state).trim()}` : ''}
                                     </span>
                                   </div>
                                 </div>
@@ -878,7 +882,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                       <button
                         type="button"
                         onClick={() => setLeaderboardMode('directory')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] text-xs font-bold uppercase tracking-wider cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0A192F] text-[#00E5FF] text-xs font-bold uppercase tracking-wider cursor-pointer"
                       >
                         Search Full Athlete Directory
                       </button>
@@ -921,10 +925,21 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                 variant="shield-compact"
                               />
                             </div>
-                            <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
-                              {player.primaryPos} <span className="text-slate-300 mx-1">•</span>
-                              <span className="font-metric tabular-nums">&apos;{String(player.gradYear || '').slice(-2) || 'N/A'}</span>
-                              <span className="text-slate-300 mx-1">•</span> {player.state}
+                            <p
+                              data-testid="top-performer-meta"
+                              className="text-xs font-medium text-slate-500 truncate mt-0.5"
+                            >
+                              {player.primaryPos || 'ATH'}
+                              <span className="text-slate-300 mx-1">•</span>
+                              <span className="font-metric tabular-nums">
+                                &apos;{String(player.gradYear || '').slice(-2) || 'N/A'}
+                              </span>
+                              {String(player.state || '').trim() ? (
+                                <>
+                                  <span className="text-slate-300 mx-1">•</span>{' '}
+                                  <span>{String(player.state).trim()}</span>
+                                </>
+                              ) : null}
                             </p>
                           </div>
 
@@ -1030,10 +1045,10 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                                     <span>{schoolLabel}</span>
                                   </>
                                 ) : null}
-                                {player.state ? (
+                                {String(player.state || '').trim() ? (
                                   <>
                                     <span className="text-slate-300 mx-1">•</span>
-                                    <span>{player.state}</span>
+                                    <span>{String(player.state).trim()}</span>
                                   </>
                                 ) : null}
                               </p>
