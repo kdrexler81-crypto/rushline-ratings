@@ -2143,24 +2143,26 @@ export const ProfilePage = ({
 
       {/* 3. SELF-SERVICE CUSTOMIZATION MODAL (SECTIONS 1–4) */}
       {isEditModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden my-8">
-            <div className="bg-slate-950 text-white p-6 flex justify-between items-center border-b border-slate-800">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto animate-in fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden my-auto">
+            <div className="bg-slate-950 text-white p-5 sm:p-6 flex justify-between items-center gap-3 border-b border-slate-800 shrink-0">
+              <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5">
                   <Shield size={12} /> Verified Clinic Metrics Remain Protected
                 </span>
                 <h3 className="text-xl font-extrabold tracking-tight mt-1">Customize Athlete Profile</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close Customize Athlete Profile modal"
                 onClick={() => setIsEditModalOpen(false)}
-                className="text-slate-400 hover:text-white bg-white/10 hover:bg-white/20 p-2 rounded-lg transition-colors"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-400 hover:text-white bg-white/10 hover:bg-white/20 rounded-xl transition-colors shrink-0"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCustomProfile} className="p-6 sm:p-8 max-h-[80vh] overflow-y-auto space-y-6">
+            <form onSubmit={handleSaveCustomProfile} className="flex-1 overflow-y-auto p-5 sm:p-8 space-y-6">
               {/* Photo Upload */}
               <div className="flex flex-col sm:flex-row items-center gap-5 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <AthleteAvatar
@@ -2199,22 +2201,22 @@ export const ProfilePage = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Full Name</label>
-                    <input required type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input required type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">High School / Club Team</label>
-                    <input type="text" placeholder="e.g. Roxbury HS / NJ Flag" value={editForm.externalClub} onChange={(e) => setEditForm({ ...editForm, externalClub: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="e.g. Roxbury HS / NJ Flag" value={editForm.externalClub} onChange={(e) => setEditForm({ ...editForm, externalClub: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Primary Pos</label>
-                      <select value={editForm.primaryPos} onChange={(e) => setEditForm({ ...editForm, primaryPos: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]">
+                      <select value={editForm.primaryPos} onChange={(e) => setEditForm({ ...editForm, primaryPos: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]">
                         {['QB', 'WR', 'RB', 'C', 'DB', 'LB', 'RUSH', 'RUSHER', 'ATH'].map((pos) => <option key={pos} value={pos}>{pos}</option>)}
                       </select>
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Secondary Pos</label>
-                      <select value={editForm.secondaryPos} onChange={(e) => setEditForm({ ...editForm, secondaryPos: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]">
+                      <select value={editForm.secondaryPos} onChange={(e) => setEditForm({ ...editForm, secondaryPos: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]">
                         <option value="">None</option>
                         {['QB', 'WR', 'RB', 'C', 'DB', 'LB', 'RUSH', 'RUSHER', 'ATH'].map((pos) => <option key={pos} value={pos}>{pos}</option>)}
                       </select>
@@ -2223,21 +2225,21 @@ export const ProfilePage = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Grad Year</label>
-                      <input type="number" placeholder="2027" value={editForm.gradYear} onChange={(e) => setEditForm({ ...editForm, gradYear: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="number" placeholder="2027" value={editForm.gradYear} onChange={(e) => setEditForm({ ...editForm, gradYear: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">State</label>
-                      <input type="text" maxLength="2" placeholder="NJ" value={editForm.state} onChange={(e) => setEditForm({ ...editForm, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium uppercase focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="text" maxLength="2" placeholder="NJ" value={editForm.state} onChange={(e) => setEditForm({ ...editForm, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium uppercase focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Height</label>
-                      <input type="text" placeholder={`e.g. 5'6"`} value={editForm.height || ''} onChange={(e) => setEditForm({ ...editForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="text" placeholder={`e.g. 5'6"`} value={editForm.height || ''} onChange={(e) => setEditForm({ ...editForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Weight (lbs)</label>
-                      <input type="number" placeholder="e.g. 125" value={editForm.weight || ''} onChange={(e) => setEditForm({ ...editForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="number" placeholder="e.g. 125" value={editForm.weight || ''} onChange={(e) => setEditForm({ ...editForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                   </div>
                 </div>
@@ -2251,27 +2253,27 @@ export const ProfilePage = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Cumulative GPA</label>
-                    <input type="text" placeholder="e.g. 3.85" value={editForm.gpa} onChange={(e) => setEditForm({ ...editForm, gpa: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="e.g. 3.85" value={editForm.gpa} onChange={(e) => setEditForm({ ...editForm, gpa: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">SAT / ACT</label>
-                    <input type="text" placeholder="e.g. 1280" value={editForm.satAct} onChange={(e) => setEditForm({ ...editForm, satAct: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="e.g. 1280" value={editForm.satAct} onChange={(e) => setEditForm({ ...editForm, satAct: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium font-metric focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Twitter / X</label>
-                    <input type="text" placeholder="@handle" value={editForm.twitter} onChange={(e) => setEditForm({ ...editForm, twitter: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="@handle" value={editForm.twitter} onChange={(e) => setEditForm({ ...editForm, twitter: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Instagram</label>
-                    <input type="text" placeholder="@handle" value={editForm.instagram} onChange={(e) => setEditForm({ ...editForm, instagram: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="@handle" value={editForm.instagram} onChange={(e) => setEditForm({ ...editForm, instagram: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">YouTube</label>
-                    <input type="text" placeholder="https://youtube.com/@..." value={editForm.youtube} onChange={(e) => setEditForm({ ...editForm, youtube: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="https://youtube.com/@..." value={editForm.youtube} onChange={(e) => setEditForm({ ...editForm, youtube: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">TikTok</label>
-                    <input type="text" placeholder="@handle" value={editForm.tiktok} onChange={(e) => setEditForm({ ...editForm, tiktok: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="@handle" value={editForm.tiktok} onChange={(e) => setEditForm({ ...editForm, tiktok: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                 </div>
 
@@ -2279,20 +2281,20 @@ export const ProfilePage = ({
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Highlight Tape URL or Embed Code (YouTube / Hudl / Google Drive / FieldLevel)</label>
                     <HighlightLinkHelp />
-                    <input type="text" placeholder="Paste YouTube, Hudl, Google Drive, or FieldLevel URL — or <iframe src=&quot;...&quot;> embed code" value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                    <input type="text" placeholder="Paste YouTube, Hudl, Google Drive, or FieldLevel URL — or <iframe src=&quot;...&quot;> embed code" value={editForm.hudlLink} onChange={(e) => setEditForm({ ...editForm, hudlLink: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Full Hudl Profile URL</label>
-                      <input type="url" placeholder="https://www.hudl.com/profile/..." value={editForm.hudlProfileUrl || ''} onChange={(e) => setEditForm({ ...editForm, hudlProfileUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="url" placeholder="https://www.hudl.com/profile/..." value={editForm.hudlProfileUrl || ''} onChange={(e) => setEditForm({ ...editForm, hudlProfileUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">MaxPreps Profile URL</label>
-                      <input type="url" placeholder="https://www.maxpreps.com/..." value={editForm.maxPrepsUrl || ''} onChange={(e) => setEditForm({ ...editForm, maxPrepsUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="url" placeholder="https://www.maxpreps.com/..." value={editForm.maxPrepsUrl || ''} onChange={(e) => setEditForm({ ...editForm, maxPrepsUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">NCSA Recruiting URL</label>
-                      <input type="url" placeholder="https://www.ncsasports.org/..." value={editForm.ncsaUrl || ''} onChange={(e) => setEditForm({ ...editForm, ncsaUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
+                      <input type="url" placeholder="https://www.ncsasports.org/..." value={editForm.ncsaUrl || ''} onChange={(e) => setEditForm({ ...editForm, ncsaUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]" />
                     </div>
                   </div>
                   <div>
@@ -2302,7 +2304,7 @@ export const ProfilePage = ({
                       placeholder="Paste 1 to 3 public Instagram Reel links..."
                       value={editForm.instagramReelsUrl || ''}
                       onChange={(e) => setEditForm({ ...editForm, instagramReelsUrl: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]"
+                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:bg-white focus:border-[#00E5FF]"
                     />
                   </div>
                 </div>

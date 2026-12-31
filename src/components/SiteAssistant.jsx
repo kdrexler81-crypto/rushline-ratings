@@ -173,7 +173,7 @@ export const SiteAssistant = ({ userRole, hasMobileBottomNav = false }) => {
         <div
           role="dialog"
           aria-label={`${BRAND_NAME} AI Assistant`}
-          className="mb-3 w-[calc(100vw-2rem)] sm:w-96 max-h-[70vh] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4"
+          className="mb-3 w-[calc(100vw-2rem)] sm:w-96 max-h-[min(70dvh,calc(100dvh-7rem))] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4"
         >
           {/* Header */}
           <div className="bg-[#0A192F] text-white px-4 py-3.5 border-b border-[#132F4C] flex items-center justify-between gap-3 shrink-0">
@@ -207,9 +207,9 @@ export const SiteAssistant = ({ userRole, hasMobileBottomNav = false }) => {
               type="button"
               onClick={() => setIsOpen(false)}
               aria-label="Close AI Assistant"
-              className="p-1.5 rounded-lg text-[#B8C4D0] hover:text-white hover:bg-[#132F4C] transition-colors shrink-0"
+              className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#B8C4D0] hover:text-white hover:bg-[#132F4C] transition-colors shrink-0"
             >
-              <X size={17} />
+              <X size={18} />
             </button>
           </div>
 
@@ -243,7 +243,7 @@ export const SiteAssistant = ({ userRole, hasMobileBottomNav = false }) => {
                         type="button"
                         disabled={loading || isAtLimit}
                         onClick={() => sendMessage(prompt)}
-                        className={`text-left text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-2xs transition-colors ${theme.chipHoverClass}`}
+                        className={`min-h-[44px] text-left text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-2xs transition-colors ${theme.chipHoverClass}`}
                       >
                         {prompt}
                       </button>
@@ -316,15 +316,15 @@ export const SiteAssistant = ({ userRole, hasMobileBottomNav = false }) => {
                   onChange={(e) => setInput(e.target.value)}
                   disabled={loading}
                   placeholder="Ask a question..."
-                  className="flex-1 min-w-0 bg-slate-50 border border-[#B8C4D0] rounded-xl px-3.5 py-2 text-xs font-medium text-[#0A192F] placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 transition-colors"
+                  className="flex-1 min-w-0 min-h-[44px] bg-slate-50 border border-[#B8C4D0] rounded-xl px-3.5 py-2 text-base sm:text-xs font-medium text-[#0A192F] placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 transition-colors"
                 />
                 <button
                   type="submit"
                   disabled={loading || !input.trim()}
                   aria-label="Send message"
-                  className="w-9 h-9 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] border border-[#00E5FF]/40 text-[#00E5FF] flex items-center justify-center shrink-0 disabled:opacity-40 transition-colors shadow-xs"
+                  className="w-11 h-11 rounded-xl bg-[#0A192F] hover:bg-[#132F4C] border border-[#00E5FF]/40 text-[#00E5FF] flex items-center justify-center shrink-0 disabled:opacity-40 transition-colors shadow-xs"
                 >
-                  {loading ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                  {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                 </button>
               </form>
             )}

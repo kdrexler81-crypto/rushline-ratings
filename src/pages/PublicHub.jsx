@@ -435,7 +435,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                         }
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full bg-white border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                        className="w-full min-h-[44px] bg-white border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                       />
                     </div>
                   )}
@@ -559,7 +559,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           data-testid="directory-filter-grad-year"
                           value={dirGradYear}
                           onChange={(e) => setDirGradYear(e.target.value)}
-                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                          className="min-h-[44px] sm:min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
                         >
                           <option value="all">All Grad Years</option>
                           {directoryFilterOptions.gradYears.map((yr) => (
@@ -574,7 +574,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           data-testid="directory-filter-position"
                           value={dirPosition}
                           onChange={(e) => setDirPosition(e.target.value)}
-                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                          className="min-h-[44px] sm:min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
                         >
                           <option value="all">All Positions</option>
                           {directoryFilterOptions.positions.map((pos) => (
@@ -589,7 +589,7 @@ export const PublicHub = ({ onSelect, onOpenLogin }) => {
                           data-testid="directory-filter-state"
                           value={dirState}
                           onChange={(e) => setDirState(e.target.value)}
-                          className="min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
+                          className="min-h-[44px] sm:min-h-[40px] w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF]"
                         >
                           <option value="all">All States</option>
                           {directoryFilterOptions.states.map((st) => (

@@ -426,7 +426,7 @@ export const SanctioningTrackerPage = () => {
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search state or association..."
                   aria-label="Search state or governing association"
-                  className="w-full bg-white border border-slate-200/80 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:ring-2 focus:ring-[#00E5FF]"
+                  className="w-full min-h-[44px] bg-white border border-slate-200/80 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:outline-none focus:ring-2 focus:ring-[#00E5FF]"
                 />
               </div>
 
@@ -434,7 +434,7 @@ export const SanctioningTrackerPage = () => {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter by sanctioning status"
-                className="bg-white border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:outline-none focus:ring-2 focus:ring-[#00E5FF]"
+                className="min-h-[44px] bg-white border border-slate-200/80 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold text-[#0A192F] focus:outline-none focus:ring-2 focus:ring-[#00E5FF]"
               >
                 <option value="all">All Statuses (50 States)</option>
                 <option value="sanctioned">Sanctioned Only</option>

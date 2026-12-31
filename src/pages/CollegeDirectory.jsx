@@ -421,7 +421,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 placeholder="Search school, city, state, or conference..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-[#F8FAFC] border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-11 pr-4 py-3 text-[15px] font-medium focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 text-[#0A192F] placeholder-slate-400 rounded-xl pl-11 pr-4 py-3 text-base sm:text-[15px] font-medium focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               />
             </div>
 
@@ -432,7 +432,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 data-testid="college-division-filter"
                 value={selectedDivision}
                 onChange={(e) => handleDivisionChange(e.target.value)}
-                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-base sm:text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {DIVISIONS.map((div) => (
                   <option key={div.value} value={div.value}>{div.label}</option>
@@ -448,7 +448,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 value={selectedConference}
                 disabled={availableConferences.length <= 1}
                 onChange={(e) => setSelectedConference(e.target.value)}
-                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-base sm:text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {availableConferences.map((conf) => (
                   <option key={conf} value={conf}>
@@ -464,7 +464,7 @@ export const CollegeDirectory = ({ onBack }) => {
                 data-testid="college-state-filter"
                 value={selectedState}
                 onChange={(e) => handleStateChange(e.target.value)}
-                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="w-full bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-3 text-base sm:text-[15px] font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               >
                 {availableStates.map((st) => (
                   <option key={st} value={st}>{st === 'All' ? 'All States' : st}</option>

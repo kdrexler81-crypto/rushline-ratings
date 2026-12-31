@@ -266,7 +266,7 @@ export const Footer = () => {
                     setEmail(e.target.value);
                     if (briefingError) setBriefingError('');
                   }}
-                  className="w-full bg-[#132F4C] border border-slate-700/60 rounded-xl px-4 py-3 text-sm font-medium text-white placeholder:text-[#B8C4D0]/70 focus:outline-none focus:border-[#00E5FF] disabled:opacity-60"
+                  className="w-full bg-[#132F4C] border border-slate-700/60 rounded-xl px-4 py-3 text-base sm:text-sm font-medium text-white placeholder:text-[#B8C4D0]/70 focus:outline-none focus:border-[#00E5FF] disabled:opacity-60"
                 />
                 <button
                   type="submit"

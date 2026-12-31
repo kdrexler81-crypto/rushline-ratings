@@ -362,7 +362,7 @@ export const ClaimInvitePage = ({ onOpenLogin }) => {
                   if (codeError) setCodeError('');
                 }}
                 disabled={submittingCode}
-                className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold uppercase tracking-wider tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                className="flex-1 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-mono font-bold uppercase tracking-wider tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
               />
               <button
                 type="submit"

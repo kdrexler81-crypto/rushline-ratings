@@ -1256,7 +1256,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                       placeholder="Search by athlete name, high school, club, or city..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full bg-white border border-[#B8C4D0] rounded-xl pl-10 pr-4 py-2.5 text-xs font-semibold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                      className="w-full bg-white border border-[#B8C4D0] rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-xs font-semibold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1264,7 +1264,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                       aria-label="Filter by Graduation Year"
                       value={yearFilter}
                       onChange={(e) => setYearFilter(e.target.value)}
-                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                     >
                       {uniqueYears.map(yr => <option key={yr} value={yr}>{yr === 'All' ? 'All Grad Years' : `Class of ${yr}`}</option>)}
                     </select>
@@ -1272,7 +1272,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                       aria-label="Filter by Position"
                       value={posFilter}
                       onChange={(e) => setPosFilter(e.target.value)}
-                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                     >
                       {uniquePositions.map(pos => <option key={pos} value={pos}>{pos === 'All' ? 'All Positions' : pos}</option>)}
                     </select>
@@ -1280,7 +1280,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                       aria-label="Filter by State"
                       value={stateFilter}
                       onChange={(e) => setStateFilter(e.target.value)}
-                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                      className="bg-white border border-[#B8C4D0] rounded-xl px-3 py-2.5 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                     >
                       {uniqueStates.map(st => <option key={st} value={st}>{st === 'All' ? 'All States' : st}</option>)}
                     </select>
@@ -1472,7 +1472,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                    
                    <div className="p-4 bg-white border-t border-slate-100">
                      <form onSubmit={handleSendMessage} className="flex gap-3 relative">
-                       <input type="text" placeholder={`Secure message to ${activeAthlete.name}...`} className="flex-1 bg-slate-50 border border-slate-200 rounded-full pl-5 pr-14 py-3 text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] transition-all" value={messageContent} onChange={e => setMessageContent(e.target.value)} />
+                       <input type="text" placeholder={`Secure message to ${activeAthlete.name}...`} className="flex-1 bg-slate-50 border border-slate-200 rounded-full pl-5 pr-14 py-3 text-base sm:text-sm font-medium focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] transition-all" value={messageContent} onChange={e => setMessageContent(e.target.value)} />
                        <button type="submit" disabled={sendingMessage || !messageContent.trim()} className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-[#0A192F] hover:bg-[#132F4C] disabled:bg-slate-300 text-white rounded-full flex items-center justify-center transition-colors shadow-sm">
                          {sendingMessage ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} className="ml-0.5" />}
                        </button>
@@ -1693,7 +1693,7 @@ export const RecruiterPortal = ({ onSelect }) => {
                     placeholder="Search name, school, club..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-base sm:text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
                   />
                 </div>
 
@@ -1702,21 +1702,21 @@ export const RecruiterPortal = ({ onSelect }) => {
                   <select
                     value={posFilter}
                     onChange={(e) => setPosFilter(e.target.value)}
-                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
+                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-base sm:text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
                   >
                     {uniquePositions.map(pos => <option key={pos} value={pos}>{pos === 'All' ? 'Pos' : pos}</option>)}
                   </select>
                   <select
                     value={yearFilter}
                     onChange={(e) => setYearFilter(e.target.value)}
-                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
+                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-base sm:text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
                   >
                     {uniqueYears.map(yr => <option key={yr} value={yr}>{yr === 'All' ? 'Class' : yr}</option>)}
                   </select>
                   <select
                     value={stateFilter}
                     onChange={(e) => setStateFilter(e.target.value)}
-                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
+                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-base sm:text-[11px] font-bold text-slate-700 focus:outline-none focus:border-[#00E5FF]"
                   >
                     {uniqueStates.map(st => <option key={st} value={st}>{st === 'All' ? 'State' : st}</option>)}
                   </select>

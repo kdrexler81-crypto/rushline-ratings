@@ -681,7 +681,7 @@ export const CampCalendar = () => {
                 placeholder="Search school, event, tournament, or city..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl pl-11 pr-4 py-2.5 text-sm font-medium text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
+                className="w-full min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl pl-11 pr-4 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
               />
             </div>
 
@@ -693,7 +693,7 @@ export const CampCalendar = () => {
                 setQuickScopeTouched(true);
                 setSelectedLocation(e.target.value);
               }}
-              className="lg:col-span-3 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-3 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               <option value="All">All States &amp; Regions</option>
               <optgroup label="Regions">
@@ -719,7 +719,7 @@ export const CampCalendar = () => {
               data-testid="events-date-filter"
               value={selectedDateRange}
               onChange={(e) => setSelectedDateRange(e.target.value)}
-              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               {DATE_RANGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -733,7 +733,7 @@ export const CampCalendar = () => {
               data-testid="events-format-filter"
               value={selectedFormat}
               onChange={(e) => setSelectedFormat(e.target.value)}
-              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
+              className="lg:col-span-2 min-h-[44px] bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold text-[#0A192F] focus:bg-white focus:outline-none focus:border-[#007A99]"
             >
               {FORMAT_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

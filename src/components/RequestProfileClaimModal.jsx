@@ -151,10 +151,10 @@ export const RequestProfileClaimModal = ({
       aria-modal="true"
       aria-labelledby="request-profile-claim-title"
       data-testid="request-profile-claim-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-xs p-3.5 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden my-auto">
-        <div className="bg-[#0A192F] text-white px-5 py-4 flex items-start justify-between gap-3 border-b-2 border-[#00E5FF]">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden my-auto">
+        <div className="bg-[#0A192F] text-white px-5 py-4 flex items-start justify-between gap-3 border-b-2 border-[#00E5FF] shrink-0">
           <div className="min-w-0">
             <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#00E5FF]">
               Profile Verification
@@ -175,13 +175,13 @@ export const RequestProfileClaimModal = ({
             type="button"
             aria-label="Close Claim This Profile modal"
             onClick={() => !submitting && onClose()}
-            className="text-[#B8C4D0] hover:text-white bg-white/10 hover:bg-white/20 p-2 rounded-lg transition-colors shrink-0 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-[#B8C4D0] hover:text-white bg-white/10 hover:bg-white/20 rounded-xl transition-colors shrink-0 cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="p-5 sm:p-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
             Use the email address from your clinic registration for an instant invite link, or add a short note so our coaching staff can verify and send your link.
           </p>
@@ -208,7 +208,7 @@ export const RequestProfileClaimModal = ({
                     if (errorMsg) setErrorMsg('');
                   }}
                   disabled={submitting}
-                  className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                  className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                 />
               </div>
 
@@ -234,7 +234,7 @@ export const RequestProfileClaimModal = ({
                     if (errorMsg) setErrorMsg('');
                   }}
                   disabled={submitting}
-                  className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+                  className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-semibold tabular-nums text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
                 />
               </div>
             </div>
@@ -291,7 +291,7 @@ export const RequestProfileClaimModal = ({
                 if (errorMsg) setErrorMsg('');
               }}
               disabled={submitting}
-              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
             />
           </div>
 
@@ -314,7 +314,7 @@ export const RequestProfileClaimModal = ({
                 if (errorMsg) setErrorMsg('');
               }}
               disabled={submitting}
-              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
+              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30"
             />
           </div>
 
@@ -334,7 +334,7 @@ export const RequestProfileClaimModal = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               disabled={submitting}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 resize-none"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-medium text-[#0A192F] focus:outline-none focus:bg-white focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 resize-none"
             />
           </div>
 

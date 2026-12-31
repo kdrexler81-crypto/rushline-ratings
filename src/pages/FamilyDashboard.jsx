@@ -1737,7 +1737,7 @@ export const FamilyDashboard = ({ viewMode }) => {
                           data-testid="parent-athlete-switcher"
                           value={myLinkedAthlete.id}
                           onChange={(e) => setSelectedParentAthleteId(e.target.value)}
-                          className="min-h-[38px] max-w-full bg-[#F8FAFC] border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 cursor-pointer tabular-nums"
+                          className="min-h-[44px] sm:min-h-[38px] max-w-full bg-[#F8FAFC] border border-slate-300 rounded-xl px-3 py-1.5 text-base sm:text-xs font-bold text-[#0A192F] focus:outline-none focus:border-[#00E5FF] focus:ring-2 focus:ring-[#00E5FF]/30 cursor-pointer tabular-nums"
                         >
                           {linkedAthletes.map((ath) => (
                             <option key={ath.id} value={ath.id}>

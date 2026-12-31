@@ -275,18 +275,32 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
   const InputLabel = ({ children }) => <label className="text-xs font-bold text-[#475569] block mb-1.5 uppercase tracking-wider">{children}</label>;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-sm p-4 animate-in fade-in overflow-y-auto">
-      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-md shadow-2xl relative overflow-hidden my-8">
-        <div className="absolute top-0 left-0 w-full h-1.5" style={{ background: getActiveColor() }}></div>
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-[#0A192F] transition-colors bg-[#F8FAFC] p-2 rounded-full z-10"><X size={18} /></button>
-        
-        <div className="p-6 sm:p-8 max-h-[85vh] overflow-y-auto">
-          <div className="flex flex-wrap gap-1.5 mb-8 bg-[#F8FAFC] p-1.5 rounded-xl border border-slate-200/80">
-            <button type="button" onClick={() => { setMode('admin'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode === 'admin' ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Admin</button>
-            <button type="button" onClick={() => { setMode('recruiter_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('recruiter') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Scout</button>
-            <button type="button" onClick={() => { setMode('parent_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('parent') ? 'bg-white shadow-sm text-[#059669]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Parent</button>
-            <button type="button" onClick={() => { setMode('athlete_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('athlete') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Athlete</button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/70 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in overflow-y-auto">
+      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-md max-h-[calc(100dvh-1.5rem)] flex flex-col shadow-2xl relative overflow-hidden my-auto">
+        <div className="shrink-0 relative pt-4 px-5 sm:px-8 pb-3 bg-white border-b border-slate-100">
+          <div className="absolute top-0 left-0 w-full h-1.5" style={{ background: getActiveColor() }}></div>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+              Account Access
+            </span>
+            <button
+              type="button"
+              aria-label="Close login modal"
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-400 hover:text-[#0A192F] transition-colors bg-[#F8FAFC] hover:bg-slate-100 rounded-xl shrink-0"
+            >
+              <X size={18} />
+            </button>
           </div>
+          <div className="flex flex-wrap gap-1.5 bg-[#F8FAFC] p-1.5 rounded-xl border border-slate-200/80">
+            <button type="button" onClick={() => { setMode('admin'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 min-h-[40px] py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode === 'admin' ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Admin</button>
+            <button type="button" onClick={() => { setMode('recruiter_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 min-h-[40px] py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('recruiter') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Scout</button>
+            <button type="button" onClick={() => { setMode('parent_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 min-h-[40px] py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('parent') ? 'bg-white shadow-sm text-[#059669]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Parent</button>
+            <button type="button" onClick={() => { setMode('athlete_login'); setShowReset(false); setError(''); setSuccessMsg(''); }} className={`flex-1 min-h-[40px] py-2 text-xs font-bold uppercase tracking-wider rounded-lg transition-all ${mode.includes('athlete') ? 'bg-white shadow-sm text-[#007A99]' : 'text-[#475569] hover:text-[#0A192F]'}`}>Athlete</button>
+          </div>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8">
 
           <div className="text-center mb-8">
             <div className="flex justify-center mb-4">
@@ -326,7 +340,7 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
                 <InputLabel>Account Email Address</InputLabel>
                 <div className="relative">
                   <User className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={18} />
-                  <input required type="email" placeholder="Enter your account email" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={username} onChange={e => setUsername(e.target.value)} />
+                  <input required type="email" placeholder="Enter your account email" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-base sm:text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={username} onChange={e => setUsername(e.target.value)} />
                 </div>
               </div>
               <button type="submit" disabled={loading} className="w-full hover:-translate-y-0.5 transition-all text-white font-bold py-4 rounded-xl uppercase tracking-wider text-sm shadow-lg mt-4 flex justify-center items-center gap-2" style={{ background: getActiveColor() }}>
@@ -344,7 +358,7 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
               <InputLabel>{mode === 'recruiter_signup' ? 'University Email (.edu)' : 'Email Address'}</InputLabel>
               <div className="relative">
                 <User className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={18} />
-                <input required type="email" placeholder="Enter email" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={username} onChange={e => setUsername(e.target.value)} />
+                <input required type="email" placeholder="Enter email" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-base sm:text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={username} onChange={e => setUsername(e.target.value)} />
               </div>
             </div>
             <div>
@@ -362,7 +376,7 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
               </div>
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={18} />
-                <input required type="password" placeholder="Enter password" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={password} onChange={e => setPassword(e.target.value)} />
+                <input required type="password" placeholder="Enter password" className="w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-xl pl-11 pr-4 py-3 text-base sm:text-sm font-medium focus:outline-none focus:ring-2 transition-all" style={{ borderColor: getActiveColor() }} value={password} onChange={e => setPassword(e.target.value)} />
               </div>
             </div>
 
@@ -370,7 +384,7 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
               <div className="space-y-3 pt-2">
                 <div>
                   <InputLabel>Coach Full Name</InputLabel>
-                  <input required type="text" placeholder="Coach Jane Doe" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-[#00E5FF] focus:ring-2 transition-all" value={coachName} onChange={e => setCoachName(e.target.value)} />
+                  <input required type="text" placeholder="Coach Jane Doe" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:border-[#00E5FF] focus:ring-2 transition-all" value={coachName} onChange={e => setCoachName(e.target.value)} />
                 </div>
                 <div>
                   <InputLabel>Claim Your Exact Program</InputLabel>
@@ -379,13 +393,13 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
                     placeholder="Type to filter colleges (e.g. Keiser, NJ, Florida)..."
                     value={collegeSearch}
                     onChange={(e) => setCollegeSearch(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs font-semibold mb-2 focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-base sm:text-xs font-semibold mb-2 focus:outline-none focus:border-[#00E5FF]"
                   />
                   <select
                     required
                     value={selectedCollegeId}
                     onChange={(e) => setSelectedCollegeId(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-semibold focus:outline-none focus:border-[#00E5FF] focus:ring-2 transition-all"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#00E5FF] focus:ring-2 transition-all"
                   >
                     <option value="" disabled>-- Select Your University ({filteredColleges.length}) --</option>
                     {filteredColleges.map((c) => (
@@ -401,17 +415,17 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
             {(mode === 'parent_signup' || mode === 'athlete_signup') && (
               <div className="space-y-4 pt-4 border-t border-slate-100">
                 <div className="grid grid-cols-2 gap-3">
-                  <div><InputLabel>Full Name</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={fullName} onChange={e => setFullName(e.target.value)} /></div>
-                  <div><InputLabel>Phone Number</InputLabel><input required type="tel" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={phone} onChange={e => setPhone(e.target.value)} /></div>
+                  <div><InputLabel>Full Name</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={fullName} onChange={e => setFullName(e.target.value)} /></div>
+                  <div><InputLabel>Phone Number</InputLabel><input required type="tel" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={phone} onChange={e => setPhone(e.target.value)} /></div>
                 </div>
 
                 {mode === 'parent_signup' && (
                   <>
-                    <div><InputLabel>Street Address</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={address} onChange={e => setAddress(e.target.value)} /></div>
+                    <div><InputLabel>Street Address</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={address} onChange={e => setAddress(e.target.value)} /></div>
                     <div className="grid grid-cols-3 gap-3">
-                      <div className="col-span-1"><InputLabel>City</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={city} onChange={e => setCity(e.target.value)} /></div>
-                      <div className="col-span-1"><InputLabel>State</InputLabel><input required type="text" maxLength="2" placeholder="NJ" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all uppercase" style={{ '--tw-ring-color': getActiveColor() }} value={stateCode} onChange={e => setStateCode(e.target.value.toUpperCase())} /></div>
-                      <div className="col-span-1"><InputLabel>Zip</InputLabel><input required type="text" maxLength="5" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={zip} onChange={e => setZip(e.target.value)} /></div>
+                      <div className="col-span-1"><InputLabel>City</InputLabel><input required type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={city} onChange={e => setCity(e.target.value)} /></div>
+                      <div className="col-span-1"><InputLabel>State</InputLabel><input required type="text" maxLength="2" placeholder="NJ" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all uppercase" style={{ '--tw-ring-color': getActiveColor() }} value={stateCode} onChange={e => setStateCode(e.target.value.toUpperCase())} /></div>
+                      <div className="col-span-1"><InputLabel>Zip</InputLabel><input required type="text" maxLength="5" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={zip} onChange={e => setZip(e.target.value)} /></div>
                     </div>
                   </>
                 )}
@@ -421,14 +435,14 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess, onNavigateToSignup, initi
                   <div className="space-y-4">
                     <div>
                       <InputLabel>Select Athlete Profile</InputLabel>
-                      <select required className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={selectedAthleteId} onChange={e => setSelectedAthleteId(e.target.value)}>
+                      <select required className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={selectedAthleteId} onChange={e => setSelectedAthleteId(e.target.value)}>
                         <option value="" disabled>-- Choose Profile --</option>
                         {sortedPlayers.map(p => <option key={p.id} value={p.id}>{p.name} ({p.gradYear})</option>)}
                       </select>
                     </div>
                     <div>
                       <InputLabel>Family Access Code</InputLabel>
-                      <input required type="text" maxLength="32" placeholder="e.g. K7M9P2Q4W8" className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-bold tracking-widest uppercase focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={accessCode} onChange={e => setAccessCode(e.target.value.toUpperCase())} />
+                      <input required type="text" maxLength="32" placeholder="e.g. K7M9P2Q4W8" className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-base sm:text-sm font-bold tracking-widest uppercase focus:outline-none focus:ring-2 transition-all" style={{ '--tw-ring-color': getActiveColor() }} value={accessCode} onChange={e => setAccessCode(e.target.value.toUpperCase())} />
                       <p className="text-[9px] font-bold text-slate-400 mt-1.5 uppercase tracking-wider">Provided by your coach to secure this profile.</p>
                     </div>
                   </div>

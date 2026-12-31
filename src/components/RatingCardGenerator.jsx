@@ -1106,9 +1106,9 @@ export const RatingCardGenerator = ({
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
     >
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden my-auto">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden my-auto">
         {/* Light-Mode Modal Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shrink-0">
           <div className="min-w-0">
             <h3 className="text-base sm:text-lg font-extrabold text-[#0A192F] uppercase tracking-tight">
               RushLine Rating Card
@@ -1122,7 +1122,7 @@ export const RatingCardGenerator = ({
               type="button"
               onClick={onClose}
               aria-label="Close Rating Card Generator"
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0"
             >
               <X size={18} />
             </button>
@@ -1130,8 +1130,8 @@ export const RatingCardGenerator = ({
         </div>
 
         {/* Canvas Preview Container (Midnight Navy + Cyan lives strictly inside the canvas) */}
-        <div className="p-4 sm:p-5 bg-slate-50 flex flex-col items-center gap-4">
-          <div className="w-full max-w-[340px] sm:max-w-[380px] aspect-[4/5] rounded-xl overflow-hidden shadow-lg border border-slate-200 bg-[#0A192F]">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 bg-slate-50 flex flex-col items-center gap-4">
+          <div className="w-full max-w-[260px] sm:max-w-[360px] aspect-[4/5] rounded-xl overflow-hidden shadow-lg border border-slate-200 bg-[#0A192F] shrink-0">
             <canvas
               ref={canvasRef}
               width={CARD_WIDTH}
