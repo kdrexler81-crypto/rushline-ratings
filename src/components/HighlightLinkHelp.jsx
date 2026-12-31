@@ -61,6 +61,23 @@ const PLATFORM_GUIDES = [
     ),
   },
   {
+    id: 'instagram',
+    label: 'Instagram',
+    body: (
+      <>
+        Paste a public <strong className="text-[#0A192F]">Reel</strong> link (
+        <code className="font-mono text-[11px] bg-white border border-slate-200 rounded px-1 py-0.5 text-[#0A192F]">
+          instagram.com/reel/...
+        </code>{' '}
+        or{' '}
+        <code className="font-mono text-[11px] bg-white border border-slate-200 rounded px-1 py-0.5 text-[#0A192F]">
+          /p/...
+        </code>
+        ). Story Highlights and private accounts open as external links.
+      </>
+    ),
+  },
+  {
     id: 'fieldlevel',
     label: 'FieldLevel',
     body: (
@@ -136,7 +153,7 @@ export const HighlightLinkHelp = ({ className = '' }) => {
           <p className="text-[11px] font-semibold text-slate-500 border-t border-slate-200/80 pt-2">
             Tip: You can paste either a regular link or a raw{' '}
             <code className="font-mono text-[#0A192F]">&lt;iframe ...&gt;</code> embed code from
-            YouTube, Hudl, or Google Drive.
+            YouTube, Hudl, Google Drive, or Instagram.
           </p>
         </div>
       )}

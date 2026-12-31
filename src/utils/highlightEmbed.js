@@ -1,5 +1,5 @@
 // src/utils/highlightEmbed.js
-// Strict HTTPS-only highlight video URL parser & inline embed normalizer for YouTube, Hudl, Google Drive, and FieldLevel.
+// Strict HTTPS-only highlight video URL parser & inline embed normalizer for YouTube, Hudl, Google Drive, Instagram, and FieldLevel.
 
 const YOUTUBE_HOSTS = new Set([
   'www.youtube.com',
@@ -20,6 +20,11 @@ const GOOGLE_DRIVE_HOSTS = new Set([
   'drive.google.com',
 ]);
 
+const INSTAGRAM_HOSTS = new Set([
+  'www.instagram.com',
+  'instagram.com',
+]);
+
 const FIELDLEVEL_HOST_REGEX = /^(?:[a-z0-9-]+\.)*fieldlevel\.com$/;
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 const GOOGLE_DRIVE_ID_REGEX = /^[A-Za-z0-9_-]+$/;
@@ -27,6 +32,7 @@ const GOOGLE_DRIVE_FILE_PATH_REGEX = /^\/file\/d\/([A-Za-z0-9_-]+)\/(?:view|prev
 const HUDL_EMBED_PATH_REGEX = /^\/embed\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
 const HUDL_VIDEO_PATH_REGEX = /^\/video\/([A-Za-z0-9/_-]+?)\/?$/i;
 const HUDL_SHORT_PATH_REGEX = /^\/v\/([A-Za-z0-9_-]+)\/?$/i;
+const INSTAGRAM_MEDIA_PATH_REGEX = /^\/(reel|reels|p)\/([A-Za-z0-9_-]+)(?:\/embed)?\/?$/i;
 
 /**
  * Parses a highlight video URL and returns inline <iframe> embed instructions by default
@@ -181,7 +187,45 @@ export function getHighlightEmbed(rawUrl) {
     return null;
   }
 
-  // 4. FieldLevel — open in a new tab via branded link card (FieldLevel blocks cross-origin framing)
+  // 4. Instagram (/reel/{code}/, /reels/{code}/, /p/{code}/ -> 9:16 inline iframe embed;
+  //    non-embeddable paths like /stories/highlights/... or bare profiles -> type: 'link')
+  if (INSTAGRAM_HOSTS.has(host)) {
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (!cleanPath || cleanPath === '/') {
+      return null;
+    }
+
+    const mediaMatch = parsed.pathname.match(INSTAGRAM_MEDIA_PATH_REGEX);
+    if (mediaMatch) {
+      const mediaType = mediaMatch[1].toLowerCase() === 'p' ? 'p' : 'reel';
+      const shortcode = mediaMatch[2];
+      return {
+        type: 'iframe',
+        platform: 'instagram',
+        platformName: 'Instagram',
+        label: 'Instagram Highlight',
+        aspectRatio: '9:16',
+        embedUrl: `https://www.instagram.com/${mediaType}/${shortcode}/embed/`,
+        externalUrl: `https://www.instagram.com/${mediaType}/${shortcode}/`,
+        ctaLabel: 'Watch on Instagram',
+        helperText: 'Opens official highlight reel on Instagram in a new tab.',
+      };
+    }
+
+    return {
+      type: 'link',
+      platform: 'instagram',
+      platformName: 'Instagram',
+      label: 'Instagram Highlight',
+      aspectRatio: '9:16',
+      embedUrl: null,
+      externalUrl: parsed.href,
+      ctaLabel: 'Watch on Instagram',
+      helperText: 'Opens official highlight reel or profile on Instagram in a new tab.',
+    };
+  }
+
+  // 5. FieldLevel — open in a new tab via branded link card (FieldLevel blocks cross-origin framing)
   if (FIELDLEVEL_HOST_REGEX.test(host)) {
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
     if (!cleanPath || cleanPath === '/') {

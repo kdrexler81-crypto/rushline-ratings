@@ -72,22 +72,39 @@ const formatSocialUrl = (platform, value) => {
   return safeHttpUrl(`https://${clean}`);
 };
 
-const getInstagramReelEmbeds = (input = '') => {
-  if (!input || typeof input !== 'string') return [];
-  const regex = /instagram\.com\/(reel|reels|p)\/([a-zA-Z0-9_-]+)/gi;
+const getInstagramReelEmbeds = (reelsInput = '', fallbackInstagram = '') => {
+  const candidates = [];
+
+  if (typeof reelsInput === 'string' && reelsInput.trim()) {
+    const trimmed = reelsInput.trim();
+    const iframeMatches = Array.from(trimmed.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi));
+    for (const match of iframeMatches) {
+      if (match[1]) candidates.push(match[1].replace(/&amp;/gi, '&').trim());
+    }
+    const stripped = trimmed.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>|<iframe\b[^>]*>/gi, ' ');
+    for (const token of stripped.split(/[\s,]+/)) {
+      const clean = token.trim();
+      if (clean) candidates.push(clean);
+    }
+  } else if (typeof fallbackInstagram === 'string' && /instagram\.com\/(?:reel|reels|p)\//i.test(fallbackInstagram)) {
+    for (const token of fallbackInstagram.split(/[\s,]+/)) {
+      const clean = token.trim();
+      if (clean) candidates.push(clean);
+    }
+  }
+
   const seen = new Set();
   const embeds = [];
-  for (const match of input.matchAll(regex)) {
-    const type = match[1].toLowerCase() === 'p' ? 'p' : 'reel';
-    const code = match[2];
-    if (!seen.has(code)) {
-      seen.add(code);
-      embeds.push({
-        code,
-        originalUrl: `https://www.instagram.com/${type}/${code}/`,
-        embedUrl: `https://www.instagram.com/${type}/${code}/embed/`,
-      });
-    }
+  for (const raw of candidates) {
+    const embed = getHighlightEmbed(raw);
+    if (!embed || embed.platform !== 'instagram') continue;
+    const dedupeKey = embed.embedUrl || embed.externalUrl;
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    embeds.push({
+      ...embed,
+      key: dedupeKey,
+    });
     if (embeds.length >= 3) break;
   }
   return embeds;
@@ -940,7 +957,7 @@ export const ProfilePage = ({
   const highlightUrl = player.hudlLink || player.highlightUrl || player.videoUrl || player.filmLink || '';
   const highlightEmbed = getHighlightEmbed(highlightUrl);
   const safeHighlightHref = highlightEmbed?.externalUrl || safeHttpUrl(highlightUrl);
-  const reelEmbeds = getInstagramReelEmbeds(player.instagramReelsUrl || player.instagram || '');
+  const reelEmbeds = getInstagramReelEmbeds(player.instagramReelsUrl || '', player.instagram || '');
   const twitterHandle = player.twitter || player.social || '';
   const clinicHistory = Array.isArray(player.combineHistory)
     ? [...player.combineHistory].reverse()
@@ -1989,7 +2006,7 @@ export const ProfilePage = ({
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {reelEmbeds.map((reel) => (
-                        <InstagramReelCard key={reel.code} reel={reel} />
+                        <InstagramReelCard key={reel.key} embed={reel} playerName={player.name} />
                       ))}
                     </div>
                   </div>
@@ -2552,9 +2569,16 @@ function HighlightVideoBlock({ embed, fallbackUrl, playerName }) {
   }, [embed?.embedUrl, fallbackUrl]);
 
   if (embed?.type === 'iframe' && embed.embedUrl && !useFallbackCard) {
+    const isVertical = embed.aspectRatio === '9:16';
     return (
       <div data-testid={`highlight-embed-${embed.platform}`} className="w-full min-w-0">
-        <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200">
+        <div
+          className={
+            isVertical
+              ? 'relative w-full max-w-[360px] mx-auto aspect-[9/16] rounded-xl overflow-hidden bg-slate-950 border border-slate-200'
+              : 'relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200'
+          }
+        >
           <iframe
             src={embed.embedUrl}
             title={`${playerName || 'Athlete'} Highlight Reel`}
@@ -2802,38 +2826,92 @@ function SocialLinksRow({ player, twitterHandle }) {
   );
 }
 
-function InstagramReelCard({ reel }) {
+function InstagramReelCard({ embed, playerName }) {
+  const [useFallbackCard, setUseFallbackCard] = useState(false);
+
   useEffect(() => {
-    const processEmbeds = () => {
-      if (window.instgrm?.Embeds) window.instgrm.Embeds.process();
-    };
-    if (!document.getElementById('instagram-embed-script')) {
-      const script = document.createElement('script');
-      script.id = 'instagram-embed-script';
-      script.src = 'https://www.instagram.com/embed.js';
-      script.async = true;
-      script.onload = processEmbeds;
-      document.body.appendChild(script);
-    } else {
-      processEmbeds();
-    }
-  }, [reel.originalUrl]);
+    setUseFallbackCard(false);
+  }, [embed?.embedUrl, embed?.externalUrl]);
+
+  const externalHref = embed?.externalUrl || '';
+
+  if (embed?.type === 'iframe' && embed.embedUrl && !useFallbackCard) {
+    return (
+      <div
+        data-testid="instagram-reel-embed"
+        className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs flex flex-col justify-between min-w-0"
+      >
+        <div className="p-2.5 flex justify-center">
+          <div className="relative w-full max-w-[340px] aspect-[9/16] rounded-lg overflow-hidden bg-slate-950 border border-slate-200">
+            <iframe
+              src={embed.embedUrl}
+              title={`${playerName || 'Athlete'} Instagram Highlight Reel`}
+              loading="lazy"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+              onError={() => setUseFallbackCard(true)}
+              className="absolute inset-0 w-full h-full"
+              frameBorder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            />
+          </div>
+        </div>
+        <div className="px-3 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            data-testid="instagram-reel-toggle-card"
+            onClick={() => setUseFallbackCard(true)}
+            className="text-slate-500 hover:text-[#0A192F] font-medium transition-colors cursor-pointer"
+          >
+            Switch to link view
+          </button>
+          {externalHref && (
+            <a
+              href={externalHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-bold text-[#007A99] hover:text-[#0A192F] transition-colors whitespace-nowrap"
+            >
+              <span>{embed.ctaLabel || 'Watch on Instagram'} ↗</span>
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs flex flex-col justify-between">
-      <div className="p-2 flex justify-center overflow-hidden">
-        <blockquote
-          className="instagram-media"
-          data-instgrm-permalink={`${reel.originalUrl}?utm_source=ig_embed&utm_campaign=loading`}
-          data-instgrm-version="14"
-          style={{ background: '#FFF', border: 0, borderRadius: '10px', margin: '0 auto', maxWidth: '326px', minWidth: 0, width: '100%' }}
+    <div
+      data-testid="instagram-reel-link-card"
+      className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs flex flex-col justify-between min-w-0"
+    >
+      <div className="p-4 flex flex-col items-center justify-center text-center flex-1">
+        <a
+          href={externalHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex flex-col items-center justify-center py-8 px-4 text-center text-xs font-bold text-slate-600 hover:text-[#0A192F]"
         >
-          <a href={reel.originalUrl} target="_blank" rel="noreferrer" className="flex flex-col items-center justify-center py-12 px-4 text-center text-xs font-bold text-slate-600 hover:text-[#0A192F]">
-            <Video size={28} className="text-[#007A99] mb-2" /> View Highlight Reel on Instagram
-          </a>
-        </blockquote>
+          <Video size={28} className="text-[#007A99] mb-2" aria-hidden="true" />
+          <span>View Highlight Reel on Instagram</span>
+        </a>
+        {embed?.type === 'iframe' && embed.embedUrl && (
+          <button
+            type="button"
+            onClick={() => setUseFallbackCard(false)}
+            className="mt-1 text-xs font-bold text-[#007A99] hover:text-[#0A192F] transition-colors cursor-pointer"
+          >
+            Try inline player
+          </button>
+        )}
       </div>
-      <a href={reel.originalUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 hover:text-[#0A192F] bg-slate-50 border-t border-slate-200 transition-colors">
+      <a
+        href={externalHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center justify-center gap-1.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 hover:text-[#0A192F] bg-slate-50 border-t border-slate-200 transition-colors"
+      >
         Watch on Instagram <ExternalLink size={10} />
       </a>
     </div>

@@ -180,6 +180,79 @@ describe('getHighlightEmbed — YouTube, Hudl, Google Drive, FieldLevel & strict
     expect(getHighlightEmbed('https://www.fieldlevel.com/')).toBeNull();
   });
 
+  it('normalizes Instagram /reel/, /reels/, /p/, and iframe snippets into 9:16 inline embeds, falls back to type: link for Story Highlights & profiles, and rejects http:/spoofed hosts', () => {
+    const reelUrls = [
+      'https://www.instagram.com/reel/CxYz123AbCd/?igsh=MzRlODBiNWFlZA==',
+      'https://instagram.com/reel/CxYz123AbCd/',
+      'https://www.instagram.com/reels/CxYz123AbCd/?utm_source=ig_web_copy_link',
+      '<iframe src="https://www.instagram.com/reel/CxYz123AbCd/embed/" width="320" height="568"></iframe>',
+    ];
+    for (const url of reelUrls) {
+      expect(getHighlightEmbed(url), `Expected valid Instagram reel embed for ${url}`).toMatchObject({
+        type: 'iframe',
+        platform: 'instagram',
+        platformName: 'Instagram',
+        aspectRatio: '9:16',
+        embedUrl: 'https://www.instagram.com/reel/CxYz123AbCd/embed/',
+        externalUrl: 'https://www.instagram.com/reel/CxYz123AbCd/',
+        ctaLabel: 'Watch on Instagram',
+      });
+    }
+
+    const postRes = getHighlightEmbed('https://www.instagram.com/p/AbCdEf98765/?igsh=abc');
+    expect(postRes).toMatchObject({
+      type: 'iframe',
+      platform: 'instagram',
+      platformName: 'Instagram',
+      aspectRatio: '9:16',
+      embedUrl: 'https://www.instagram.com/p/AbCdEf98765/embed/',
+      externalUrl: 'https://www.instagram.com/p/AbCdEf98765/',
+      ctaLabel: 'Watch on Instagram',
+    });
+
+    expect(
+      normalizeHighlightUrlForSave(
+        '<iframe src="https://www.instagram.com/reel/CxYz123AbCd/embed/"></iframe>'
+      )
+    ).toBe('https://www.instagram.com/reel/CxYz123AbCd/embed/');
+
+    // Non-embeddable Instagram URLs (Story Highlights & bare profile URLs) -> type: 'link' (never iframe)
+    const storyHighlightUrl = 'https://www.instagram.com/stories/highlights/17987654321012345/';
+    expect(getHighlightEmbed(storyHighlightUrl)).toMatchObject({
+      type: 'link',
+      platform: 'instagram',
+      platformName: 'Instagram',
+      aspectRatio: '9:16',
+      embedUrl: null,
+      externalUrl: storyHighlightUrl,
+      ctaLabel: 'Watch on Instagram',
+    });
+
+    const profileUrl = 'https://www.instagram.com/athlete_flag_star/';
+    expect(getHighlightEmbed(profileUrl)).toMatchObject({
+      type: 'link',
+      platform: 'instagram',
+      platformName: 'Instagram',
+      embedUrl: null,
+      externalUrl: profileUrl,
+      ctaLabel: 'Watch on Instagram',
+    });
+
+    // Reject bare root domain, http:, path traversal, and spoofed Instagram hosts
+    const invalidInstagramUrls = [
+      'https://www.instagram.com/',
+      'http://www.instagram.com/reel/CxYz123AbCd/',
+      'http://instagram.com/p/AbCdEf98765/',
+      'https://evil-instagram.com/reel/CxYz123AbCd/',
+      'https://instagram.com.evil.com/reel/CxYz123AbCd/',
+      'https://www.instagram.com/reel/../../etc/passwd',
+      '<iframe src="http://www.instagram.com/reel/CxYz123AbCd/embed/"></iframe>',
+    ];
+    for (const bad of invalidInstagramUrls) {
+      expect(getHighlightEmbed(bad), `Expected null for ${bad}`).toBeNull();
+    }
+  });
+
   it('safely extracts raw <iframe> embed snippets from Hudl, YouTube, and Google Drive while rejecting unsafe/non-allowlisted iframes', () => {
     const hudlIframe =
       `<iframe src='https://www.hudl.com/embed/video/3/12345678/abcdef123456' width='640' height='360' frameborder='0' allowfullscreen></iframe>`;
